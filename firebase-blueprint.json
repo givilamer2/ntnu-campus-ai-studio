@@ -1,0 +1,903 @@
+{
+  "entities": {
+    "CampusWorld": {
+      "title": "CampusWorld",
+      "description": "Publicly synced simulation state for the NTNU Alesund campus diorama.",
+      "type": "object",
+      "properties": {
+        "worldId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "simMinuteOfDay": {
+          "type": "number"
+        },
+        "dayCount": {
+          "type": "number"
+        },
+        "timeScale": {
+          "type": "number"
+        },
+        "weather": {
+          "type": "string",
+          "enum": ["sun", "breeze", "overcast", "golden", "rain", "snow", "aurora"],
+          "maxLength": 20
+        },
+        "activeEvent": {
+          "type": "string",
+          "enum": ["normal", "coffee_rush", "lecture_bell", "regatta", "bus_arrival"],
+          "maxLength": 32
+        },
+        "populationCount": {
+          "type": "number"
+        },
+        "busOccupancyTotal": {
+          "type": "number"
+        },
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "hostName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "leaderId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "npcSummary": {
+          "type": "string",
+          "maxLength": 24000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "worldId",
+        "isPublic",
+        "simMinuteOfDay",
+        "dayCount",
+        "timeScale",
+        "weather",
+        "activeEvent",
+        "populationCount",
+        "busOccupancyTotal",
+        "hostUid",
+        "hostName",
+        "leaderId",
+        "npcSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CampusBuild": {
+      "title": "CampusBuild",
+      "description": "User-placed 3D campus structure or prop synced publicly across all viewers.",
+      "type": "object",
+      "properties": {
+        "buildId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "itemType": {
+          "type": "string",
+          "enum": [
+            "bench",
+            "coffee_stand",
+            "picnic_table",
+            "bbq_grill",
+            "cafe_umbrella",
+            "birch_tree",
+            "pine_tree",
+            "cherry_tree",
+            "flower_bed",
+            "boulder_garden",
+            "bus_shelter",
+            "gazebo",
+            "bike_rack",
+            "vending_kiosk",
+            "study_pod",
+            "lamp_post",
+            "fountain",
+            "ping_pong",
+            "food_truck"
+          ],
+          "maxLength": 32
+        },
+        "worldX": {
+          "type": "number"
+        },
+        "worldZ": {
+          "type": "number"
+        },
+        "rotation": {
+          "type": "number"
+        },
+        "builderUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "builderName": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "buildId",
+        "isPublic",
+        "itemType",
+        "worldX",
+        "worldZ",
+        "rotation",
+        "builderUid",
+        "builderName",
+        "createdAt"
+      ]
+    },
+    "CampusStory": {
+      "title": "CampusStory",
+      "description": "Emergent campus story or drama event synced publicly for all viewers.",
+      "type": "object",
+      "properties": {
+        "storyId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "enum": ["drama", "romance", "study", "bus", "fjord", "coffee"],
+          "maxLength": 20
+        },
+        "npcNames": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "textNo": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "textEn": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "simTimeLabel": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "worldX": {
+          "type": "number"
+        },
+        "worldZ": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storyId",
+        "isPublic",
+        "authorUid",
+        "authorName",
+        "category",
+        "npcNames",
+        "textNo",
+        "textEn",
+        "simTimeLabel",
+        "worldX",
+        "worldZ",
+        "createdAt"
+      ]
+    },
+    "CampusNote": {
+      "title": "CampusNote",
+      "description": "Public observer note pinned to an NTNU Alesund landmark.",
+      "type": "object",
+      "properties": {
+        "noteId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "targetLandmark": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "noteId",
+        "isPublic",
+        "authorUid",
+        "authorName",
+        "targetLandmark",
+        "message",
+        "createdAt"
+      ]
+    },
+    "CampusPlayer": {
+      "title": "CampusPlayer",
+      "description": "Playable human avatar in NTNU Alesund Play Mode (or autonomous NPC takeover when viewer switches to Creator Mode).",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isHumanControlled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Woman", "Man", "Non-binary"],
+          "maxLength": 20
+        },
+        "age": {
+          "type": "number"
+        },
+        "birthday": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "orientation": {
+          "type": "string",
+          "enum": ["Straight", "Bisexual", "Gay", "Lesbian", "Pansexual", "Asexual"],
+          "maxLength": 24
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "roleNo": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "lifeGoalEn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "lifeGoalNo": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "jacketColor": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "pantsColor": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "hairColor": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "skinColor": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "fashionStyle": {
+          "type": "string",
+          "enum": ["nordic_chic", "sporty", "cozy_knit", "streetwear", "arts_alt", "classic_blazer"],
+          "maxLength": 24
+        },
+        "hairStyle": {
+          "type": "string",
+          "enum": ["short", "bob", "long", "ponytail", "curly", "beanie"],
+          "maxLength": 24
+        },
+        "hasBackpack": {
+          "type": "boolean"
+        },
+        "hasBeanie": {
+          "type": "boolean"
+        },
+        "hasScarf": {
+          "type": "boolean"
+        },
+        "hasSkirt": {
+          "type": "boolean"
+        },
+        "heightScale": {
+          "type": "number"
+        },
+        "extraversion": {
+          "type": "number"
+        },
+        "conscientiousness": {
+          "type": "number"
+        },
+        "curiosity": {
+          "type": "number"
+        },
+        "spontaneity": {
+          "type": "number"
+        },
+        "dramaProneness": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "facing": {
+          "type": "number"
+        },
+        "activity": {
+          "type": "string",
+          "enum": [
+            "arriving_car",
+            "walking",
+            "driving_car",
+            "riding_bus",
+            "riding_bike",
+            "sitting",
+            "using_vending",
+            "drinking_coffee",
+            "playing_ping_pong",
+            "eating_dumpling",
+            "inside_building",
+            "npc_takeover"
+          ],
+          "maxLength": 32
+        },
+        "activityTargetId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "chatMessage": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "chatSentAtMs": {
+          "type": "number"
+        },
+        "arrivalProgress": {
+          "type": "number"
+        },
+        "activeSessionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "outfitId": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "mbti": {
+          "type": "string",
+          "maxLength": 4,
+          "pattern": "^[EI][NS][FT][JP]$"
+        },
+        "hunger": {
+          "type": "number"
+        },
+        "energy": {
+          "type": "number"
+        },
+        "caffeine": {
+          "type": "number"
+        },
+        "social": {
+          "type": "number"
+        },
+        "fun": {
+          "type": "number"
+        },
+        "knowledge": {
+          "type": "number"
+        },
+        "nature": {
+          "type": "number"
+        },
+        "mood": {
+          "type": "string",
+          "enum": ["Lykkelig", "Inspirert", "Stressa", "Kaffetørst", "Forelsket", "Yr", "Grumpy", "Koselig"],
+          "maxLength": 20
+        },
+        "relationshipStatus": {
+          "type": "string",
+          "enum": ["Single", "Dating", "In a Relationship", "Engaged"],
+          "maxLength": 24
+        },
+        "partnerId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "partnerName": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "thoughtNo": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "thoughtEn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "speechNo": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "speechEn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "kickedAtMs": {
+          "type": "number"
+        },
+        "hasConfiguredLooks": {
+          "type": "boolean"
+        },
+        "hasConfiguredDiary": {
+          "type": "boolean"
+        },
+        "godModeUnlocked": {
+          "type": "boolean"
+        },
+        "godModeActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "playerId",
+        "isPublic",
+        "ownerUid",
+        "isHumanControlled",
+        "name",
+        "gender",
+        "age",
+        "birthday",
+        "orientation",
+        "role",
+        "roleNo",
+        "lifeGoalEn",
+        "lifeGoalNo",
+        "jacketColor",
+        "pantsColor",
+        "hairColor",
+        "skinColor",
+        "accentColor",
+        "fashionStyle",
+        "hairStyle",
+        "hasBackpack",
+        "hasBeanie",
+        "hasScarf",
+        "hasSkirt",
+        "heightScale",
+        "extraversion",
+        "conscientiousness",
+        "curiosity",
+        "spontaneity",
+        "dramaProneness",
+        "x",
+        "z",
+        "facing",
+        "activity",
+        "activityTargetId",
+        "chatMessage",
+        "chatSentAtMs",
+        "arrivalProgress",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CampusChat": {
+      "title": "CampusChat",
+      "description": "Public Play Mode human chat message synced in real time across viewers.",
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "playerId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "worldX": {
+          "type": "number"
+        },
+        "worldZ": {
+          "type": "number"
+        },
+        "audioData": {
+          "type": "string",
+          "maxLength": 65000
+        },
+        "audioDurationMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "chatId",
+        "isPublic",
+        "playerId",
+        "authorUid",
+        "senderName",
+        "message",
+        "worldX",
+        "worldZ",
+        "createdAt"
+      ]
+    },
+    "CampusFriendship": {
+      "title": "CampusFriendship",
+      "description": "Friend request or accepted friendship between two signed-in Play Mode users.",
+      "type": "object",
+      "properties": {
+        "friendshipId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userAUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "userBUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "userAName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "userBName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "userAPlayerId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "userBPlayerId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "requesterUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "friendshipId",
+        "userAUid",
+        "userBUid",
+        "userAName",
+        "userBName",
+        "userAPlayerId",
+        "userBPlayerId",
+        "requesterUid",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CampusInboxMessage": {
+      "title": "CampusInboxMessage",
+      "description": "Direct offline-friendly inbox message between campus players.",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "recipientUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "messageId",
+        "senderUid",
+        "senderName",
+        "recipientUid",
+        "message",
+        "read",
+        "createdAt"
+      ]
+    },
+    "CampusUsername": {
+      "title": "CampusUsername",
+      "description": "Maps unique lowercase campus username to Firebase Auth account for username sign-in and password recovery.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["username", "email", "ownerUid", "displayName", "createdAt"]
+    },
+    "CampusRole": {
+      "title": "CampusRole",
+      "description": "Delegated campus admin role granted by an authorized administrator.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "grantedBy", "updatedAt"]
+    },
+    "CampusBan": {
+      "title": "CampusBan",
+      "description": "Account ban enforced by campus moderators across Play Mode and world edits.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "bannedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "reason", "bannedBy", "createdAt"]
+    },
+    "CampusKick": {
+      "title": "CampusKick",
+      "description": "Live moderation kick signal forcing an active player character out of Play Mode.",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kickedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "kickedAtMs": {
+          "type": "number"
+        },
+        "kickedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["playerId", "kickedBy", "reason", "kickedAtMs", "kickedAt"]
+    }
+  },
+  "firestore": {
+    "/campus_worlds/{worldId}": {
+      "schema": { "$ref": "#/entities/CampusWorld" },
+      "description": "Shared public campus simulation snapshot for NTNU Alesund."
+    },
+    "/campus_builds/{buildId}": {
+      "schema": { "$ref": "#/entities/CampusBuild" },
+      "description": "Shared user-built 3D props and campus structures synced globally."
+    },
+    "/campus_stories/{storyId}": {
+      "schema": { "$ref": "#/entities/CampusStory" },
+      "description": "Publicly visible feed of emergent student stories and dramas."
+    },
+    "/campus_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/CampusNote" },
+      "description": "Public observer notes pinned to campus landmarks."
+    },
+    "/campus_players/{playerId}": {
+      "schema": { "$ref": "#/entities/CampusPlayer" },
+      "description": "Public live human avatars in Play Mode synced across all players."
+    },
+    "/campus_chats/{chatId}": {
+      "schema": { "$ref": "#/entities/CampusChat" },
+      "description": "Live human chat messages and short voice notes sent in Play Mode or Creator Mode."
+    },
+    "/campus_friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/CampusFriendship" },
+      "description": "Mutual friend requests and accepted friendships between campus players."
+    },
+    "/campus_inbox/{messageId}": {
+      "schema": { "$ref": "#/entities/CampusInboxMessage" },
+      "description": "Direct player inbox messages persisted across sessions."
+    },
+    "/campus_usernames/{username}": {
+      "schema": { "$ref": "#/entities/CampusUsername" },
+      "description": "Non-enumerable single-document username lookup index for username/password login."
+    },
+    "/campus_roles/{uid}": {
+      "schema": { "$ref": "#/entities/CampusRole" },
+      "description": "Delegated admin role grants managed by verified administrators."
+    },
+    "/campus_bans/{uid}": {
+      "schema": { "$ref": "#/entities/CampusBan" },
+      "description": "Banned account records preventing campus participation."
+    },
+    "/campus_kicks/{playerId}": {
+      "schema": { "$ref": "#/entities/CampusKick" },
+      "description": "Live kick signals issued by moderators against player characters."
+    }
+  }
+}
