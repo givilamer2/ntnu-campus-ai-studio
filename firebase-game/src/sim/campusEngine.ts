@@ -19,7 +19,6 @@ import {
 import {
   LIFE_GOALS,
   ROLES,
-  generateConversation,
   pickRoutineAwareThought,
   pickThoughtForNpc,
   reactionForEntity,
@@ -1653,7 +1652,7 @@ export function stepSimulation(
       if (npc.targetEntityId && npc.targetEntityId.startsWith('npc_')) {
         const partner = state.npcs.find((n) => n.id === npc.targetEntityId);
         if (partner && isOutdoorWalker(partner) && partner.state !== 'socializing') {
-          startSocialInteraction(state, npc, partner, rng);
+          startSocialInteraction(state, npc, partner);
           continue;
         }
       }
@@ -1819,26 +1818,19 @@ export function stepSimulation(
     ) {
       const other = state.npcs.find((n) => n.id === resolved.collidedWithId);
       if (other && other.state === 'walking' && other.speechTimer <= 0) {
-        startSocialInteraction(state, npc, other, rng);
+        startSocialInteraction(state, npc, other);
       }
     }
   }
 }
 
-function startSocialInteraction(
-  state: SimulationState,
-  a: NpcAgent,
-  b: NpcAgent,
-  rng: () => number,
-): void {
-  // Do not fill the player's local chat log with random NPC-to-NPC lines.
+function startSocialInteraction(state: SimulationState, a: NpcAgent, b: NpcAgent): void {
+  // Do not stop NPCs for a conversation directly around the player; their
+  // AI-authored will/thought already carries the personality of the moment.
   const humanNearby = state.players.some(
     (p) => p.isHumanControlled && Math.hypot(p.x - a.x, p.z - a.z) < 14,
   );
   if (humanNearby) return;
-  const existingRel = a.relationships[b.id];
-  const affinity = existingRel ? existingRel.affinity : 15;
-  const script = generateConversation(a, b, affinity, state.tickCount + Math.floor(rng() * 100));
 
   a.state = 'socializing';
   b.state = 'socializing';
@@ -1848,91 +1840,39 @@ function startSocialInteraction(
   a.vz = 0;
   b.vx = 0;
   b.vz = 0;
-
   a.facing = Math.atan2(b.x - a.x, b.z - a.z);
   b.facing = Math.atan2(a.x - b.x, a.z - b.z);
 
-  a.speechNo = script.a.no;
-  a.speechEn = script.a.en;
-  a.speechPartnerId = b.id;
-  a.speechTimer = 8.5;
-
-  b.speechNo = script.b.no;
-  b.speechEn = script.b.en;
-  b.speechPartnerId = a.id;
-  b.speechTimer = 8.5;
-
-  const timeLabel = formatSimTime(state.simMinuteOfDay);
-  a.recentChatLog.unshift({
-    speaker: a.name.split(' ')[0],
-    no: script.a.no,
-    en: script.a.en,
-    timeLabel,
-  });
-  a.recentChatLog.unshift({
-    speaker: b.name.split(' ')[0],
-    no: script.b.no,
-    en: script.b.en,
-    timeLabel,
-  });
-  if (a.recentChatLog.length > 8) a.recentChatLog.length = 8;
-
-  b.recentChatLog.unshift({
-    speaker: a.name.split(' ')[0],
-    no: script.a.no,
-    en: script.a.en,
-    timeLabel,
-  });
-  b.recentChatLog.unshift({
-    speaker: b.name.split(' ')[0],
-    no: script.b.no,
-    en: script.b.en,
-    timeLabel,
-  });
-  if (b.recentChatLog.length > 8) b.recentChatLog.length = 8;
-
-  const nextAff = Math.max(-100, Math.min(100, affinity + script.deltaAffinity));
-  const isPartner = a.partnerId === b.id;
-  const nextLabel: RelationshipEntry['label'] = isPartner
-    ? 'Partner'
-    : nextAff > 65
-      ? 'Crush'
-      : nextAff < -15
-        ? 'Rival'
-        : nextAff > 25
-          ? 'Friend'
-          : 'Acquaintance';
-
+  // A short, quiet shared pause. No scripted chatter: their AI-authored
+  // wills and thoughts remain the only narrative source.
+  const existingRel = a.relationships[b.id];
+  const nextAff = Math.max(-100, Math.min(100, (existingRel?.affinity ?? 15) + 1));
+  const nextLabel: RelationshipEntry['label'] =
+    a.partnerId === b.id
+      ? 'Partner'
+      : nextAff > 65
+        ? 'Crush'
+        : nextAff < -15
+          ? 'Rival'
+          : nextAff > 25
+            ? 'Friend'
+            : 'Acquaintance';
   a.relationships[b.id] = {
     targetId: b.id,
     targetName: b.name,
     affinity: nextAff,
-    trust: Math.max(0, Math.min(100, (existingRel?.trust ?? 50) + Math.round(script.deltaAffinity * 0.5))),
+    trust: Math.max(0, Math.min(100, (existingRel?.trust ?? 50) + 1)),
     label: nextLabel,
   };
   b.relationships[a.id] = {
     targetId: a.id,
     targetName: a.name,
     affinity: nextAff,
-    trust: Math.max(0, Math.min(100, (b.relationships[a.id]?.trust ?? 50) + Math.round(script.deltaAffinity * 0.5))),
+    trust: Math.max(0, Math.min(100, (b.relationships[a.id]?.trust ?? 50) + 1)),
     label: nextLabel,
   };
-
   a.mood = evaluateMood(a);
   b.mood = evaluateMood(b);
-
-  addStory(state, {
-    id: `story_${state.tickCount}_${a.id}_${b.id}`,
-    category: script.category,
-    npcIds: [a.id, b.id],
-    npcNames: `${a.name} & ${b.name}`,
-    textNo: script.storyNo(a.name.split(' ')[0], b.name.split(' ')[0]),
-    textEn: script.storyEn(a.name.split(' ')[0], b.name.split(' ')[0]),
-    simTimeLabel: timeLabel,
-    worldX: (a.x + b.x) * 0.5,
-    worldZ: (a.z + b.z) * 0.5,
-    createdMs: Date.now(),
-  });
 }
 
 export function triggerCampusEvent(state: SimulationState, event: CampusEventType): void {
