@@ -58,7 +58,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Normalise corrupt persisted gameplay state on load' },
+      { sha: 'bc15721', subject: 'Normalise corrupt persisted gameplay state on load' },
     ],
   },
   {
@@ -193,6 +193,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         heading: 'Touch & readability',
         items: [
           'HUD and dock controls get a 40px minimum height on screens up to 767px, dense panels 36px, plus `touch-action: manipulation`.',
+          'Inside dialogs on phones, buttons and tabs get 36px minimum height and inputs/selects/textareas 40px; the wardrobe title wraps instead of truncating the outfit count, and its outfit grid keeps 135px cards instead of collapsing under the taller header.',
           'The chat composer is 150px under 380px and 180px from 380px, so it fits 360px and 390px phones.',
           'Placeholder and title-screen contrast raised; no behavior changes in the chat components.',
         ],
@@ -202,12 +203,13 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         items: [
           'Checked by screenshot and measurement at 1440×900 and 390×844: no HUD overlap, no dock/version-badge overlap, no horizontal overflow.',
           'Date/time pill and build badge still render correctly; `VersionBadge` and the changelog were not touched.',
-          'Integrated from feat/ui (`655cf4b`).',
+          'Integrated from feat/ui (`655cf4b`, `b8178df`).',
         ],
       },
     ],
     commits: [
       { sha: '87b369e', subject: 'Keep the mobile HUD, panels, and touch targets usable' },
+      { sha: 'HEAD', subject: 'Make mobile modal controls touch-friendly' },
     ],
   },
   {

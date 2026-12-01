@@ -48,8 +48,15 @@ button,
   }
 
   [data-testid='entity-inspector'] button,
-  [data-testid='in-game-npc-chat'] button {
+  [data-testid='in-game-npc-chat'] button,
+  [role='dialog'] button {
     min-height: 2.25rem;
+  }
+
+  [role='dialog'] input,
+  [role='dialog'] select,
+  [role='dialog'] textarea {
+    min-height: 2.5rem;
   }
 
   /* Transient App.tsx banners start at top-16; clear the taller mobile HUD. */
