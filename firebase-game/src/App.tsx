@@ -155,6 +155,9 @@ function CampusSimulatorApp() {
   );
   const [timeScale, setTimeScale] = useState(1);
   const [liveSkyLabel, setLiveSkyLabel] = useState(() => formatSimTime(getAlesundMinuteOfDay()));
+  const [liveSkyIsNight, setLiveSkyIsNight] = useState(
+    () => getSkyState(new Date()).sun.altitude < -2,
+  );
   const [zenMode, setZenMode] = useState(false);
   const [storiesOpen, setStoriesOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -223,7 +226,11 @@ function CampusSimulatorApp() {
   }, [gameplay.activeDelivery, gameplay.activeDate]);
 
   useEffect(() => {
-    const update = () => setLiveSkyLabel(formatSimTime(getAlesundMinuteOfDay()));
+    const update = () => {
+      const now = new Date();
+      setLiveSkyLabel(formatSimTime(getAlesundMinuteOfDay()));
+      setLiveSkyIsNight(getSkyState(now).sun.altitude < -2);
+    };
     update();
     const timer = window.setInterval(update, 30000);
     return () => window.clearInterval(timer);
@@ -2238,6 +2245,7 @@ function CampusSimulatorApp() {
           <TopBarHUD
             simTimeLabel={formatSimTime(sim.simMinuteOfDay)}
             liveTimeLabel={liveSkyLabel}
+            liveIsNight={liveSkyIsNight}
             dayCount={sim.dayCount}
             weather={sim.weather}
             onSelectWeather={handleSelectWeather}

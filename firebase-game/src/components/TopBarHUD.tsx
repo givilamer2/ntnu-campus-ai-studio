@@ -31,6 +31,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface TopBarHUDProps {
   simTimeLabel: string;
   liveTimeLabel?: string;
+  liveIsNight?: boolean;
   dayCount: number;
   weather: WeatherType;
   onSelectWeather: (w: WeatherType) => void;
@@ -105,6 +106,7 @@ function describePlayerActivity(activity: PlayerActivityState): string {
 export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   simTimeLabel,
   liveTimeLabel,
+  liveIsNight = false,
   dayCount,
   weather,
   onSelectWeather,
@@ -169,6 +171,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   }
 
   const currentWeather = WEATHERS.find((w) => w.id === weather) || WEATHERS[0];
+  const displayWeather =
+    weather === 'sun' && liveIsNight
+      ? { ...currentWeather, label: 'Clear night', emoji: '🌙' }
+      : currentWeather;
   const playerFirstName = localPlayer ? localPlayer.name.split(' ')[0] : '';
   const needs = localPlayer?.needs || DEFAULT_PLAYER_NEEDS;
   const needMeters = [
@@ -213,14 +219,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <button
             type="button"
             onClick={() => setWeatherMenuOpen((o) => !o)}
-            aria-label={`Weather: ${currentWeather.label}. Click to change weather`}
+            aria-label={`Weather: ${displayWeather.label}. Click to change weather`}
             aria-expanded={weatherMenuOpen}
             className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
               weatherMenuOpen ? 'cp-btn-blue' : 'cp-btn-ice'
             }`}
           >
-            <span>{currentWeather.emoji}</span>
-            <span className="hidden sm:inline">{currentWeather.label}</span>
+            <span>{displayWeather.emoji}</span>
+            <span className="hidden sm:inline">{displayWeather.label}</span>
             {alesundLiveWeather && alesundTempC !== null && (
               <span className="font-mono-tabular text-[10px] opacity-90">
                 {Math.round(alesundTempC)}°C

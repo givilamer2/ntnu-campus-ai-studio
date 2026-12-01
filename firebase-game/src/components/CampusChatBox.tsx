@@ -139,7 +139,10 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
     if (!topId || topId === lastTopChatIdRef.current) return;
     lastTopChatIdRef.current = topId;
     const isNpcReply = topChat.playerId.startsWith('npc_');
-    const isOwnMessage = Boolean(localPlayerId && topChat.playerId === localPlayerId);
+    const chatPlayerId = localPlayerId
+      ? localPlayerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80)
+      : null;
+    const isOwnMessage = Boolean(chatPlayerId && topChat.playerId === chatPlayerId);
     if (isNpcReply || isOwnMessage || suppressAutoOpenRef.current) return;
     setVisible(true);
     setHistoryOpen(true);
