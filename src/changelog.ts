@@ -49,6 +49,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'The custom game image takes `GIT_SHA` as a build arg, so the badge shows the deployed SHA instead of `dev`.',
           'The game image revalidates `sw.js`, `registerSW.js`, and the web manifest, so a new deploy is picked up immediately instead of after a stale service-worker cache.',
           'Signing in mid-session now hands the guest character to the new account (`pl_acct_*`), instead of leaving a guest-owned player the backend refuses to update; the adoption decision is unit-tested.',
+          'Production now selects the self-hosted backend (`config/game-backend.json` → `custom`), so the release image is the root client with our own API.',
         ],
       },
       {
@@ -63,7 +64,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: 'e531167', subject: 'Port the production client to the self-hosted backend' },
       { sha: 'ac04629', subject: 'Inject GIT_SHA into the custom game image' },
       { sha: '3811e2d', subject: 'Revalidate PWA entry files in the game image' },
-      { sha: 'HEAD', subject: 'Adopt the guest character when a player signs in' },
+      { sha: '5a1e5cc', subject: 'Adopt the guest character when a player signs in' },
+      { sha: 'HEAD', subject: 'Switch production to the self-hosted backend' },
     ],
   },
   {
