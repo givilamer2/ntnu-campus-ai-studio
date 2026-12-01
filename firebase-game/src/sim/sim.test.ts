@@ -1168,6 +1168,8 @@ test('a bulk AI plan overrides the scripted goal and yields to live interaction'
   npc.aiInteractionUntil = 0;
   chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 7, 'sun', sim.cars, 600);
   assert.equal(npc.currentWillNo, plan.willNo);
+  assert.equal(npc.thoughtNo, plan.thoughtNo);
+  assert.ok(npc.thoughtTimer >= 120);
   assert.equal(npc.mood, 'Kaffetørst');
   assert.equal(npc.state, 'walking');
 

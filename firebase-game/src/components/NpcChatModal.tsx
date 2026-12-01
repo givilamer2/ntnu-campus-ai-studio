@@ -49,6 +49,7 @@ interface NpcChatModalProps {
   gameplay: CampusGameplayState;
   geminiConfigured: boolean;
   onClose: () => void;
+  onPlayerInteracting?: (npcId: string) => void;
   onApplyConversation: (
     npcId: string,
     result: GemmaConversationResult,
@@ -76,6 +77,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
   gameplay,
   geminiConfigured,
   onClose,
+  onPlayerInteracting,
   onApplyConversation,
   onSetEcoMode,
   onGiveGift,
@@ -157,6 +159,8 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
     setErrorMsg(null);
     setDraft('');
     setSending(true);
+    // Reset the live-interaction window at send time, not only when the panel opens.
+    onPlayerInteracting?.(npc.id);
     const t0 = performance.now();
 
     const playerBubble: ChatBubble = {

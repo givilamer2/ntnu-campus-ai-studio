@@ -230,7 +230,11 @@ function CampusSimulatorApp() {
   useEffect(() => {
     const update = () => {
       const now = new Date();
-      setLiveSkyLabel(formatSimTime(getAlesundMinuteOfDay()));
+      const liveMinute = getAlesundMinuteOfDay();
+      // Keep NPC routines and the planner clock aligned with the real HUD clock
+      // even after the tab has been backgrounded.
+      simRef.current.simMinuteOfDay = liveMinute;
+      setLiveSkyLabel(formatSimTime(liveMinute));
       setLiveDateLabel(getAlesundDateLabel());
       setLiveSkyIsNight(getSkyState(now).sun.altitude < -2);
     };
@@ -2821,6 +2825,7 @@ function CampusSimulatorApp() {
                 gameplay={gameplay}
                 geminiConfigured={gemmaConfigured}
                 onClose={() => setChatNpcId(null)}
+                onPlayerInteracting={markNpcLiveInteraction}
                 onApplyConversation={(npcId, result, bystanderId, usage) => {
                   markNpcLiveInteraction(npcId);
                   applyGemmaConversation(
