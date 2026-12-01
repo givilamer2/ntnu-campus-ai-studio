@@ -26,10 +26,8 @@ import {
   UserCheck,
   Users,
   Utensils,
-  Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { DEFAULT_PLAYER_NEEDS } from '../sim/campusEngine';
 import { floorCode, type BuildingInteriorSpec } from '../sim/interiorCatalog';
 import type { HumanPlayerState, PlayerActivityState, WeatherType } from '../sim/types';
 import type { CampusThemeTokens } from '../theme';
@@ -144,7 +142,6 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   themeTokens,
 }) => {
   const [weatherMenuOpen, setWeatherMenuOpen] = useState(false);
-  const [mobileStatsOpen, setMobileStatsOpen] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const weatherRef = useRef<HTMLDivElement | null>(null);
   const mobileActionsRef = useRef<HTMLDivElement | null>(null);
@@ -194,15 +191,6 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       : describePlayerActivity(localPlayer.activity)
     : null;
   const PlayerActivityIcon = playerActivity?.icon;
-  const needs = localPlayer?.needs || DEFAULT_PLAYER_NEEDS;
-  const needMeters = [
-    { key: 'hunger', label: 'Hunger', val: needs.hunger, color: '#ff8a1f', icon: Utensils },
-    { key: 'energy', label: 'Energy', val: needs.energy, color: '#22c55e', icon: Zap },
-    { key: 'caffeine', label: 'Coffee', val: needs.caffeine, color: '#facc15', icon: Coffee },
-    { key: 'social', label: 'Social', val: needs.social, color: '#f472b6', icon: Users },
-    { key: 'fun', label: 'Fun', val: needs.fun, color: '#38bdf8', icon: Sparkles },
-  ];
-
   const inSetupCabin =
     playModeActive &&
     localPlayer?.activity === 'inside_building' &&
@@ -245,7 +233,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           </button>
         </div>
 
-        {/* Play Mode Compact Student Badge, Needs & Indoor Floor Switcher */}
+        {/* Play Mode Compact Student Badge & Indoor Floor Switcher */}
         {playModeActive && localPlayer && (
           <div className="flex items-center gap-2 flex-wrap border-t-2 border-[#004A94]/15 pt-1.5 w-full">
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -282,21 +270,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               </span>
             </div>
 
-            {!inSetupCabin && (
-              <button
-                type="button"
-                onClick={() => setMobileStatsOpen((open) => !open)}
-                aria-label="Toggle character needs"
-                aria-expanded={mobileStatsOpen}
-                className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-[#004A94] bg-[#D6EEFF] p-0 text-[#072B52] sm:hidden"
-              >
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform ${mobileStatsOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-            )}
-
-            {inSetupCabin ? (
+            {inSetupCabin && (
               <div className="flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
                 <span
                   className={`px-2 py-0.5 rounded-full border-2 ${
@@ -328,52 +302,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                     : '3. Green Door'}
                 </span>
               </div>
-            ) : (
-              <div
-                aria-label="Character needs"
-                className={`${mobileStatsOpen ? 'grid' : 'hidden'} w-full grid-cols-5 gap-1.5 border-t border-[#004A94]/15 pt-1.5 sm:grid sm:gap-2`}
-              >
-                {needMeters.map((m) => {
-                  const Icon = m.icon;
-                  const pct = Math.round(m.val);
-                  const low = m.val < 28;
-                  return (
-                    <div
-                      key={m.key}
-                      className="flex min-w-0 flex-col gap-1"
-                      title={`${m.label}: ${pct}%`}
-                      aria-label={`${m.label}: ${pct}%`}
-                    >
-                      <div className="flex min-w-0 items-center justify-center gap-1 lg:justify-between">
-                        <Icon
-                          className={`h-3.5 w-3.5 shrink-0 ${low ? 'text-rose-600' : 'text-[#005BB5]'}`}
-                          strokeWidth={2.5}
-                          aria-hidden="true"
-                        />
-                        <span className="hidden truncate text-[9px] font-extrabold uppercase tracking-wide text-[#0b5a86]/80 lg:inline">
-                          {m.label}
-                        </span>
-                        <span
-                          className={`hidden font-mono-tabular text-[9px] font-extrabold lg:inline ${
-                            low ? 'text-rose-600' : 'text-[#0b5a86]/70'
-                          }`}
-                        >
-                          {pct}%
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#004A94]/50 bg-[#B5DCFA] sm:h-2.5">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${Math.max(8, Math.min(100, pct))}%`,
-                            backgroundColor: low ? '#ef4444' : m.color,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+
             )}
 
             {localPlayer.activity === 'inside_building' && insideBuildingSpec && (

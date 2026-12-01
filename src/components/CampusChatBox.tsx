@@ -486,7 +486,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
 
       {/* Quick Emote Popover */}
       {canQuickEmote && emotesOpen && (
-        <div className="cp-card absolute bottom-full left-0 mb-2.5 rounded-3xl p-2 flex items-center gap-1.5 flex-wrap max-w-[340px] z-30">
+        <div className="cp-card absolute bottom-full left-0 mb-2.5 flex max-w-[min(92vw,340px)] flex-wrap items-center gap-1.5 rounded-3xl p-2 z-30">
           {QUICK_EMOTES.map((emote) => (
             <button
               key={emote}

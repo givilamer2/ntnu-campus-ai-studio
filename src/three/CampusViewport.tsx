@@ -3316,9 +3316,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           // A phone tap on a person/object is the interaction gesture. Desktop
           // keeps left-click inspect / right-click action wheel; touch opens the
           // compact action sheet with the entity info at the top.
+          const touchLike =
+            e.pointerType === 'touch' ||
+            (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
           onPlayWorldClickRef.current({
             kind: 'entity',
-            button: e.pointerType === 'touch' ? 'right' : 'left',
+            button: touchLike ? 'right' : 'left',
             ref: entityHit.ref,
             worldX: entityHit.point.x,
             worldZ: entityHit.point.z,
