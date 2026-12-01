@@ -142,11 +142,17 @@ run_monitor() {
     "http://127.0.0.1:${BESZEL_PORT}/api/beszel/info" \
     -H "Authorization: $auth_token" 2>/dev/null)" || return 1
   beszel_key="$(printf '%s' "$info_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])' 2>/dev/null)" || return 1
-  token_json="$(curl --fail --silent --show-error --max-time 10 -X POST \
+  token_json="$(curl --fail --silent --show-error --max-time 10 \
     "http://127.0.0.1:${BESZEL_PORT}/api/beszel/universal-token" \
-    -H "Authorization: $auth_token" -H 'Content-Type: application/json' \
-    --data '{"enable":1,"permanent":1}' 2>/dev/null)" || return 1
-  beszel_token="$(printf '%s' "$token_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' 2>/dev/null)" || return 1
+    -H "Authorization: $auth_token" 2>/dev/null)" || return 1
+  beszel_token="$(printf '%s' "$token_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("token","") if d.get("active") else "")' 2>/dev/null)" || return 1
+  if [ -z "$beszel_token" ]; then
+    token_json="$(curl --fail --silent --show-error --max-time 10 -X POST \
+      "http://127.0.0.1:${BESZEL_PORT}/api/beszel/universal-token" \
+      -H "Authorization: $auth_token" -H 'Content-Type: application/json' \
+      --data '{"enable":1,"permanent":1}' 2>/dev/null)" || return 1
+    beszel_token="$(printf '%s' "$token_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' 2>/dev/null)" || return 1
+  fi
   test -n "$beszel_key" && test -n "$beszel_token" || return 1
 
   docker run -d \
