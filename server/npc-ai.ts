@@ -153,7 +153,7 @@ interface ResolvedConfig {
 
 const DEFAULT_CONFIG: ResolvedConfig = {
   primary: 'ntnu',
-  maxConcurrency: 3,
+  maxConcurrency: 2,
   ntnu: {
     baseUrl: 'https://llm.hpc.ntnu.no:18443',
     model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017-instant',
@@ -742,7 +742,7 @@ export class NpcAiService {
     this.config = loadConfig();
     this.limiter = new ConversationLimiter(this.config.maxConcurrency);
     // Bulk routine planning gets its own serial lane so it never occupies one
-    // of the three live conversation slots.
+    // of the two live conversation slots.
     this.plannerLimiter = new ConversationLimiter(1, 4);
     this.ntnuApiKey = normaliseKey(process.env.NTNU_LLM_API_KEY);
     this.geminiApiKey = normaliseKey(process.env.GEMINI_API_KEY);

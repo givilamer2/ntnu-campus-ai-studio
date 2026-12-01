@@ -63,7 +63,7 @@ export interface NpcPlanResponse {
 /**
  * Bulk routine request. This is deliberately separate from the live chat
  * stream: the server gives it a serialized lane, so 36 NPC plans cannot occupy
- * the three slots reserved for player conversations.
+ * the two slots reserved for player conversations.
  */
 export async function requestNpcPlans(input: NpcPlanRequest): Promise<NpcPlanResponse> {
   const controller = new AbortController();

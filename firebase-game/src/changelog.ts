@@ -72,7 +72,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Harden sessions, control handoff, and offline failure paths' },
+      { sha: 'fbccce4', subject: 'Harden sessions, control handoff, and offline failure paths' },
     ],
   },
   {
@@ -127,12 +127,14 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           '`config/npc-ai.json` sets `maxConcurrency` to 2, so at most two live NPC conversations stream at once; the server reads this at runtime and no code constant changed.',
           'The bulk routine planner keeps its own serial lane, so it never uses one of the live conversation slots.',
           'Docs and the planner comment now say two streams: `agent.md`, `tasks.md`, `work.md`, and `server/npc-plan.ts`.',
+          'The server default (`server/npc-ai.ts`) and the client planner comment (`npcPlanService.ts`) now match the two-slot cap; integrated from feat/npc-ai `148ca4a`.',
           'Integrated from feat/backend (`e994417`).',
         ],
       },
     ],
     commits: [
       { sha: 'f6a1d16', subject: 'Cap NPC AI sessions at two' },
+      { sha: 'HEAD', subject: 'Align NPC concurrency defaults with the two-slot cap' },
     ],
   },
   {
@@ -310,7 +312,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: '164381a', subject: 'Keep the NPC clock and live interaction window aligned' },
       { sha: '15de8d5', subject: 'Harden the AI director: retries, validation, and narrative persistence' },
       { sha: '19cbc56', subject: 'Let player-sparked thoughts preempt the AI director' },
-      { sha: 'HEAD', subject: 'Abort in-flight NPC streams when closing or switching chat' },
+      { sha: '11d9632', subject: 'Abort in-flight NPC streams when closing or switching chat' },
     ],
   },
   {
