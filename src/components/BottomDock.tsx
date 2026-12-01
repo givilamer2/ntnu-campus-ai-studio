@@ -82,7 +82,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     >
       {/* Subtle Move Mode Hint */}
       {moveMode && openDrawer === 'none' && (
-        <div className="cp-card pointer-events-auto rounded-full px-3.5 py-1 text-[11px] font-extrabold text-[#072B52]">
+        <div className={`cp-card pointer-events-auto rounded-full px-3.5 py-1 text-[11px] font-extrabold ${themeTokens.ink}`}>
           ✋ Hold & drag any person, vehicle, boat, tree, bench, or prop · [Esc] Done
         </div>
       )}
@@ -117,7 +117,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           className="cp-card pointer-events-auto rounded-3xl p-3 flex flex-col items-center gap-2 max-w-[94vw]"
         >
           {isBuildActive && (
-            <div className="text-[11px] font-extrabold text-[#005BB5] bg-[#D6EEFF] border-2 border-[#004A94]/30 px-3 py-0.5 rounded-full">
+            <div className="text-[11px] font-extrabold text-[#8E5B15] bg-[#F3E3C3] border border-[#8E5B15]/25 px-3 py-0.5 rounded-full">
               {demolishMode
                 ? 'Click any placed piece on campus to remove it'
                 : 'Click campus lawn to place · [R] Rotate · [Esc] Done'}
@@ -141,7 +141,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                     active ? 'cp-btn-yellow -translate-y-0.5' : 'cp-btn-ice'
                   }`}
                 >
-                  <div className="w-12 h-11 rounded-xl bg-white border-2 border-[#004A94]/40 flex items-center justify-center p-0.5">
+                  <div className="w-12 h-11 rounded-xl bg-[#FBF6EC] border border-[#7E6B59]/35 flex items-center justify-center p-0.5">
                     <BuildItemThumbnail type={item.type} />
                   </div>
                   <span className="text-[11px] font-extrabold leading-tight text-center truncate w-full">
@@ -152,11 +152,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap justify-center w-full pt-1.5 border-t-2 border-[#004A94]/15">
+          <div className="flex items-center gap-2 flex-wrap justify-center w-full pt-1.5 border-t border-[#7E6B59]/20">
             <div
               role="tablist"
               aria-label="Build categories"
-              className="flex items-center gap-1 flex-wrap justify-center rounded-full bg-[#CBEBFF] border-2 border-[#004A94] p-0.5"
+              className="flex items-center gap-1 flex-wrap justify-center rounded-full bg-[#E2D6C1] border border-[#7E6B59]/40 p-0.5"
             >
               {BUILD_CATEGORIES.map((cat) => (
                 <button
@@ -168,7 +168,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                     buildCategory === cat.id
                       ? 'cp-btn-blue'
-                      : 'text-[#072B52] hover:bg-white/70'
+                      : `${themeTokens.ink} hover:bg-[#F7F1E6]`
                   }`}
                 >
                   {cat.emoji} {cat.label}
@@ -218,7 +218,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
         </div>
       )}
 
-      {/* Classic Club Penguin Glossy Blue Bottom Bar (Free Mode: Pure Sandbox Tools + Chat) */}
+      {/* Nordic Oat bottom bar (Free Mode: Pure Sandbox Tools + Chat) */}
       <div className="cp-dock-bar pointer-events-auto flex w-max max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2 py-1 flex-wrap">
         <CampusChatBox
           chats={chats}
