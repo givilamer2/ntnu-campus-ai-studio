@@ -219,7 +219,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       )}
 
       {/* Classic Club Penguin Glossy Blue Bottom Bar (Free Mode: Pure Sandbox Tools + Chat) */}
-      <div className="cp-dock-bar pointer-events-auto flex w-[500px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 flex-wrap">
+      <div className="cp-dock-bar pointer-events-auto flex w-[500px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2.5 py-1 flex-wrap">
         <CampusChatBox
           chats={chats}
           localPlayerId={localPlayerId}
@@ -238,7 +238,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             aria-expanded={openDrawer === 'events'}
             aria-label="Campus events"
             title="Campus events"
-            className={`flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex items-center justify-center px-2.5 py-1 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
               openDrawer === 'events' ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >
@@ -259,7 +259,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             aria-pressed={moveMode}
             aria-label="Toggle Move mode to drag objects and citizens"
             title="Move mode"
-            className={`flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex items-center justify-center px-2.5 py-1 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
               moveMode ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >
@@ -273,7 +273,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             aria-expanded={openDrawer === 'build'}
             aria-label="Open build palette"
             title="Build"
-            className={`flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex items-center justify-center px-2.5 py-1 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
               openDrawer === 'build' || isBuildActive ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >

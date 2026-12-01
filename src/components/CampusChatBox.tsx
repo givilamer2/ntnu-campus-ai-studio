@@ -356,7 +356,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           data-testid="chat-collapsed-trigger"
           onClick={() => revealChat(true, true)}
           aria-label="Open campus chatbox (or press Enter)"
-          className="cp-btn-ice flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold cursor-pointer whitespace-nowrap"
+          className="cp-btn-ice flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-display font-bold cursor-pointer whitespace-nowrap"
         >
           <MessageCircle className="w-3.5 h-3.5 text-[#0074D9]" />
           <span>Chat [Enter]</span>

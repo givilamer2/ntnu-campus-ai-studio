@@ -5317,7 +5317,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
               const npcId = e.currentTarget.dataset.npcId;
               if (!npcId) return;
               const npc = simRef.current.npcs.find((n) => n.id === npcId);
-              if (window.innerWidth < 640 && npc && onPlayWorldClickRef.current) {
+              if (playModeActive && window.innerWidth < 640 && npc && onPlayWorldClickRef.current) {
                 onPlayWorldClickRef.current({
                   kind: 'entity',
                   button: 'right',
