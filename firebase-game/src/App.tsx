@@ -282,16 +282,20 @@ function CampusSimulatorApp() {
     if (saved) {
       const p = spawnHumanPlayer(simRef.current, saved.profile, 'guest', false);
       p.isHumanControlled = saved.lastMode === 'play';
-      p.activity = 'walking';
-      p.activityTargetId = null;
-      p.insideFloor = 0;
-      p.hasConfiguredLooks = true;
-      p.hasConfiguredDiary = true;
-      p.x = saved.x;
-      p.z = saved.z;
-      p.netX = saved.x;
-      p.netZ = saved.z;
-      p.facing = saved.facing;
+      const setupIncomplete =
+        !saved.profile.hasConfiguredLooks || !saved.profile.hasConfiguredDiary;
+      if (!setupIncomplete) {
+        p.activity = 'walking';
+        p.activityTargetId = null;
+        p.insideFloor = 0;
+        p.x = saved.x;
+        p.z = saved.z;
+        p.netX = saved.x;
+        p.netZ = saved.z;
+        p.facing = saved.facing;
+      }
+      // While the cabin tutorial is unfinished, keep the spawn's inside-cabin
+      // pose so the mirror and diary remain reachable after a reload.
       return saved.profile.playerId;
     }
     return null;
@@ -387,6 +391,16 @@ function CampusSimulatorApp() {
   const playModeActiveRef = useRef(playModeActive);
   playModeActiveRef.current = playModeActive;
 
+  const releaseLocalPlayControl = useCallback(() => {
+    if (!localPlayerId) return;
+    const player = simRef.current.players.find((p) => p.playerId === localPlayerId);
+    if (!player) return;
+    const updated = player.godModeActive
+      ? leaveMortalBody(simRef.current, localPlayerId)
+      : setPlayerHumanControl(simRef.current, localPlayerId, false);
+    if (updated) savePlayerSession(updated, 'free');
+  }, [localPlayerId]);
+
   const handleAccountPlayerLoaded = useCallback(
     (accountPlayer: HumanPlayerState) => {
       setLocalPlayerId(accountPlayer.playerId);
@@ -413,10 +427,11 @@ function CampusSimulatorApp() {
       setPlayModeActive(false);
       setWardrobeOpen(false);
       setFriendsOpen(false);
+      releaseLocalPlayControl();
       showFeedback(`${playerName} was opened on another device — switched to Free Mode`);
       handleHudTick();
     },
-    [handleHudTick, showFeedback],
+    [handleHudTick, releaseLocalPlayControl, showFeedback],
   );
 
   const handlePlayerKicked = useCallback(
@@ -426,10 +441,11 @@ function CampusSimulatorApp() {
       setPlayModeActive(false);
       setWardrobeOpen(false);
       setFriendsOpen(false);
+      releaseLocalPlayControl();
       showFeedback(reason || 'Removed from Play Mode by campus administrator.');
       handleHudTick();
     },
-    [handleHudTick, showFeedback],
+    [handleHudTick, releaseLocalPlayControl, showFeedback],
   );
 
   const {

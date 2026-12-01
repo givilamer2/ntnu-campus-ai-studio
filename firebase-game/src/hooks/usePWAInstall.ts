@@ -38,11 +38,19 @@ export function usePWAInstall() {
   }, []);
 
   const promptInstall = useCallback(async () => {
-    if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    setDeferredPrompt(null);
-    return outcome === 'accepted';
+    const prompt = deferredPrompt;
+    if (!prompt) return false;
+    try {
+      await prompt.prompt();
+      const { outcome } = await prompt.userChoice;
+      return outcome === 'accepted';
+    } catch {
+      // Browsers can reject prompt() when it is no longer user-gesture
+      // backed or the install UI was dismissed/aborted.
+      return false;
+    } finally {
+      setDeferredPrompt((current) => (current === prompt ? null : current));
+    }
   }, [deferredPrompt]);
 
   return {

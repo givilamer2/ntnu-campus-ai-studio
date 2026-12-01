@@ -117,6 +117,12 @@ function createClientSessionId(): string {
   return `tab_${Date.now().toString(36)}_${rand}`;
 }
 
+function ignoreRtdbFailure(write: Promise<unknown>): void {
+  void write.catch(() => {
+    // RTDB is a best-effort live channel; Firestore remains authoritative.
+  });
+}
+
 export function buildFriendshipId(uid1: string, uid2: string): string {
   const [a, b] = uid1 < uid2 ? [uid1, uid2] : [uid2, uid1];
   return `fr_${a}_${b}`.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
@@ -177,6 +183,8 @@ export function useCampusFirebaseSync(
   const writeInFlightRef = useRef(false);
   const publishedStoryIdsRef = useRef<Set<string>>(new Set());
   const createdPlayerIdsRef = useRef<Set<string>>(new Set());
+  const claimedSessionPlayerIdsRef = useRef<Set<string>>(new Set());
+  const localRemovalCheckRef = useRef<Set<string>>(new Set());
   const playerWriteInFlightRef = useRef<Set<string>>(new Set());
   const pendingPlayerWriteRef = useRef<
     Map<string, { player: HumanPlayerState; includeProfileFields: boolean }>
@@ -1109,16 +1117,49 @@ export function useCampusFirebaseSync(
         });
 
         remotePlayersRef.current = list;
+        mergeRemotePlayers(simRef.current, list, localPlayerIdRef.current);
+
+        // A successful admin delete removes our doc from the query but the
+        // merge keeps the local avatar alive, so verify a missing own doc.
+        const activePid = localPlayerIdRef.current;
+        if (
+          activePid &&
+          playModeActiveRef.current &&
+          createdPlayerIdsRef.current.has(activePid) &&
+          !list.some((p) => p.playerId === activePid) &&
+          !localRemovalCheckRef.current.has(activePid)
+        ) {
+          localRemovalCheckRef.current.add(activePid);
+          const safeId = activePid.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
+          void getDoc(doc(db, 'campus_players', safeId))
+            .then((snap) => {
+              if (snap.exists()) {
+                localRemovalCheckRef.current.delete(activePid);
+                return;
+              }
+              createdPlayerIdsRef.current.delete(activePid);
+              createdPlayerIdsRef.current.delete(safeId);
+              claimedSessionPlayerIdsRef.current.delete(safeId);
+              if (localPlayerIdRef.current === activePid && playModeActiveRef.current) {
+                onPlayerKickedRef.current?.(
+                  'Your campus character was removed by an administrator.',
+                );
+              }
+            })
+            .catch(() => {
+              localRemovalCheckRef.current.delete(activePid);
+            });
+        }
 
         // Check Single-Session Lockout if another device took control of our character
         const currentUid = auth.currentUser?.uid || null;
-        const activePid = localPlayerIdRef.current;
         if (currentUid && activePid && playModeActiveRef.current) {
           const mineRemote = list.find(
             (p) => p.playerId === activePid && p.ownerUid === currentUid,
           );
           if (
             mineRemote &&
+            claimedSessionPlayerIdsRef.current.has(mineRemote.playerId) &&
             mineRemote.isHumanControlled &&
             mineRemote.activeSessionId &&
             mineRemote.activeSessionId !== clientIdRef.current
@@ -1141,7 +1182,6 @@ export function useCampusFirebaseSync(
           }
         }
 
-        mergeRemotePlayers(simRef.current, list, localPlayerIdRef.current);
         onRemoteUpdateRef.current?.();
         setStatus((prev) => ({ ...prev, remotePlayers: list }));
       },
@@ -1642,7 +1682,7 @@ export function useCampusFirebaseSync(
       if (rtdb && rtdbActiveRef.current && now - lastRtdbWorldSendMsRef.current >= 350) {
         lastRtdbWorldSendMsRef.current = now;
         try {
-          void rtdbSet(rtdbRef(rtdb, 'campus_world_rtdb'), {
+          ignoreRtdbFailure(rtdbSet(rtdbRef(rtdb, 'campus_world_rtdb'), {
             simMinuteOfDay: simMinute,
             dayCount,
             timeScale: effectiveScale,
@@ -1654,7 +1694,7 @@ export function useCampusFirebaseSync(
             leaderId: myId,
             npcSummary,
             updatedMs: now,
-          });
+          }));
         } catch {
           // non-fatal
         }
@@ -1820,6 +1860,8 @@ export function useCampusFirebaseSync(
         createdAt: serverTimestamp(),
       });
     } catch (err) {
+      // Allow the next sync tick to retry a story that failed on a flaky network.
+      publishedStoryIdsRef.current.delete(safeId);
       try {
         handleFirestoreError(err, OperationType.CREATE, path);
       } catch (wrapped) {
@@ -1947,7 +1989,7 @@ export function useCampusFirebaseSync(
       if (rtdb && rtdbActiveRef.current) {
         try {
           const rRef = rtdbRef(rtdb, `campus_players_rtdb/${safeId}`);
-          void rtdbSet(rRef, {
+          ignoreRtdbFailure(rtdbSet(rRef, {
             playerId: safeId,
             ownerUid: player.ownerUid || actor.uid,
             isHumanControlled: player.isHumanControlled,
@@ -1966,9 +2008,9 @@ export function useCampusFirebaseSync(
             chatMessage: player.chatMessage || null,
             chatSentAtMs: player.chatSentAtMs || 0,
             updatedMs: Date.now(),
-          });
+          }));
           if (player.isHumanControlled) {
-            void rtdbOnDisconnect(rRef).update({ isHumanControlled: false, activity: 'npc_takeover' });
+            ignoreRtdbFailure(rtdbOnDisconnect(rRef).update({ isHumanControlled: false, activity: 'npc_takeover' }));
           }
         } catch {
           // optional RTDB best-effort
@@ -2058,6 +2100,11 @@ export function useCampusFirebaseSync(
             updatedAt: serverTimestamp(),
           });
         }
+        if (player.isHumanControlled) {
+          claimedSessionPlayerIdsRef.current.add(safeId);
+        } else {
+          claimedSessionPlayerIdsRef.current.delete(safeId);
+        }
       } catch (err) {
         if (attemptedCreate) {
           createdPlayerIdsRef.current.delete(safeId);
@@ -2104,7 +2151,7 @@ export function useCampusFirebaseSync(
       lastRtdbPlayerSendMsRef.current = now;
       const safeId = pid.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
       try {
-        void rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
+        ignoreRtdbFailure(rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
           playerId: safeId,
           ownerUid: localPlayer.ownerUid || getActor().uid,
           x: Math.round(Math.max(-130, Math.min(130, localPlayer.x)) * 100) / 100,
@@ -2119,7 +2166,7 @@ export function useCampusFirebaseSync(
           mood: localPlayer.mood || 'Lykkelig',
           isHumanControlled: localPlayer.isHumanControlled,
           updatedMs: now,
-        });
+        }));
       } catch {
         // non-fatal
       }
@@ -2185,7 +2232,7 @@ export function useCampusFirebaseSync(
 
       if (rtdb && rtdbActiveRef.current) {
         try {
-          void rtdbSet(rtdbRef(rtdb, `campus_chats_rtdb/${chatId}`), {
+          ignoreRtdbFailure(rtdbSet(rtdbRef(rtdb, `campus_chats_rtdb/${chatId}`), {
             chatId,
             playerId: safePid,
             authorUid: actor.uid,
@@ -2198,7 +2245,7 @@ export function useCampusFirebaseSync(
               ? { audioDurationMs: Math.max(0, Math.min(6500, Math.round(audioDurationMs))) }
               : {}),
             createdMs: Date.now(),
-          });
+          }));
         } catch {
           // non-fatal
         }
@@ -2258,7 +2305,7 @@ export function useCampusFirebaseSync(
 
       if (rtdb && rtdbActiveRef.current) {
         try {
-          void rtdbSet(rtdbRef(rtdb, `campus_chats_rtdb/${chatId}`), {
+          ignoreRtdbFailure(rtdbSet(rtdbRef(rtdb, `campus_chats_rtdb/${chatId}`), {
             chatId,
             playerId: safePid,
             authorUid: actor.uid,
@@ -2271,7 +2318,7 @@ export function useCampusFirebaseSync(
               ? { audioDurationMs: Math.max(0, Math.min(6500, Math.round(audioDurationMs))) }
               : {}),
             createdMs: Date.now(),
-          });
+          }));
         } catch {
           // non-fatal
         }
@@ -2482,7 +2529,7 @@ export function useCampusFirebaseSync(
       try {
         await deleteDoc(doc(db, 'campus_players', safeId));
         if (rtdb && rtdbActiveRef.current) {
-          void rtdbRemove(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`));
+          ignoreRtdbFailure(rtdbRemove(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`)));
         }
         simRef.current.players = simRef.current.players.filter((p) => p.playerId !== safeId);
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -2519,11 +2566,11 @@ export function useCampusFirebaseSync(
 
       if (rtdb && rtdbActiveRef.current) {
         try {
-          void rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
+          ignoreRtdbFailure(rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
             x: finalX,
             z: finalZ,
             updatedMs: Date.now(),
-          });
+          }));
         } catch {
           // non-fatal
         }
@@ -2579,17 +2626,17 @@ export function useCampusFirebaseSync(
 
       if (rtdb && rtdbActiveRef.current) {
         try {
-          void rtdbSet(rtdbRef(rtdb, `campus_kicks_rtdb/${safeId}`), {
+          ignoreRtdbFailure(rtdbSet(rtdbRef(rtdb, `campus_kicks_rtdb/${safeId}`), {
             playerId: safeId,
             kickedBy: actor.slice(0, 160),
             reason: cleanReason,
             kickedAtMs: nowMs,
-          });
-          void rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
+          }));
+          ignoreRtdbFailure(rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
             isHumanControlled: false,
             activity: 'npc_takeover',
             updatedMs: nowMs,
-          });
+          }));
         } catch {
           // non-fatal
         }
@@ -2645,13 +2692,13 @@ export function useCampusFirebaseSync(
 
       if (rtdb && rtdbActiveRef.current) {
         try {
-          void rtdbSet(rtdbRef(rtdb, `campus_bans_rtdb/${cleanUid}`), {
+          ignoreRtdbFailure(rtdbSet(rtdbRef(rtdb, `campus_bans_rtdb/${cleanUid}`), {
             uid: cleanUid,
             email: email.slice(0, 160),
             reason: cleanReason,
             bannedBy: actor,
             createdAtMs: Date.now(),
-          });
+          }));
         } catch {
           // non-fatal
         }
@@ -2690,7 +2737,7 @@ export function useCampusFirebaseSync(
     const cleanUid = targetUid.trim().slice(0, 128);
     if (!cleanUid) return false;
     if (rtdb && rtdbActiveRef.current) {
-      void rtdbRemove(rtdbRef(rtdb, `campus_bans_rtdb/${cleanUid}`));
+      ignoreRtdbFailure(rtdbRemove(rtdbRef(rtdb, `campus_bans_rtdb/${cleanUid}`)));
     }
     try {
       await deleteDoc(doc(db, 'campus_bans', cleanUid));
@@ -2720,14 +2767,14 @@ export function useCampusFirebaseSync(
       if (rtdb && rtdbActiveRef.current) {
         try {
           if (grantAdmin) {
-            void rtdbSet(rtdbRef(rtdb, `campus_roles_rtdb/${cleanUid}`), {
+            ignoreRtdbFailure(rtdbSet(rtdbRef(rtdb, `campus_roles_rtdb/${cleanUid}`), {
               uid: cleanUid,
               email: email.slice(0, 160),
               role: 'admin',
               grantedBy: actor,
-            });
+            }));
           } else {
-            void rtdbRemove(rtdbRef(rtdb, `campus_roles_rtdb/${cleanUid}`));
+            ignoreRtdbFailure(rtdbRemove(rtdbRef(rtdb, `campus_roles_rtdb/${cleanUid}`)));
           }
         } catch {
           // non-fatal
@@ -2796,7 +2843,7 @@ export function useCampusFirebaseSync(
     if (!hasAdminRights()) return false;
     const safeId = chatId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
     if (rtdb && rtdbActiveRef.current) {
-      void rtdbRemove(rtdbRef(rtdb, `campus_chats_rtdb/${safeId}`));
+      ignoreRtdbFailure(rtdbRemove(rtdbRef(rtdb, `campus_chats_rtdb/${safeId}`)));
     }
     try {
       await deleteDoc(doc(db, 'campus_chats', safeId));

@@ -32,6 +32,50 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'defect-hardening',
+    date: '2026-12-01',
+    title: 'Session, control, and offline defect hardening',
+    source: 'mission',
+    request:
+      'Audit save/load, session, timer, network-failure, offline, and error-boundary paths for real defects, fix them, and add regression tests.',
+    groups: [
+      {
+        heading: 'Save & session',
+        items: [
+          'Blocked or private `localStorage` no longer crashes the first render; restored sessions are schema-normalised (ids, enums, colours, personality, coordinates).',
+          'Setup-cabin progress is persisted, so a reload no longer skips or repeats the tutorial.',
+          'An account character merges the remote player list before it is applied, so a stale `isHumanControlled` flag no longer leaves the loaded avatar frozen.',
+          'A stale remote session id is ignored until this tab has claimed its own player document, so a reload is not mistaken for another device.',
+        ],
+      },
+      {
+        heading: 'Control & admin',
+        items: [
+          'Kick and session takeover now release local Play Mode control instead of leaving the avatar human-controlled.',
+          'An admin delete of the local player document drops Play Mode, after confirming the doc is really gone so a truncated query cannot false-trigger it.',
+        ],
+      },
+      {
+        heading: 'Offline & errors',
+        items: [
+          'The error boundary survives non-Error throws (null, string, object) and still shows the recovery screen.',
+          'Install-prompt rejections are consumed instead of becoming unhandled promise errors; the stale prompt is cleared.',
+          'Best-effort RTDB writes no longer leak unhandled rejections, and a failed story publish retries on the next sync tick.',
+        ],
+      },
+      {
+        heading: 'Tests',
+        items: [
+          'New session-store normalisation and error-boundary tests; root suite 55/55, Firebase simulation 46/46 across sim + gameplay.',
+          'Integrated from feat/bugfix (`b3c52b7`, `b8e8237`, `f5b107c`, `3e5ede1`, `4b44585`, `02769b0`, `cacea96`, `4a0a7cd`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Harden sessions, control handoff, and offline failure paths' },
+    ],
+  },
+  {
     id: 'mobile-hud-usability',
     date: '2026-12-01',
     title: 'Mobile HUD, panels, and touch targets',
@@ -66,7 +110,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Keep the mobile HUD, panels, and touch targets usable' },
+      { sha: '87b369e', subject: 'Keep the mobile HUD, panels, and touch targets usable' },
     ],
   },
   {
