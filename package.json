@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/sim/sim.test.ts src/sim/gameplay.test.ts src/sim/sessionStore.test.ts src/hooks/accountMigration.test.ts src/components/ErrorBoundary.test.tsx src/services/localBackend.test.ts server/*.test.ts",
+    "test": "tsx --test src/sim/sim.test.ts src/sim/gameplay.test.ts src/sim/sessionStore.test.ts src/hooks/accountMigration.test.ts src/components/ErrorBoundary.test.tsx src/services/localBackend.test.ts src/services/localBackend.request.test.ts server/*.test.ts",
     "loadtest": "node scripts/load-test.mjs",
     "check:client": "tsc --noEmit && vite build",
     "check:server": "tsx --test server/*.test.ts",

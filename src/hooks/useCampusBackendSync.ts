@@ -1543,12 +1543,19 @@ export function useCampusBackendSync(
   const signInHost = useCallback(async () => {
     backend.lastAuthError = null;
     setStatus((prev) => ({ ...prev, syncError: null }));
-    const started = await backend.startGoogleSignIn();
-    if (!started) {
+    try {
+      const started = await backend.startGoogleSignIn();
+      if (!started) {
+        setStatus((prev) => ({
+          ...prev,
+          syncError:
+            'Google sign-in is not configured on this server. Use email and password instead.',
+        }));
+      }
+    } catch (err) {
       setStatus((prev) => ({
         ...prev,
-        syncError:
-          'Google sign-in is not configured on this server. Use email and password, or ask the admin to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.',
+        syncError: err instanceof Error ? err.message : 'Could not start Google sign-in.',
       }));
     }
   }, []);
@@ -1556,12 +1563,19 @@ export function useCampusBackendSync(
   const signInApple = useCallback(async () => {
     backend.lastAuthError = null;
     setStatus((prev) => ({ ...prev, syncError: null }));
-    const started = await backend.startAppleSignIn();
-    if (!started) {
+    try {
+      const started = await backend.startAppleSignIn();
+      if (!started) {
+        setStatus((prev) => ({
+          ...prev,
+          syncError:
+            'Apple sign-in is not configured on this server. Use email and password instead.',
+        }));
+      }
+    } catch (err) {
       setStatus((prev) => ({
         ...prev,
-        syncError:
-          'Apple sign-in is not configured on this server. Use email and password, or ask the admin to set the APPLE_* variables.',
+        syncError: err instanceof Error ? err.message : 'Could not start Apple sign-in.',
       }));
     }
   }, []);

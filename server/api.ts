@@ -138,6 +138,12 @@ export function registerApi(
   options: ApiOptions,
 ): void {
   const limiter = options.limiter ?? new RateLimiter();
+  // Auth responses can contain session tokens or account state. Never let a
+  // browser or intermediary cache them, including OAuth provider discovery.
+  app.use('/api/auth', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   const requireUser = (req: Request): NonNullable<ReturnType<AuthService['authenticate']>> => {
     const user = auth.authenticate(readBearerToken(req.headers.authorization));
     if (!user) {

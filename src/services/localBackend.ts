@@ -48,6 +48,11 @@ export class BackendError extends Error {
   }
 }
 
+function isRetryableRequestError(err: unknown): boolean {
+  if (!(err instanceof BackendError)) return false;
+  return err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504;
+}
+
 const TOKEN_KEY = 'campus.session.token';
 const AUTH_CODE_PARAM = 'authCode';
 const AUTH_ERROR_PARAM = 'authError';
@@ -113,15 +118,57 @@ class LocalBackend {
     path: string,
     init: RequestInit = {},
   ): Promise<T> {
+    const method = (init.method ?? 'GET').toUpperCase();
+    // Reads are idempotent: ride out a brief API rollout or proxy 502/503/504.
+    const attempts = method === 'GET' ? 3 : 1;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        return await this.requestOnce<T>(path, init);
+      } catch (err) {
+        if (attempt === attempts - 1 || !isRetryableRequestError(err)) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      }
+    }
+    throw new BackendError(500, 'request-failed', 'Request failed.');
+  }
+
+  private async requestOnce<T>(
+    path: string,
+    init: RequestInit,
+  ): Promise<T> {
     const headers = new Headers(init.headers);
     if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
     if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
 
-    const res = await fetch(path, { ...init, headers });
+    let res: Response;
+    try {
+      res = await fetch(path, { ...init, headers });
+    } catch {
+      throw new BackendError(
+        0,
+        'network-error',
+        'Could not reach the campus server. Check your connection and try again.',
+      );
+    }
+
     const text = await res.text();
-    const payload = text ? (JSON.parse(text) as unknown) : null;
+    let payload: unknown = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text) as unknown;
+      } catch {
+        const retryable = res.status === 502 || res.status === 503 || res.status === 504;
+        throw new BackendError(
+          res.status,
+          retryable ? 'server-unavailable' : 'invalid-response',
+          retryable
+            ? `Campus server is restarting (HTTP ${res.status}). Please try again in a moment.`
+            : `Campus server returned an invalid response (HTTP ${res.status}).`,
+        );
+      }
+    }
 
     if (!res.ok) {
       const err = (payload as { error?: { code?: string; message?: string } } | null)?.error;
@@ -167,7 +214,9 @@ class LocalBackend {
         });
         this.setSession(result.token, result.user);
       } catch (err) {
-        this.lastAuthError = err instanceof Error ? err.message : 'Sign-in failed.';
+        this.lastAuthError = err instanceof Error
+          ? `Sign-in failed: ${err.message}`
+          : 'Sign-in failed. Please try again.';
       }
     } else if (authError) {
       this.lastAuthError = authError;
@@ -390,24 +439,16 @@ class LocalBackend {
 
   /** Full-page redirect to Google. Returns false when the server has no OAuth configured. */
   async startGoogleSignIn(): Promise<boolean> {
-    try {
-      const providers = await this.request<{ google: boolean }>('/api/auth/providers');
-      if (!providers.google) return false;
-    } catch {
-      return false;
-    }
+    const providers = await this.request<{ google: boolean }>('/api/auth/providers');
+    if (!providers.google) return false;
     window.location.href = '/api/auth/google/start';
     return true;
   }
 
   /** Full-page redirect to Apple. Returns false when the server has no Apple OAuth configured. */
   async startAppleSignIn(): Promise<boolean> {
-    try {
-      const providers = await this.request<{ apple: boolean }>('/api/auth/providers');
-      if (!providers.apple) return false;
-    } catch {
-      return false;
-    }
+    const providers = await this.request<{ apple: boolean }>('/api/auth/providers');
+    if (!providers.apple) return false;
     window.location.href = '/api/auth/apple/start';
     return true;
   }

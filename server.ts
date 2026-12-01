@@ -121,10 +121,13 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     const npc = npcAi.status;
-    res.json({
-      ok: true,
+    const dbOk = database.ping();
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(dbOk ? 200 : 503).json({
+      ok: dbOk,
       transport: 'websocket',
       backend: 'local',
+      database: dbOk ? 'ok' : 'unavailable',
       livePlayers: playerRelay?.playerCount ?? 0,
       npcConfigured: npc.configured,
       npcProvider: npc.provider,

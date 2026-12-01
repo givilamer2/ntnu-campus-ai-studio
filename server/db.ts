@@ -144,6 +144,16 @@ export class CampusDatabase {
     this.db.close();
   }
 
+  /** Cheap liveness check used by /api/health. */
+  ping(): boolean {
+    try {
+      this.db.prepare('SELECT 1 AS ok').get();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   // ---------------------------------------------------------------- documents
 
   getDoc(collection: string, id: string): StoredDoc | null {
