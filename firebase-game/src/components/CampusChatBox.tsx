@@ -14,6 +14,7 @@ import type { CampusThemeTokens } from '../theme';
 
 interface CampusChatBoxProps {
   chats: HumanChatEntry[];
+  localPlayerId?: string | null;
   onSendChat: (msg: string, audioDataUrl?: string | null, audioDurationMs?: number) => void;
   onFocusChange?: (focused: boolean) => void;
   disabled?: boolean;
@@ -48,6 +49,7 @@ function formatAudioSeconds(ms?: number): string {
 
 export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
   chats,
+  localPlayerId,
   onSendChat,
   onFocusChange,
   disabled = false,
@@ -137,14 +139,15 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
     if (!topId || topId === lastTopChatIdRef.current) return;
     lastTopChatIdRef.current = topId;
     const isNpcReply = topChat.playerId.startsWith('npc_');
-    if (isNpcReply || suppressAutoOpenRef.current) return;
+    const isOwnMessage = Boolean(localPlayerId && topChat.playerId === localPlayerId);
+    if (isNpcReply || isOwnMessage || suppressAutoOpenRef.current) return;
     setVisible(true);
     setHistoryOpen(true);
     scheduleAutoHide();
     window.requestAnimationFrame(() => {
       historyEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
-  }, [chats, scheduleAutoHide]);
+  }, [chats, localPlayerId, scheduleAutoHide]);
 
   // Global Enter key shortcut to open & focus chat input (and Esc to close/blur)
   useEffect(() => {

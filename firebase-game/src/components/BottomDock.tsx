@@ -24,6 +24,7 @@ interface BottomDockProps {
   onRotateBuild: () => void;
   builtCount: number;
   chats: HumanChatEntry[];
+  localPlayerId?: string | null;
   onSendChat: (msg: string, audioDataUrl?: string | null, audioDurationMs?: number) => void;
   modalBlocking?: boolean;
   themeTokens: CampusThemeTokens;
@@ -49,6 +50,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   onRotateBuild,
   builtCount,
   chats,
+  localPlayerId,
   onSendChat,
   modalBlocking = false,
   themeTokens,
@@ -220,6 +222,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       <div className="cp-dock-bar pointer-events-auto flex items-center gap-2 rounded-full px-3 py-1.5 flex-wrap justify-center">
         <CampusChatBox
           chats={chats}
+          localPlayerId={localPlayerId}
           onSendChat={onSendChat}
           modalBlocking={modalBlocking}
           canQuickEmote={false}

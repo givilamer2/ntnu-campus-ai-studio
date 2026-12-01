@@ -2417,6 +2417,7 @@ function CampusSimulatorApp() {
                     onRotateBuild={() => setBuildRotationDeg((deg) => (deg + 45) % 360)}
                     builtCount={sim.builtItems.length}
                     chats={fbStatus.chats}
+                    localPlayerId={localPlayerId}
                     onSendChat={handleSendCreatorChat}
                     modalBlocking={modalBlocking}
                     themeTokens={themeTokens}

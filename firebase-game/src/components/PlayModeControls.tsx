@@ -118,6 +118,7 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
       <div className="cp-dock-bar pointer-events-auto flex items-center gap-2 rounded-full px-3 py-1.5 flex-wrap justify-center">
         <CampusChatBox
           chats={chats}
+          localPlayerId={player.playerId}
           onSendChat={onSendChat}
           onFocusChange={onChatFocusChange}
           modalBlocking={modalBlocking}

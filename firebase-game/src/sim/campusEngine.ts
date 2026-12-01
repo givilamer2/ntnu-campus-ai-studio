@@ -3238,6 +3238,9 @@ export function sendPlayerChat(
     closest.vx = 0;
     closest.vz = 0;
     closest.facing = Math.atan2(player.x - closest.x, player.z - closest.z);
+    closest.speechNo = null;
+    closest.speechEn = null;
+    closest.speechTimer = 0;
   }
   return msg;
 }
