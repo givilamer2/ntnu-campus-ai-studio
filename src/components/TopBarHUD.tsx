@@ -656,6 +656,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             >
               <Gamepad2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{localPlayer ? `Play ${playerFirstName}` : 'Play Mode'}</span>
+              <span className="sm:hidden">Play</span>
             </button>
 
             <div ref={mobileActionsRef} className="relative sm:hidden">
