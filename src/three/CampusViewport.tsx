@@ -5084,6 +5084,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         nv.rig.root.rotation.y = npc.facing;
         nv.hitProxy.position.set(npc.x, groundY + 1.0, npc.z);
 
+        // Faces and belts are tiny at campus zoom. Hide those extra meshes when
+        // the camera is far away so phones do not pay for detail they cannot see.
+        if (nv.rig.feminineDetails.length > 0) {
+          const detailDx = npc.x - camera.position.x;
+          const detailDz = npc.z - camera.position.z;
+          const showFeminineDetails = detailDx * detailDx + detailDz * detailDz < 28 * 28;
+          for (let detailIdx = 0; detailIdx < nv.rig.feminineDetails.length; detailIdx++) {
+            nv.rig.feminineDetails[detailIdx].visible = showFeminineDetails;
+          }
+        }
+
         const moodInfo = MOOD_TRANSLATIONS[npc.mood];
         nv.rig.moodMat.color.set(moodInfo.color);
         nv.rig.moodMat.emissive.set(moodInfo.color);

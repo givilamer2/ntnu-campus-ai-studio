@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CampusTextureSet } from './proceduralTextures';
-import type { NpcAppearance, NpcPresentation } from '../sim/types';
+import type { HairStyle, NpcAppearance, NpcPresentation } from '../sim/types';
 
 /**
  * Helper to build a pitched-roof Norwegian wooden house (Fogdegården or Naust).
@@ -629,6 +629,8 @@ export interface NpcRig {
   devilGroup: THREE.Group;
   moodMat: THREE.MeshStandardMaterial;
   playerCrownGroup: THREE.Group;
+  /** Small close-up details hidden automatically when the camera is far away. */
+  feminineDetails: THREE.Object3D[];
 }
 
 const sharedGeo = {
@@ -814,6 +816,35 @@ const feminineLapelGeo = mergeParts([
   plainBox(0.032, 0.2, 0.02, 0.05, 0.1, 0.128, -0.18),
 ]);
 
+// One accent-coloured accessory mesh replaces the separate belt + lapel meshes.
+// The lapels sit 0.27 above the belt (belt mesh y=0.8, lapels at 1.07).
+const feminineBeltLapelGeo = mergeParts([
+  feminineBeltGeo.clone(),
+  feminineLapelGeo.clone().translate(0, 0.17, 0),
+]);
+
+// Cap + style-specific hair merged into one draw call per look. The cap sits
+// at +0.02 in head space to match the old mesh position.
+const feminineHairFullGeo: Partial<Record<HairStyle, THREE.BufferGeometry>> = (() => {
+  const cap = (y = 0.02) => feminineHairCapGeo.clone().translate(0, y, 0);
+  const layered = mergeParts([cap(), feminineHairGeo.layered.clone()]);
+  const bob = mergeParts([cap(), feminineHairGeo.wavyBob.clone()]);
+  return {
+    short: cap(),
+    long: layered,
+    layered_long: layered,
+    bob,
+    wavy_bob: bob,
+    braid: mergeParts([cap(), feminineHairGeo.braid.clone()]),
+    bun: mergeParts([cap(), feminineHairGeo.bun.clone()]),
+    ponytail: mergeParts([
+      cap(),
+      sharedGeo.ponytail.clone().rotateX(0.5).translate(0, -0.04, -0.19),
+    ]),
+    curly: feminineHairCapGeo.clone().scale(1.18, 1.2, 1.18).translate(0, 0.02, 0),
+  };
+})();
+
 export function buildNpcRig(
   appearance: NpcAppearance,
   shadowTexture: THREE.CanvasTexture,
@@ -889,6 +920,8 @@ export function buildNpcRig(
   bodyGroup.scale.setScalar(appearance.heightScale);
   root.add(bodyGroup);
 
+  const feminineDetails: THREE.Object3D[] = [];
+
   const pantsMat = new THREE.MeshStandardMaterial({ color: appearance.pantsColor, roughness: 0.85 });
   const leftLeg = new THREE.Mesh(sharedGeo.leg, pantsMat);
   leftLeg.position.set(-0.1, 0.34, 0);
@@ -945,15 +978,13 @@ export function buildNpcRig(
   bodyGroup.add(torso);
 
   if (isFeminine) {
-    const belt = new THREE.Mesh(feminineBeltGeo, accentMat);
-    belt.position.set(0, 0.8, 0);
-    bodyGroup.add(belt);
-
-    if (appearance.fashionStyle === 'classic_blazer') {
-      const lapels = new THREE.Mesh(feminineLapelGeo, accentMat);
-      lapels.position.set(0, 0.97, 0);
-      bodyGroup.add(lapels);
-    }
+    const accessory = new THREE.Mesh(
+      appearance.fashionStyle === 'classic_blazer' ? feminineBeltLapelGeo : feminineBeltGeo,
+      accentMat,
+    );
+    accessory.position.set(0, 0.8, 0);
+    bodyGroup.add(accessory);
+    feminineDetails.push(accessory);
   }
 
   if (appearance.hasScarf) {
@@ -1005,6 +1036,7 @@ export function buildNpcRig(
     // Crisp decal: skip the toon ink outline so eyes/lips stay readable.
     face.userData.skipCartoon = true;
     headGroup.add(face);
+    feminineDetails.push(face);
   }
 
   const hairMat = new THREE.MeshStandardMaterial({
@@ -1033,29 +1065,18 @@ export function buildNpcRig(
     beanie.scale.set(isFeminine ? 1.02 : 1.06, isFeminine ? 1.02 : 1.15, isFeminine ? 1.02 : 1.06);
     hairGroup.add(beanie);
     if (isFeminine) addHairExtra(feminineHairGeo.sideStrands);
+  } else if (isFeminine) {
+    const hair = new THREE.Mesh(
+      feminineHairFullGeo[appearance.hairStyle] ?? feminineHairCapGeo,
+      hairMat,
+    );
+    hairGroup.add(hair);
   } else {
-    const hair = new THREE.Mesh(isFeminine ? feminineHairCapGeo : sharedGeo.hair, hairMat);
+    const hair = new THREE.Mesh(sharedGeo.hair, hairMat);
     hair.position.set(0, 0.02, 0);
     hairGroup.add(hair);
 
-    if (isFeminine) {
-      if (appearance.hairStyle === 'long' || appearance.hairStyle === 'layered_long') {
-        addHairExtra(feminineHairGeo.layered);
-      } else if (appearance.hairStyle === 'bob' || appearance.hairStyle === 'wavy_bob') {
-        addHairExtra(feminineHairGeo.wavyBob);
-      } else if (appearance.hairStyle === 'braid') {
-        addHairExtra(feminineHairGeo.braid);
-      } else if (appearance.hairStyle === 'bun') {
-        addHairExtra(feminineHairGeo.bun);
-      } else if (appearance.hairStyle === 'ponytail') {
-        const tail = new THREE.Mesh(sharedGeo.ponytail, hairMat);
-        tail.position.set(0, -0.04, -0.19);
-        tail.rotation.x = 0.5;
-        hairGroup.add(tail);
-      } else if (appearance.hairStyle === 'curly') {
-        hair.scale.set(1.18, 1.2, 1.18);
-      }
-    } else if (appearance.hairStyle === 'long' || appearance.hairStyle === 'layered_long') {
+    if (appearance.hairStyle === 'long' || appearance.hairStyle === 'layered_long') {
       const backLocks = new THREE.Mesh(sharedGeo.longHair, hairMat);
       backLocks.position.set(0, -0.13, -0.1);
       hairGroup.add(backLocks);
@@ -1135,6 +1156,7 @@ export function buildNpcRig(
     devilGroup,
     moodMat,
     playerCrownGroup,
+    feminineDetails,
   };
 }
 
