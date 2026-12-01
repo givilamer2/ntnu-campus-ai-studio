@@ -1,4 +1,4 @@
 {
-  "backend": "firebase",
+  "backend": "custom",
   "firebaseImage": ""
 }
