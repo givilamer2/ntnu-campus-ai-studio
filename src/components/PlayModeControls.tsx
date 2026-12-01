@@ -115,7 +115,7 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
       )}
 
       {/* Classic Club Penguin Glossy Blue Bottom Bar */}
-      <div className="cp-dock-bar pointer-events-auto flex w-[640px] max-w-[calc(100vw-16px)] items-center justify-center gap-2 rounded-full px-3 py-1.5 flex-wrap">
+      <div className="cp-dock-bar pointer-events-auto flex w-[500px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 flex-wrap">
         <CampusChatBox
           chats={chats}
           localPlayerId={player.playerId}

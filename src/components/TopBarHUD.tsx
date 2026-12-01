@@ -207,12 +207,12 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       <div
         data-testid="top-left-bar"
         ref={weatherRef}
-        className={`cp-card relative pointer-events-auto flex flex-col items-start gap-1.5 rounded-3xl px-3 py-2 text-[#072B52] max-w-[49vw] ${playModeActive && localPlayer ? 'w-full sm:w-[28rem]' : ''}`}
+        className={`cp-card relative pointer-events-auto flex flex-col items-start gap-1 rounded-3xl px-2.5 py-1.5 text-[#072B52] max-w-[49vw] sm:gap-1.5 sm:px-3 sm:py-2 ${playModeActive && localPlayer ? 'w-full sm:w-[28rem]' : ''}`}
       >
         <div className="flex w-full flex-nowrap items-center gap-1.5">
           <span
             data-testid="hud-day-time"
-            className="flex h-10 shrink-0 items-center rounded-full border-2 border-[#003E7E] bg-[#0077DB] px-1.5 text-[10px] font-bold font-mono-tabular text-white whitespace-nowrap shadow-[inset_0_1.5px_0_rgba(255,255,255,0.4)] sm:h-auto sm:px-2 sm:text-[11px]"
+            className="flex h-8 shrink-0 items-center rounded-full border-2 border-[#003E7E] bg-[#0077DB] px-1.5 text-[9px] font-bold font-mono-tabular text-white whitespace-nowrap shadow-[inset_0_1.5px_0_rgba(255,255,255,0.4)] sm:h-auto sm:px-2 sm:text-[11px]"
             title="Real local date and time in Ålesund; the sky and stars follow this clock"
           >
             {liveDateLabel} · {liveTimeLabel}
@@ -223,7 +223,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             onClick={() => setWeatherMenuOpen((o) => !o)}
             aria-label={`Weather: ${displayWeather.label}. Click to change weather`}
             aria-expanded={weatherMenuOpen}
-            className={`flex shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap sm:px-2.5 ${
+            className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap sm:h-auto sm:px-2.5 ${
               weatherMenuOpen ? 'cp-btn-blue' : 'cp-btn-ice'
             }`}
           >
@@ -340,7 +340,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                           {pct}%
                         </span>
                       </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#004A94]/50 bg-[#B5DCFA]">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#004A94]/50 bg-[#B5DCFA] sm:h-2.5">
                         <div
                           className="h-full rounded-full transition-all duration-300"
                           style={{
@@ -472,7 +472,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               onClick={onEditCharacter}
               aria-label="Edit character"
               title="Edit character"
-              className="cp-btn-ice flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+              className="cp-btn-ice hidden items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap sm:flex"
             >
               <Pencil className="w-3 h-3" />
               <span className="hidden xl:inline">Edit</span>
@@ -483,7 +483,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               onClick={onOpenWardrobe}
               aria-label="Open campus outfits"
               title="Campus outfits"
-              className="cp-btn-ice flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+              className="cp-btn-ice hidden items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap sm:flex"
             >
               <Shirt className="w-3 h-3" />
               <span className="hidden xl:inline">Outfits</span>
@@ -494,7 +494,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               onClick={onOpenFriends}
               aria-label="Open campus friends and inbox"
               title="Friends & inbox"
-              className="cp-btn-ice relative flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+              className="cp-btn-ice relative hidden items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap sm:flex"
             >
               <Users className="w-3 h-3" />
               <span className="hidden xl:inline">Friends</span>
@@ -512,7 +512,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               className="cp-btn-red flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-display font-bold cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3 h-3" />
-              <span>{localPlayer.godModeActive ? 'Leave Body' : 'Free Mode'}</span>
+              <span className="hidden sm:inline">{localPlayer.godModeActive ? 'Leave Body' : 'Free Mode'}</span>
             </button>
           </>
         ) : (
@@ -537,7 +537,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               className="cp-btn-yellow flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-display font-bold cursor-pointer whitespace-nowrap shrink-0"
             >
               <Gamepad2 className="w-3.5 h-3.5" />
-              <span>{localPlayer ? `Play ${playerFirstName}` : 'Play Mode'}</span>
+              <span className="hidden sm:inline">{localPlayer ? `Play ${playerFirstName}` : 'Play Mode'}</span>
             </button>
           </>
         )}

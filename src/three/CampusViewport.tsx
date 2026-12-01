@@ -3313,9 +3313,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       if (playModeActiveRef.current && onPlayWorldClickRef.current) {
         const entityHit = findPlayEntityHitAt(e.clientX, e.clientY);
         if (entityHit) {
+          // A phone tap on a person/object is the interaction gesture. Desktop
+          // keeps left-click inspect / right-click action wheel; touch opens the
+          // compact action sheet with the entity info at the top.
           onPlayWorldClickRef.current({
             kind: 'entity',
-            button: 'left',
+            button: e.pointerType === 'touch' ? 'right' : 'left',
             ref: entityHit.ref,
             worldX: entityHit.point.x,
             worldZ: entityHit.point.z,
@@ -5312,7 +5315,22 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             style={{ left: 0, top: 0, pointerEvents: 'none' }}
             onClick={(e) => {
               const npcId = e.currentTarget.dataset.npcId;
-              if (npcId) onSelectEntity({ type: 'npc', id: npcId });
+              if (!npcId) return;
+              const npc = simRef.current.npcs.find((n) => n.id === npcId);
+              if (window.innerWidth < 640 && npc && onPlayWorldClickRef.current) {
+                onPlayWorldClickRef.current({
+                  kind: 'entity',
+                  button: 'right',
+                  ref: { type: 'npc', id: npc.id },
+                  worldX: npc.x,
+                  worldZ: npc.z,
+                  screenX: e.clientX,
+                  screenY: e.clientY,
+                  doubleClick: false,
+                });
+                return;
+              }
+              onSelectEntity({ type: 'npc', id: npcId });
             }}
             aria-label="Inspect citizen bubble"
             className="absolute max-w-[240px] cursor-pointer group"

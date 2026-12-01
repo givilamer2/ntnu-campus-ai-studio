@@ -1843,6 +1843,16 @@ export function CampusGame() {
       }
 
       if (actions.length === 0) return;
+      actions.push({
+        id: 'inspect',
+        emoji: 'ℹ️',
+        label: 'Details',
+        accent: 'default',
+        onSelect: () => {
+          setSelectedRef(ref);
+          setInspectorMinimized(false);
+        },
+      });
       setSimsPieMenu({
         screenX: hit.screenX,
         screenY: hit.screenY,

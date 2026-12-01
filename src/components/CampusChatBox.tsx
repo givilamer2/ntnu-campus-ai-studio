@@ -520,7 +520,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           onClick={() => setHistoryOpen((v) => !v)}
           aria-label={historyOpen ? 'Hide chat history' : 'Show chat history'}
           title="Chat log"
-          className={`p-2 rounded-full cursor-pointer shrink-0 transition-all ${
+          className={`hidden p-2 rounded-full cursor-pointer shrink-0 transition-all sm:flex ${
             historyOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
           }`}
         >
@@ -533,7 +533,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
             onClick={() => setEmotesOpen((v) => !v)}
             aria-label="Quick emotes"
             title="Quick phrases & emotes"
-            className={`p-2 rounded-full cursor-pointer shrink-0 transition-all ${
+            className={`hidden p-2 rounded-full cursor-pointer shrink-0 transition-all sm:flex ${
               emotesOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >
@@ -573,7 +573,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           }}
           placeholder={placeholder}
           aria-label="Say something to campus"
-          className={`${docked ? 'w-[180px] sm:w-[220px]' : 'w-[150px] min-[380px]:w-[180px] sm:w-[270px] md:w-[320px]'} px-3.5 py-1.5 rounded-full bg-white border-2 border-[#003E7E] text-[#072B52] placeholder:text-[#3F6D9C] text-xs font-extrabold shadow-[inset_0_2px_4px_rgba(0,62,126,0.14)] focus:outline-none focus:ring-2 focus:ring-[#FFE45E]`}
+          className={`${docked ? 'w-[150px] sm:w-[180px]' : 'w-[150px] min-[380px]:w-[180px] sm:w-[270px] md:w-[320px]'} px-3 py-1 rounded-full bg-white border-2 border-[#003E7E] text-[#072B52] placeholder:text-[#3F6D9C] text-xs font-extrabold shadow-[inset_0_2px_4px_rgba(0,62,126,0.14)] focus:outline-none focus:ring-2 focus:ring-[#FFE45E]`}
         />
 
         <button
@@ -582,7 +582,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           onClick={() => void toggleVoiceRecord()}
           aria-label={recording ? 'Stop and send voice clip' : 'Record short voice message'}
           title={recording ? 'Tap to stop & send' : 'Record 4s voice message'}
-          className={`p-2 rounded-full cursor-pointer shrink-0 transition-all ${
+          className={`hidden p-2 rounded-full cursor-pointer shrink-0 transition-all sm:flex ${
             recording ? 'cp-btn-red' : 'cp-btn-ice'
           }`}
         >

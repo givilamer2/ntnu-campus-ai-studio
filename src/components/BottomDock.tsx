@@ -219,7 +219,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       )}
 
       {/* Classic Club Penguin Glossy Blue Bottom Bar (Free Mode: Pure Sandbox Tools + Chat) */}
-      <div className="cp-dock-bar pointer-events-auto flex w-[640px] max-w-[calc(100vw-16px)] items-center justify-center gap-2 rounded-full px-3 py-1.5 flex-wrap">
+      <div className="cp-dock-bar pointer-events-auto flex w-[500px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 flex-wrap">
         <CampusChatBox
           chats={chats}
           localPlayerId={localPlayerId}
@@ -236,12 +236,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             type="button"
             onClick={() => toggleDrawer('events')}
             aria-expanded={openDrawer === 'events'}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
+            aria-label="Campus events"
+            title="Campus events"
+            className={`flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
               openDrawer === 'events' ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Events</span>
+            <span className="sr-only">Events</span>
           </button>
 
           <button
@@ -256,24 +258,27 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             }}
             aria-pressed={moveMode}
             aria-label="Toggle Move mode to drag objects and citizens"
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
+            title="Move mode"
+            className={`flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
               moveMode ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >
             <Move className="w-3.5 h-3.5" />
-            <span>Move</span>
+            <span className="sr-only">Move</span>
           </button>
 
           <button
             type="button"
             onClick={() => toggleDrawer('build')}
             aria-expanded={openDrawer === 'build'}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
+            aria-label="Open build palette"
+            title="Build"
+            className={`flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
               openDrawer === 'build' || isBuildActive ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >
             <Hammer className="w-3.5 h-3.5" />
-            <span>Build{builtCount > 0 ? ` (${builtCount})` : ''}</span>
+            <span className="sr-only">Build{builtCount > 0 ? ` (${builtCount})` : ''}</span>
           </button>
         </div>
       </div>
