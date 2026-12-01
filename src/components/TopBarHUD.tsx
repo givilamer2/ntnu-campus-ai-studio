@@ -484,7 +484,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         data-testid="top-right-bar"
         role="group"
         aria-label="Campus actions and utilities"
-        className="cp-dock-bar pointer-events-auto flex max-w-[60vw] flex-wrap items-center justify-center gap-0.5 rounded-[1.75rem] px-1.5 py-1.5 sm:gap-1 sm:justify-end sm:rounded-full sm:px-2"
+        className="cp-dock-bar pointer-events-auto flex max-w-[60vw] flex-wrap items-center justify-center gap-0 rounded-[1.75rem] px-1 py-1.5 sm:gap-1 sm:justify-end sm:rounded-full sm:px-2"
       >
         {playModeActive && localPlayer ? (
           <>
