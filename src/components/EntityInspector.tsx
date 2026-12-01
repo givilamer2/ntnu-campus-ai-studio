@@ -702,7 +702,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
               <span>{followSelected ? 'Following' : 'Follow'}</span>
             </button>
           ) : (
-            <span className="text-[10px] font-extrabold text-[#006ACC]">
+            <span className={`text-[10px] font-extrabold ${themeTokens.accentSecondaryText}`}>
               [Enter] Chat · Right-click Actions
             </span>
           )}

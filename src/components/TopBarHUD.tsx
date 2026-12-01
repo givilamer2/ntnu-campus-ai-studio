@@ -198,16 +198,16 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
   return (
     <div className="fixed top-3 left-3 right-3 z-20 pointer-events-none flex items-start justify-between gap-2">
-      {/* TOP-LEFT CLUB PENGUIN STATUS BADGE: Clock + Weather + Speed + Student Needs */}
+      {/* TOP-LEFT NORDIC OAT STATUS BADGE: Clock + Weather + Speed + Student Needs */}
       <div
         data-testid="top-left-bar"
         ref={weatherRef}
-        className={`cp-card relative pointer-events-auto flex flex-col items-start gap-1 rounded-3xl px-2.5 py-1.5 text-[#072B52] max-w-[49vw] sm:gap-1.5 sm:px-3 sm:py-2 ${playModeActive && localPlayer ? 'w-auto sm:w-[28rem]' : ''}`}
+        className={`cp-card relative pointer-events-auto flex flex-col items-start gap-1 rounded-3xl px-2.5 py-1.5 text-[#31261E] max-w-[49vw] sm:gap-1.5 sm:px-3 sm:py-2 ${playModeActive && localPlayer ? 'w-auto sm:w-[28rem]' : ''}`}
       >
         <div className="flex w-full flex-nowrap items-center gap-1.5">
           <span
             data-testid="hud-day-time"
-            className="flex h-8 shrink-0 items-center rounded-full border-2 border-[#003E7E] bg-[#0077DB] px-1.5 text-[9px] font-bold font-mono-tabular text-white whitespace-nowrap shadow-[inset_0_1.5px_0_rgba(255,255,255,0.4)] sm:h-auto sm:px-2 sm:text-[11px]"
+            className="flex h-8 shrink-0 items-center rounded-full border border-[#7E6B59]/35 bg-[#E2D6C1] px-1.5 text-[9px] font-bold font-mono-tabular text-[#31261E] whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] sm:h-auto sm:px-2 sm:text-[11px]"
             title="Real local date and time in Ålesund; the sky and stars follow this clock"
           >
             {liveDateLabel} · {liveTimeLabel}
@@ -235,15 +235,15 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
         {/* Play Mode Compact Student Badge & Indoor Floor Switcher */}
         {playModeActive && localPlayer && (
-          <div className="flex items-center gap-2 flex-wrap border-t-2 border-[#004A94]/15 pt-1.5 w-full">
+          <div className="flex items-center gap-2 flex-wrap border-t border-[#7E6B59]/20 pt-1.5 w-full">
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <span
-                className="w-6 h-6 rounded-full border-2 border-[#003E7E] flex items-center justify-center shrink-0 relative overflow-hidden shadow-sm"
+                className="w-6 h-6 rounded-full border-2 border-[#7E6B59]/45 flex items-center justify-center shrink-0 relative overflow-hidden shadow-sm"
                 style={{ backgroundColor: localPlayer.appearance.jacketColor }}
                 aria-hidden="true"
               >
                 <span
-                  className="w-3.5 h-3.5 rounded-full border border-[#003E7E]/50"
+                  className="w-3.5 h-3.5 rounded-full border border-[#7E6B59]/35"
                   style={{ backgroundColor: localPlayer.appearance.skinColor }}
                 />
               </span>
@@ -258,7 +258,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               )}
               {PlayerActivityIcon && (
                 <PlayerActivityIcon
-                  className="hidden h-3.5 w-3.5 shrink-0 text-[#005BB5] sm:block"
+                  className="hidden h-3.5 w-3.5 shrink-0 text-[#247A84] sm:block"
                   aria-hidden="true"
                 />
               )}
@@ -275,8 +275,8 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 <span
                   className={`px-2 py-0.5 rounded-full border-2 ${
                     localPlayer.hasConfiguredLooks
-                      ? 'bg-emerald-400 text-[#072B52] border-emerald-800'
-                      : 'bg-white border-[#004A94]'
+                      ? 'bg-emerald-400 text-emerald-950 border-emerald-800'
+                      : 'bg-[#F7F1E6] border-[#7E6B59]/40'
                   }`}
                 >
                   {localPlayer.hasConfiguredLooks ? '✓' : '1.'} Mirror
@@ -284,8 +284,8 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 <span
                   className={`px-2 py-0.5 rounded-full border-2 ${
                     localPlayer.hasConfiguredDiary
-                      ? 'bg-emerald-400 text-[#072B52] border-emerald-800'
-                      : 'bg-white border-[#004A94]'
+                      ? 'bg-emerald-400 text-emerald-950 border-emerald-800'
+                      : 'bg-[#F7F1E6] border-[#7E6B59]/40'
                   }`}
                 >
                   {localPlayer.hasConfiguredDiary ? '✓' : '2.'} Diary
@@ -294,7 +294,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   className={`px-2 py-0.5 rounded-full border-2 ${
                     localPlayer.hasConfiguredLooks && localPlayer.hasConfiguredDiary
                       ? 'bg-emerald-500 text-white border-emerald-900'
-                      : 'bg-white/70 border-[#004A94]/50 opacity-70'
+                      : 'bg-[#F7F1E6]/70 border-[#7E6B59]/35 opacity-70'
                   }`}
                 >
                   {localPlayer.hasConfiguredLooks && localPlayer.hasConfiguredDiary
@@ -346,7 +346,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         {feedbackBanner && (
           <div
             role="status"
-            className="text-[11px] font-extrabold text-[#005BB5] bg-[#D9F1FF] border border-[#005BB5]/30 rounded-xl px-2 py-0.5 w-full truncate"
+            className="text-[11px] font-extrabold text-[#8E5B15] bg-[#F3E3C3] border border-[#8E5B15]/25 rounded-xl px-2 py-0.5 w-full truncate"
           >
             {feedbackBanner}
           </div>
@@ -394,7 +394,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   setWeatherMenuOpen(false);
                 }}
                 className={`w-full flex items-center justify-between px-3 py-1.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer ${
-                  weather === w.id ? 'cp-btn-blue' : 'hover:bg-[#D6EEFF] text-[#072B52]'
+                  weather === w.id ? 'cp-btn-blue' : 'hover:bg-[#D9CAB0] text-[#31261E]'
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -408,7 +408,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         )}
       </div>
 
-      {/* TOP-RIGHT CLUB PENGUIN ACTION BAR (Zero 1st-Person POV buttons!) */}
+      {/* TOP-RIGHT NORDIC OAT ACTION BAR (Zero 1st-Person POV buttons!) */}
       <div
         data-testid="top-right-bar"
         role="group"
@@ -449,7 +449,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               <Users className="w-3 h-3" />
               <span className="hidden xl:inline">Friends</span>
               {socialBadgeCount > 0 && (
-                <span className="w-4 h-4 rounded-full bg-[#E02438] text-white text-[9px] font-black flex items-center justify-center border border-white">
+                <span className="w-4 h-4 rounded-full bg-[#B23A4D] text-white text-[9px] font-black flex items-center justify-center border border-white">
                   {socialBadgeCount > 9 ? '9+' : socialBadgeCount}
                 </span>
               )}
@@ -478,14 +478,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
               {mobileActionsOpen && (
-                <div className="cp-card absolute right-0 top-full z-30 mt-2 w-44 rounded-2xl p-1.5 text-[#072B52]">
+                <div className="cp-card absolute right-0 top-full z-30 mt-2 w-44 rounded-2xl p-1.5 text-[#31261E]">
                   <button
                     type="button"
                     onClick={() => {
                       setMobileActionsOpen(false);
                       onEditCharacter();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                     Edit character
@@ -496,7 +496,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       setMobileActionsOpen(false);
                       onOpenWardrobe();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     <Shirt className="h-3.5 w-3.5" />
                     Campus outfits
@@ -507,7 +507,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       setMobileActionsOpen(false);
                       onOpenFriends();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     <Users className="h-3.5 w-3.5" />
                     Friends & inbox
@@ -518,7 +518,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       setMobileActionsOpen(false);
                       onToggleStories();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     <BookOpen className="h-3.5 w-3.5" />
                     Journal & guestbook
@@ -530,7 +530,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                         setMobileActionsOpen(false);
                         onOpenAdminPanel();
                       }}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                     >
                       <Shield className="h-3.5 w-3.5" />
                       Admin control
@@ -542,7 +542,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       setMobileActionsOpen(false);
                       onOpenAuthModal();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     {userDisplayName ? <UserCheck className="h-3.5 w-3.5" /> : <LogIn className="h-3.5 w-3.5" />}
                     {userDisplayName ? 'Account' : 'Sign in'}
@@ -553,7 +553,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       setMobileActionsOpen(false);
                       onToggleZen();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     <EyeOff className="h-3.5 w-3.5" />
                     Hide HUD
@@ -601,14 +601,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
               {mobileActionsOpen && (
-                <div className="cp-card absolute right-0 top-full z-30 mt-2 w-44 rounded-2xl p-1.5 text-[#072B52]">
+                <div className="cp-card absolute right-0 top-full z-30 mt-2 w-44 rounded-2xl p-1.5 text-[#31261E]">
                   <button
                     type="button"
                     onClick={() => {
                       setMobileActionsOpen(false);
                       onToggleStories();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     <BookOpen className="h-3.5 w-3.5" />
                     Journal & guestbook
@@ -620,7 +620,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                         setMobileActionsOpen(false);
                         onOpenAdminPanel();
                       }}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                     >
                       <Shield className="h-3.5 w-3.5" />
                       Admin control
@@ -632,7 +632,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       setMobileActionsOpen(false);
                       onOpenAuthModal();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     {userDisplayName ? <UserCheck className="h-3.5 w-3.5" /> : <LogIn className="h-3.5 w-3.5" />}
                     {userDisplayName ? 'Account' : 'Sign in'}
@@ -643,7 +643,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       setMobileActionsOpen(false);
                       onToggleZen();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D9CAB0]"
                   >
                     <EyeOff className="h-3.5 w-3.5" />
                     Hide HUD
@@ -688,7 +688,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             aria-label={`Account: ${userDisplayName}`}
             className="cp-btn-ice hidden items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 sm:flex"
           >
-            <UserCheck className="w-3 h-3 text-[#0074D9]" />
+            <UserCheck className="w-3 h-3 text-[#247A84]" />
             <span className="max-w-[72px] truncate hidden sm:inline">{userDisplayName}</span>
           </button>
         ) : (
@@ -699,7 +699,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             title="Sign in or create account"
             className="cp-btn-ice hidden items-center gap-1 px-2 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 sm:flex"
           >
-            <LogIn className="w-3.5 h-3.5 text-[#0074D9]" />
+            <LogIn className="w-3.5 h-3.5 text-[#247A84]" />
             <span className="hidden 2xl:inline">Sign In</span>
           </button>
         )}

@@ -58,9 +58,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         onSubmit={handleSubmit}
         className={`pointer-events-auto cp-card relative flex flex-col items-stretch rounded-3xl overflow-hidden ${themeTokens.ink} max-w-sm w-full`}
       >
-        {/* Classic Club Penguin glossy sky-blue top banner */}
+        {/* Nordic Oat teal top banner */}
         <div className="cp-card-header px-6 py-4 text-center text-white">
-          <h1 className="font-display text-2xl font-bold tracking-tight leading-none drop-shadow-[0_2px_0_rgba(0,42,92,0.75)]">
+          <h1 className="font-display text-2xl font-bold tracking-tight leading-none drop-shadow-[0_1px_0_rgba(30,98,106,0.7)]">
             NTNU Ålesund
           </h1>
           <p className="text-xs font-extrabold text-white mt-1">
@@ -88,7 +88,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Enter your name..."
                 autoFocus
-                className="flex-1 min-w-0 px-3 py-2 rounded-2xl bg-white border-2 border-[#004A94] text-xs font-extrabold text-[#072B52] placeholder:text-[#3F6D9C] focus:outline-none focus:ring-2 focus:ring-[#33B5FF]"
+                className={`flex-1 min-w-0 px-3 py-2 rounded-2xl ${themeTokens.surfaceAlt} ${themeTokens.border} text-xs font-extrabold ${themeTokens.ink} placeholder:opacity-60 focus:outline-none focus:ring-2 focus:ring-[#E6A23C]/40`}
               />
               <button
                 type="button"
@@ -148,7 +148,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             className={`w-full inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-sm font-display font-bold transition-all ${
               canEnter
                 ? 'cp-btn-yellow cursor-pointer'
-                : 'bg-[#C8DFF2] text-[#356493] border-2 border-[#8AB0D1] cursor-not-allowed'
+                : 'bg-[#E2D6C1] text-[#6B5849] border border-[#7E6B59]/35 cursor-not-allowed'
             }`}
           >
             <Play className="w-4 h-4 fill-current" />
