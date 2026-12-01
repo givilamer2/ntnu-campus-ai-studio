@@ -4,6 +4,8 @@ WORKDIR /app
 COPY firebase-game/package.json firebase-game/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY firebase-game/ ./
+ARG GIT_SHA=dev
+ENV GIT_SHA=$GIT_SHA
 ENV VITE_FIREBASE_ONLY=1
 RUN bun run build
 

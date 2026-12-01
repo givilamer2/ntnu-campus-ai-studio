@@ -110,6 +110,7 @@ jobs:
               docker buildx build \
                 --platform linux/arm64 \
                 --file Dockerfile.game.firebase \
+                --build-arg GIT_SHA="${GITHUB_SHA}" \
                 --cache-from type=gha,scope=firebase-game \
                 --cache-to type=gha,mode=max,scope=firebase-game \
                 --tag "$game_ref" \

@@ -21,6 +21,7 @@ import { StoriesDrawer } from './components/StoriesDrawer';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBarHUD } from './components/TopBarHUD';
 import { VendingTycoonModal } from './components/VendingTycoonModal';
+import { VersionBadge } from './components/VersionBadge';
 import { WardrobeTentModal } from './components/WardrobeTentModal';
 import { useCampusFirebaseSync } from './hooks/useCampusFirebaseSync';
 import { useNpcRoutineDirector } from './hooks/useNpcRoutineDirector';
@@ -2287,6 +2288,8 @@ function CampusSimulatorApp() {
         datePartnerNpcIdRef={datePartnerNpcIdRef}
         onCarCollision={handleCarCollision}
       />
+
+      <VersionBadge />
 
       {!isPlaying ? (
         <TitleScreen
