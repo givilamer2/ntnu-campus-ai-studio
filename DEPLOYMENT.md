@@ -1,6 +1,6 @@
 # Oracle Cloud GitOps deployment
 
-After the one-time setup below, every push to `main` type-checks and builds the app, publishes a private ARM64 API image and the selected game image (current custom build, vendored AI Studio Firebase build, or configured prebuilt Firebase image) to GHCR, applies Terraform, and rolls them out to the Oracle VM. Terraform provisions the VM and network, cloud-init installs Docker and Caddy, and GitHub Actions performs deployments. Ansible is unnecessary for this single-instance setup.
+After the one-time setup below, every push to `t3` type-checks and builds the app, publishes a private ARM64 API image and the selected game image (current custom build, vendored AI Studio Firebase build, or configured prebuilt Firebase image) to GHCR, applies Terraform, and rolls them out to the Oracle VM. Terraform provisions the VM and network, cloud-init installs Docker and Caddy, and GitHub Actions performs deployments. Ansible is unnecessary for this single-instance setup.
 
 ## What this provisions
 
@@ -35,7 +35,7 @@ Cloudflare provides DNS hosting for domains you already own; it does not provide
 
 ### 4. Add GitHub Actions settings
 
-In the repository's [Settings → Secrets and variables → Actions](https://github.com/givilamer2/NTNU-Campus-Oracle/settings/secrets/actions), add these **repository variables**:
+In the repository's [Settings → Secrets and variables → Actions](https://github.com/givilamer2/ntnu-campus-ai-studio/settings/secrets/actions), add these **repository variables**:
 
 | Variable | Value |
 | --- | --- |
@@ -222,7 +222,7 @@ deploy reads it:
 
 - `"backend": "custom"` builds the current game from `Dockerfile.game`; it
   talks to the custom API at `/api` and `/ws`.
-- `"backend": "firebase"` builds the vendored AI Studio game from
+- `"backend": "custom"` (the current setting) builds the custom game and API. `"backend": "firebase"` builds the vendored AI Studio game from
   `firebase-game/` using `Dockerfile.game.firebase`. It talks to the AI Studio
   Firebase project directly. The API container is still deployed and remains at
   `/api`, so switching back is non-destructive.
@@ -272,7 +272,7 @@ The game contract is deliberately small:
 - optionally serve `GET /healthz`; the current game image returns `ok`;
 - leave `/api` and `/ws` to the proxy.
 
-The current AI Studio export is already vendored under `firebase-game/`. To use a newer AI Studio build, publish it as an nginx image under the `-game` tag and set `firebaseImage`, or re-vendor `firebase-game/` and let the normal deploy rebuild it:
+The AI Studio frontend is retained under `firebase-game/`, but production currently uses the custom backend. To use the Firebase frontend, set `config/game-backend.json` to `firebase`; to use a newer AI Studio build, update `firebase-game/` or publish it as an nginx image under the `-game` tag and set `firebaseImage`.
 
 ```bash
 gh workflow run deploy-game.yml --ref main \

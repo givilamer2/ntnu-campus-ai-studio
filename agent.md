@@ -9,9 +9,9 @@ Everything an agent needs before touching this repository. Read this first, then
 
 These come from the repository owner and are not negotiable.
 
-1. **`main` is the deployment/default branch. `feature-branch` is the working
-   branch.** Develop on `feature-branch`, then merge into `main` to deploy. Do
-   not recreate the old `deploy` branch.
+1. **`t3` is the working and deployment branch.** All development happens on
+   `t3`; do not commit directly to `main`. `main` mirrors the verified `t3`
+   state. Do not recreate the old `deploy` or `feature-branch` branches.
 2. **Never ask for secrets in chat.** No API keys, tokens, private keys, or
    passwords pasted into a conversation. Configure deployment credentials in
    Google Secret Manager (see `docs/GCP_SECRET_MANAGER.md`) and other optional
@@ -44,9 +44,9 @@ These come from the repository owner and are not negotiable.
 A 3D isometric campus-life game for NTNU Ålesund, built with React + Three.js,
 deployed to a single Oracle Cloud Always Free ARM VM.
 
-- **Repository:** `givilamer2/NTNU-Campus-Oracle`
+- **Repository:** `givilamer2/ntnu-campus-ai-studio`
 - **Live:** https://ntnucampus.duckdns.org
-- **Branch:** `main` (deployment/default) · `feature-branch` (working)
+- **Branch:** `t3` (working/deployment) · `main` (verified mirror)
 - **VM:** OCI `VM.Standard.A1.Flex`, 2 OCPU / 12 GB, `158.101.204.31`,
   eu-amsterdam-1
 

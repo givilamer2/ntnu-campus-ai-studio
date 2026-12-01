@@ -1,7 +1,7 @@
 # Tasks
 
 Status of everything requested or present in the repo. Verified against the code,
-not from memory. Last checked: 2026-11-30.
+not from memory. Last checked: 2026-12-01.
 
 Legend: `[x]` done and working · `[ ]` not done or not working
 
@@ -11,8 +11,10 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 
 ### Repository and CI/CD
 
-- [x] Moved to `givilamer2/NTNU-Campus-Oracle`
-- [x] `main` is the deployment/default branch; `feature-branch` is the working branch
+- [x] Moved to `givilamer2/ntnu-campus-ai-studio`; AI Studio is the sole active GitHub repo
+- [x] `t3` is the working/deployment branch; `main` is the verified mirror
+- [x] CI/CD, API, custom game, infra, and the AI Studio frontend consolidated in AI Studio
+- [x] Production backend switched to custom (`config/game-backend.json`)
 - [x] Deployment secrets moved to Google Secret Manager with Workload Identity Federation
 - [x] Verified green: audit, backup upload, and full production deploy from the new repo
 
@@ -48,7 +50,7 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 ### Backend
 
 - [x] Firebase fully removed from the current custom game — 0 imports
-- [x] Legacy Firebase snapshot vendored under `firebase-game/` for the config switch
+- [x] AI Studio Firebase frontend retained under `firebase-game/` for the config switch
 - [ ] Firebase email/password sign-in is disabled in the old project; Google
       sign-in is enabled. Enable password sign-in in Firebase Console if needed.
 - [x] SQLite storage with JSON1 queries (`server/db.ts`)

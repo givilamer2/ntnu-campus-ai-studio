@@ -3,23 +3,23 @@
 Living record of what has been built, what is running, and what is left.
 Update this file instead of keeping a separate handover document.
 
-- **Repository:** `givilamer2/NTNU-Campus-Oracle`
-- **Deployment branch:** `main` (the repository default)
-- **Working branch:** `feature-branch`
+- **Repository:** `givilamer2/ntnu-campus-ai-studio`
+- **Deployment branch:** `t3`
+- **Stable mirror:** `main`
 - **Live site:** https://ntnucampus.duckdns.org
-- **Last updated:** 2026-11-30
-- **Migrated from:** `givilamer2/NTNU-Campus` (original left intact as a rollback/reference)
+- **Last updated:** 2026-12-01
+- **Migrated from:** `givilamer2/NTNU-Campus-Oracle`; `givilamer2/NTNU-Campus` is the relic
 
 ### Migration status
 
-- The full deployment history and all workflows were moved into `main` in this repository. The old `deploy` branch was removed.
+- The full deployment history and all workflows were moved into `t3` in this repository. `main` is a stable mirror. The old `deploy` and `feature-branch` branches are gone.
 - Repository variables were copied.
 - The deploy workflow reads deployment credentials from Google Secret Manager
   via Workload Identity Federation. The GCP project, service account, WIF pool,
   three secrets, and the three `GCP_*` repository variables are created.
 - `SSH_HOST_KEY_FINGERPRINT` is set in this repository.
 - Audit, backup, and full deploy have all run green from this repository.
-- The original repository remains deployable as a rollback reference.
+- Production now deploys from `givilamer2/ntnu-campus-ai-studio` `t3`; the Oracle and relic repos are no longer deployment sources.
 
 ---
 
@@ -139,6 +139,12 @@ Both the instance and the data volume have `prevent_destroy`.
   returning 200; `/ws` returns 404 and is not proxied. Google sign-in is enabled
   in the AI Studio Firebase project; email/password sign-in is disabled there.
   The Google popup opened for the AI Studio project.
+- Run `46543057994` deployed the consolidated monorepo from AI Studio `t3` with
+  `config/game-backend.json` set to `custom`. Production browser test reached
+  the custom title screen, entered the custom world, opened
+  `wss://ntnucampus.duckdns.org/ws`, and called `/api/health`; no Firebase
+  requests were made. Run `46543830950` kept the Beszel universal token stable
+  and left exactly one `ntnucampus` system.
 - Run `46516276115` fixed the HUD/auth issue: Play Mode no longer auto-requests
   pointer lock, so the Sign In button is clickable. Production test opened the
   auth modal and the Google popup reached `accounts.google.com`. Full OAuth
@@ -244,13 +250,14 @@ Verified in headless Chromium against a fresh local server:
 | Production Bun smoke test | health, index, NPC fallback, backup CLI |
 | Terraform apply | security list adds port 9443; instance and data volume unchanged |
 | 250 synthetic players | 0 failures, ~2.4k messages/s, ~42% CPU |
-| On-demand OCI backup | succeeded; verified again from `NTNU-Campus-Oracle` via Google Secret Manager |
+| On-demand OCI backup | succeeded; verified from the AI Studio repo via Google Secret Manager |
 | New-repo CI/CD | audit, backup, and full deploy all green from `main` |
 | Split API/game deploy (`1466fba`) | run `46485448113` green; API/Express on 3001, game/nginx on 3000 |
 | Split stack backup | run `46486266547` green; uploaded to OCI Object Storage |
 | Game-only deploy | run `46486679208` green; only `ntnu-campus-game` replaced |
 | Config-selected custom deploy | runs `46487924432`, `46488833909` green; `backend: custom` built and deployed both images |
-| AI Studio game deploy | run `46537802415` green; AI Studio Firebase game built and deployed |
+| AI Studio monorepo deploy | run `46543057994` green; custom backend deployed from AI Studio `t3` |
+| Beszel identity fix | run `46543830950` green; token reused, no duplicate system |
 | AI Studio production browser | Free Mode entered, Firestore 200 reads/writes, `/api/health` 200, no `/ws` socket, no console errors |
 | VM monitor deploy | run `46523355707` green; hub UI 200, first user login 200, agent system `up` |
 | VM monitor metrics | CPU ~4.5%, memory ~6.9%, disk 17.3%, load, network, uptime visible in Beszel |
@@ -305,7 +312,7 @@ gh workflow run add-ssh-key.yml --ref main -f public_key='ssh-ed25519 AAAA... us
 
 ## Conventions
 
-- Develop on `feature-branch`; merge into `main` to deploy.
+- Develop on `t3`; keep `main` as the verified mirror.
 - Deploy with `gh workflow run deploy.yml --ref main` (push deploys also work).
 - Never put firewall or volume setup in `cloud-init.yaml.tftpl` (forces instance replacement).
 - Never ask for secrets in chat; configure them through GitHub or provider UI.
