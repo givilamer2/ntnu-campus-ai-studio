@@ -3497,9 +3497,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let appliedWeather: WeatherType | null = null;
     let skyState: SkyState | null = null;
     let appliedSkyKey = '';
+    let cachedSkyAtmosphere: ComputedSkyAtmosphere | null = null;
+    let cachedSkyKey = '';
+    let lastStarOpacity = -1;
     let lastSkyUpdateMs = 0;
     let lastStarUpdateMs = 0;
     let shadowFrameCounter = 0;
+    let shadowRefreshAccum = 1;
     let lastDeletedSig = -1;
     let lastBuiltCount = -1;
     let lastBuiltSig = '';
@@ -4043,7 +4047,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       // The game clock starts at real Ålesund time; the sky is computed from
       // Ålesund's latitude/longitude and the real date.
       const nowMs = Date.now();
-      if (!skyState || nowMs < lastSkyUpdateMs || nowMs - lastSkyUpdateMs > 2000) {
+      const skyRefreshDue =
+        !skyState || nowMs < lastSkyUpdateMs || nowMs - lastSkyUpdateMs > 2000;
+      if (skyRefreshDue) {
         lastSkyUpdateMs = nowMs;
         // Real Ålesund sky: independent of the game clock/remote world time.
         skyState = getSkyState(new Date());
@@ -4053,23 +4059,30 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
       }
       const sky = skyState!;
-      const computedSky = computeSkyAtmosphere(s.weather, sky);
+      // Recompute the atmosphere (and its change key) only when the 2 s sky
+      // sample or the weather changes. This path used to allocate dozens of
+      // THREE.Color/string objects on every frame of the render loop.
+      if (skyRefreshDue || appliedWeather !== s.weather || !cachedSkyAtmosphere) {
+        const computed = computeSkyAtmosphere(s.weather, sky);
+        cachedSkyAtmosphere = computed;
+        cachedSkyKey = [
+          s.weather,
+          computed.atmo.skyTop, computed.atmo.skyMid, computed.atmo.skyHorizon,
+          computed.atmo.fogHex, computed.atmo.fogDensity.toFixed(5),
+          computed.atmo.sunColor, computed.atmo.sunIntensity.toFixed(2),
+          computed.atmo.hemiSky, computed.atmo.hemiGround, computed.atmo.hemiIntensity.toFixed(2),
+          computed.atmo.rimColor, computed.atmo.rimIntensity.toFixed(2),
+          computed.atmo.cloudColor, computed.atmo.cloudEmissive, computed.atmo.exposure.toFixed(2),
+          computed.atmo.showSun, computed.atmo.showMoon,
+          computed.starOpacity.toFixed(3),
+          computed.environmentIntensity.toFixed(3),
+        ].join('|');
+      }
+      const computedSky = cachedSkyAtmosphere!;
       const atmo = computedSky.atmo;
-      const atmoKey = [
-        s.weather,
-        atmo.skyTop, atmo.skyMid, atmo.skyHorizon,
-        atmo.fogHex, atmo.fogDensity.toFixed(5),
-        atmo.sunColor, atmo.sunIntensity.toFixed(2),
-        atmo.hemiSky, atmo.hemiGround, atmo.hemiIntensity.toFixed(2),
-        atmo.rimColor, atmo.rimIntensity.toFixed(2),
-        atmo.cloudColor, atmo.cloudEmissive, atmo.exposure.toFixed(2),
-        atmo.showSun, atmo.showMoon,
-        computedSky.starOpacity.toFixed(3),
-        computedSky.environmentIntensity.toFixed(3),
-      ].join('|');
-      if (appliedWeather !== s.weather || atmoKey !== appliedSkyKey) {
+      if (appliedWeather !== s.weather || cachedSkyKey !== appliedSkyKey) {
         appliedWeather = s.weather;
-        appliedSkyKey = atmoKey;
+        appliedSkyKey = cachedSkyKey;
         drawSkyGradient(atmo);
         (scene.background as THREE.Color).setHex(atmo.fogHex);
         if (scene.fog instanceof THREE.FogExp2) {
@@ -4091,11 +4104,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const windowIntensity = windowsOn * (s.weather === 'aurora' ? 1.5 : 1.25);
         for (const wm of windowGlowMaterials) wm.emissiveIntensity = windowIntensity;
         const lampGlowMat = streetDetails.userData.lampGlowMaterial as THREE.MeshBasicMaterial | undefined;
-        const lampHaloMat = streetDetails.userData.lampHaloMaterial as THREE.SpriteMaterial | undefined;
+        const lampHaloMat = streetDetails.userData.lampHaloMaterial as THREE.MeshBasicMaterial | undefined;
         const lampBulbMat = streetDetails.userData.lampBulbMaterial as THREE.MeshStandardMaterial | undefined;
+        const lampGlowMesh = streetDetails.userData.lampGlowMesh as THREE.InstancedMesh | undefined;
+        const lampHaloMesh = streetDetails.userData.lampHaloMesh as THREE.InstancedMesh | undefined;
         if (lampGlowMat) lampGlowMat.opacity = windowsOn * 0.58;
         if (lampHaloMat) lampHaloMat.opacity = windowsOn * 0.58;
         if (lampBulbMat) lampBulbMat.emissiveIntensity = 0.25 + windowsOn * 2.1;
+        // Fully transparent lamp pools/halos cost no draw calls when hidden.
+        if (lampGlowMesh) lampGlowMesh.visible = windowsOn > 0.001;
+        if (lampHaloMesh) lampHaloMesh.visible = windowsOn > 0.001;
         mistMat.color.setHex(computedSky.nightFactor > 0.45 ? 0x4b6176 : 0xe2ecf4);
         mistMat.opacity = 0.07 + (1 - computedSky.nightFactor) * 0.15;
         sunDiscMat.color.setHex(atmo.sunDiscHex);
@@ -4164,7 +4182,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       sunDisc.visible = atmo.showSun;
       sunHalo.visible = atmo.showSun;
       moonGroup.visible = atmo.showMoon;
-      setStarOpacity(computedSky.starOpacity);
+      if (computedSky.starOpacity !== lastStarOpacity) {
+        lastStarOpacity = computedSky.starOpacity;
+        setStarOpacity(computedSky.starOpacity);
+      }
       if (sunHalo.visible) {
         const pulse = 1 + Math.sin(elapsedSec * 1.4) * 0.05;
         sunHalo.scale.setScalar(pulse);
@@ -5189,8 +5210,23 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       controls.update();
       shadowFrameCounter++;
-      if (!isSoftwareGl && (shadowFrameCounter % 4 === 0 || builtChanged)) {
-        renderer.shadowMap.needsUpdate = true;
+      shadowRefreshAccum += rawDt;
+      if (!isSoftwareGl) {
+        // The 1024² PCFSoft campus shadow pass is only worth ~15 Hz while the
+        // sun dominates the key light. At deep night (sun below civil twilight)
+        // the key light is a dim, barely-moving moon fill, so refreshing at
+        // 1 Hz keeps moon shadows correct at a fraction of the cost.
+        const nightShadowRefresh = sky.sun.altitude <= -6;
+        let shadowDue = builtChanged;
+        if (nightShadowRefresh) {
+          if (shadowRefreshAccum >= 1) shadowDue = true;
+        } else if (shadowFrameCounter % 4 === 0) {
+          shadowDue = true;
+        }
+        if (shadowDue) {
+          shadowRefreshAccum = 0;
+          renderer.shadowMap.needsUpdate = true;
+        }
       }
       renderer.render(scene, camera);
 
