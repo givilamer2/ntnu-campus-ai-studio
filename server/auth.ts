@@ -225,6 +225,19 @@ export class AuthService {
     if (row && this.db.isBanned(row.uid)) {
       throw new AuthError(403, 'banned', 'This account has been banned from campus.');
     }
+    // A provider can return an unverified email. Only accept that for an
+    // identity already linked to this account; otherwise anyone who controls
+    // an unverified provider profile could sign into an existing account.
+    if (row && !profile.emailVerified) {
+      const linkedUid = this.db.findOAuthIdentity(provider, profile.sub);
+      if (linkedUid !== row.uid) {
+        throw new AuthError(
+          403,
+          'email-unverified',
+          'The sign-in provider has not verified that email address.',
+        );
+      }
+    }
 
     if (!row) {
       const uid = randomUUID();

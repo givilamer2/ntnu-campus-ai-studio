@@ -41,3 +41,33 @@ jobs:
 
       - name: Verify production build
         run: bun run build
+
+  firebase-game:
+    # The vendored AI Studio game is a production image selected by
+    # config/game-backend.json. It has its own lockfile and build, so the root
+    # job's type-check/build do not cover it. Run it in parallel to keep CI fast.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firebase-game
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Type-check
+        run: bun run lint
+
+      - name: Test simulation
+        run: ./node_modules/.bin/tsx --test src/sim/sim.test.ts src/sim/gameplay.test.ts
+
+      - name: Verify production build
+        run: bun run build

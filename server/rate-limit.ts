@@ -76,15 +76,16 @@ export class RateLimiter {
   }
 }
 
-/** Best-effort client address; Express needs `trust proxy` for this to be useful. */
+/**
+ * Client address for rate-limit buckets.
+ *
+ * Express resolves `req.ip` through its configured `trust proxy` policy. Never
+ * read `X-Forwarded-For` directly: clients can set that header themselves, and
+ * with Caddy appending to it the left-most value is attacker-controlled.
+ */
 export function clientAddress(req: {
   ip?: string;
   socket?: { remoteAddress?: string };
-  headers?: Record<string, unknown>;
 }): string {
-  const forwarded = req.headers?.['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }

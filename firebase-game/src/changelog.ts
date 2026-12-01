@@ -32,6 +32,57 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'backend-hardening',
+    date: '2026-12-01',
+    title: 'API, realtime, planner, and CI hardening',
+    source: 'mission',
+    request:
+      'Audit the API, realtime relay, NPC planner state, and CI for real defects, close them, and add regression coverage.',
+    groups: [
+      {
+        heading: 'CI',
+        items: [
+          'The Firebase game now gets TypeScript, both simulation suites, and a production build in a parallel CI job.',
+          'Workflow triggers stay t3 / PRs to t3 or main; no extra deployment steps.',
+        ],
+      },
+      {
+        heading: 'API & auth',
+        items: [
+          'Rate limiting uses the trust-proxy client IP instead of spoofable X-Forwarded-For.',
+          'Friend requests start pending; requestedBy is server-managed; only the recipient can accept.',
+          'PATCH enforces the 96 KB merged-document cap; fractional query limits no longer crash SQLite.',
+          'An unverified OAuth email cannot take over an existing password account.',
+        ],
+      },
+      {
+        heading: 'Realtime & relay',
+        items: [
+          'Repeated realtime subscriptions replace rather than duplicate.',
+          'The player relay blocks another account from moving or upserting an existing playerId.',
+        ],
+      },
+      {
+        heading: 'NPC planner state',
+        items: [
+          'In-flight planner requests are keyed by worldId + full NPC signature, so a changed signature cannot join an older prefetch.',
+          'Late older results cannot overwrite newer plans; prefetch compares the current signature.',
+          'Idle snapshots, cache, and retry state expire after 3 minutes and stop starting background planning.',
+        ],
+      },
+      {
+        heading: 'Tests',
+        items: [
+          'Server suite 55/55; Firebase checks 38/38.',
+          'Integrated from feat/backend (`fe11265`, `5885127`, `db8f3b9`, `c40ce52`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Harden backend security, realtime scoping, planner state, and CI coverage' },
+    ],
+  },
+  {
     id: 'changelog-badge',
     date: '2026-12-01',
     title: 'Clickable build badge with a prompt-matched changelog',
@@ -106,7 +157,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: '00b015a', subject: 'Give AI-planned social meetings AI-spoken lines' },
       { sha: 'e71a7d4', subject: 'Keep AI-authored will, thought, and social voice through state changes' },
       { sha: '164381a', subject: 'Keep the NPC clock and live interaction window aligned' },
-      { sha: 'HEAD', subject: 'Harden the AI director: retries, validation, and narrative persistence' },
+      { sha: '15de8d5', subject: 'Harden the AI director: retries, validation, and narrative persistence' },
     ],
   },
   {

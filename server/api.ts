@@ -113,6 +113,23 @@ function canMutateDoc(
   return !owner || owner === uid;
 }
 
+function canAcceptFriendship(
+  collection: string,
+  existing: Record<string, unknown> | null,
+  next: Record<string, unknown>,
+  uid: string,
+  isAdmin: boolean,
+): boolean {
+  if (collection !== 'campus_friendships' || isAdmin) return true;
+  if (next.status !== 'accepted') return true;
+  // New friendships always start pending; only the recipient of an existing
+  // pending request may accept it. `requestedBy` is server-managed below, so
+  // the requester cannot rewrite it and accept their own request.
+  if (!existing) return false;
+  if (existing.status === 'accepted') return true;
+  return existing.requestedBy !== uid;
+}
+
 export function registerApi(
   app: Express,
   db: CampusDatabase,
@@ -424,6 +441,10 @@ export function registerApi(
       }
 
       const limitRaw = Number(req.query.limit);
+      const limit =
+        Number.isFinite(limitRaw) && limitRaw >= 1
+          ? Math.min(Math.floor(limitRaw), 500)
+          : undefined;
       const newestFirst =
         collection === 'campus_chats' ||
         collection === 'campus_stories' ||
@@ -431,7 +452,7 @@ export function registerApi(
         collection === 'campus_inbox';
       const docs = db.queryDocs(collection, {
         filters,
-        limit: Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : undefined,
+        limit,
         ...(newestFirst
           ? { orderBy: { field: 'updatedMs', direction: 'desc' as const } }
           : collection === 'campus_builds'
@@ -510,6 +531,7 @@ export function registerApi(
       delete sanitized.ownerUid;
       delete sanitized.createdMs;
       delete sanitized.updatedMs;
+      if (collection === 'campus_friendships') delete sanitized.requestedBy;
 
       const merged: Record<string, unknown> = {
         ...(existing?.data ?? {}),
@@ -533,8 +555,14 @@ export function registerApi(
           throw new AuthError(403, 'forbidden', 'Friendships must involve your account.');
         }
         if (!existing) merged.requestedBy = user.uid;
+        if (!canAcceptFriendship(collection, existing?.data ?? null, merged, user.uid, user.isAdmin)) {
+          throw new AuthError(403, 'forbidden', 'Only the recipient can accept a friend request.');
+        }
       }
 
+      if (JSON.stringify(merged).length > MAX_BODY_BYTES) {
+        throw new AuthError(413, 'too-large', 'Document is too large.');
+      }
       if (!canMutateDoc(collection, existing?.data ?? null, merged, user.uid, user.isAdmin)) {
         throw new AuthError(403, 'forbidden', 'You do not own this document.');
       }
@@ -587,15 +615,24 @@ export function registerApi(
       delete patch.ownerUid;
       delete patch.createdMs;
       delete patch.updatedMs;
-      if (
-        collection === 'campus_friendships' &&
-        patch.status === 'accepted' &&
-        existing.data.requestedBy === user.uid &&
-        !user.isAdmin
-      ) {
-        throw new AuthError(403, 'forbidden', 'Only the recipient can accept a friend request.');
+      if (collection === 'campus_friendships') {
+        const requestedBy = patch.requestedBy;
+        delete patch.requestedBy;
+        if (
+          requestedBy !== undefined &&
+          requestedBy !== existing.data.requestedBy &&
+          !user.isAdmin
+        ) {
+          throw new AuthError(403, 'forbidden', 'Friend request ownership cannot be changed.');
+        }
       }
       const merged = { ...existing.data, ...patch, updatedMs: Date.now() };
+      if (!canAcceptFriendship(collection, existing.data, merged, user.uid, user.isAdmin)) {
+        throw new AuthError(403, 'forbidden', 'Only the recipient can accept a friend request.');
+      }
+      if (JSON.stringify(merged).length > MAX_BODY_BYTES) {
+        throw new AuthError(413, 'too-large', 'Document is too large.');
+      }
       if (!canMutateDoc(collection, existing.data, merged, user.uid, user.isAdmin)) {
         throw new AuthError(403, 'forbidden', 'You do not own this document.');
       }

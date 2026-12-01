@@ -62,6 +62,10 @@ export class ChangeFeed {
   private subscribers = new Set<Subscriber>();
 
   subscribe(socket: WebSocket, collections: string[], user: PublicUser | null): void {
+    // A client sends a fresh subscribe message for each query and again after
+    // a reconnect. Replace its previous entry so repeated messages cannot grow
+    // the subscriber set without bound or deliver the same event twice.
+    this.unsubscribe(socket);
     this.subscribers.add({ socket, collections: new Set(collections), user });
   }
 

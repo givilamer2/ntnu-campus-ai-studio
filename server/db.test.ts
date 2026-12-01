@@ -31,6 +31,19 @@ test('documents round-trip and filters work', () => {
   }
 });
 
+test('fractional query limits are floored instead of crashing SQLite', () => {
+  const { db, dir } = tempDb();
+  try {
+    db.setDoc('campus_notes', 'n1', { updatedMs: 1 });
+    db.setDoc('campus_notes', 'n2', { updatedMs: 2 });
+    const docs = db.queryDocs('campus_notes', { limit: 1.5 });
+    assert.equal(docs.length, 1);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('VACUUM INTO produces a readable standalone backup', () => {
   const { db, dir } = tempDb();
   try {

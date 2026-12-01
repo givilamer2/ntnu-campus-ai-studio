@@ -98,6 +98,44 @@ test('banning invalidates sessions and blocks sign-in until unbanned', () => {
   }
 });
 
+test('an unverified OAuth email cannot take over an existing account', () => {
+  const { auth, db, dir } = makeService();
+  try {
+    const signup = auth.signUp({
+      email: 'user@example.com',
+      password: 'password123',
+      username: 'user',
+    });
+    assert.throws(
+      () =>
+        auth.signInWithOAuthProfile(
+          {
+            email: 'user@example.com',
+            emailVerified: false,
+            sub: 'unverified-attacker',
+          },
+          'google',
+        ),
+      (err: unknown) => err instanceof AuthError && err.code === 'email-unverified',
+    );
+    assert.equal(auth.findOAuthIdentityUid('google', 'unverified-attacker'), null);
+
+    // A verified provider email can still link to the existing password account.
+    const code = auth.signInWithOAuthProfile(
+      {
+        email: 'user@example.com',
+        emailVerified: true,
+        sub: 'verified-user',
+      },
+      'google',
+    );
+    assert.equal(auth.exchangeOAuthCode(code).user.uid, signup.user.uid);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('oauth identities are linked and can issue codes without an email', () => {
   const { auth, db, dir } = makeService();
   try {

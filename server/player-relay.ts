@@ -280,9 +280,20 @@ export class PlayerRelay {
   private bind(ws: WebSocket, state: SocketState, playerId: string): boolean {
     if (!VALID_ID_RE.test(playerId)) return false;
     if (state.playerId && state.playerId !== playerId) return false;
+    const packet = this.players.get(playerId);
+    if (
+      packet &&
+      packet.ownerUid &&
+      packet.ownerUid !== 'guest' &&
+      packet.ownerUid !== state.ownerUid &&
+      !state.isAdmin
+    ) {
+      ws.send(JSON.stringify({ type: 'player:warning', code: 'owner-mismatch' }));
+      return false;
+    }
     const existing = this.playerSockets.get(playerId);
     if (existing && existing !== ws) {
-      // Last writer wins; the old socket will see its player replaced.
+      // Last writer wins for reconnects of the same account.
       this.playerSockets.delete(playerId);
     }
     state.playerId = playerId;

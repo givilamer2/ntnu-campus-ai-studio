@@ -211,8 +211,10 @@ export class CampusDatabase {
       sql += ` ORDER BY json_extract(data, '$.${field}') ${dir}`;
     }
     if (options.limit && options.limit > 0) {
+      // SQLite rejects a fractional LIMIT with "datatype mismatch".
+      const limit = Math.max(1, Math.floor(options.limit));
       sql += ' LIMIT ?';
-      params.push(options.limit);
+      params.push(limit);
     }
 
     const rows = this.db.prepare(sql).all(...params) as { id: string; data: string }[];
