@@ -30,7 +30,7 @@ import {
   type GemmaModelId,
 } from './services/gemmaNpcService';
 import { soundFx } from './services/soundFx';
-import { getAlesundMinuteOfDay, getSkyState } from './services/astronomy';
+import { getAlesundDateLabel, getAlesundMinuteOfDay, getSkyState } from './services/astronomy';
 import { fetchAlesundWeather } from './services/weatherService';
 import {
   applyGemmaConversation,
@@ -155,6 +155,7 @@ function CampusSimulatorApp() {
     autostart || Boolean(initialSavedSessionRef.current),
   );
   const [liveSkyLabel, setLiveSkyLabel] = useState(() => formatSimTime(getAlesundMinuteOfDay()));
+  const [liveDateLabel, setLiveDateLabel] = useState(() => getAlesundDateLabel());
   const [liveSkyIsNight, setLiveSkyIsNight] = useState(
     () => getSkyState(new Date()).sun.altitude < -2,
   );
@@ -229,6 +230,7 @@ function CampusSimulatorApp() {
     const update = () => {
       const now = new Date();
       setLiveSkyLabel(formatSimTime(getAlesundMinuteOfDay()));
+      setLiveDateLabel(getAlesundDateLabel());
       setLiveSkyIsNight(getSkyState(now).sun.altitude < -2);
     };
     update();
@@ -2296,10 +2298,9 @@ function CampusSimulatorApp() {
           <OfflineIndicator themeTokens={themeTokens} />
 
           <TopBarHUD
-            simTimeLabel={formatSimTime(sim.simMinuteOfDay)}
             liveTimeLabel={liveSkyLabel}
+            liveDateLabel={liveDateLabel}
             liveIsNight={liveSkyIsNight}
-            dayCount={sim.dayCount}
             weather={sim.weather}
             onSelectWeather={handleSelectWeather}
             alesundLiveWeather={alesundLiveWeather}

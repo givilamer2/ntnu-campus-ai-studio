@@ -89,6 +89,24 @@ export function getAlesundMinuteOfDay(now = new Date()): number {
   }
 }
 
+/** Short real local date in Ålesund, e.g. "Mon 1 Dec". */
+export function getAlesundDateLabel(now = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: OSLO_TZ,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(now);
+  } catch {
+    return new Intl.DateTimeFormat('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(now);
+  }
+}
+
 /**
  * Converts the game's day/time into the UTC instant that represents that local
  * Ålesund time. `dayCount` starts at 1; subsequent game days advance one date.

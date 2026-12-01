@@ -27,10 +27,9 @@ import type { CampusThemeTokens } from '../theme';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarHUDProps {
-  simTimeLabel: string;
-  liveTimeLabel?: string;
+  liveTimeLabel: string;
+  liveDateLabel: string;
   liveIsNight?: boolean;
-  dayCount: number;
   weather: WeatherType;
   onSelectWeather: (w: WeatherType) => void;
   alesundLiveWeather?: boolean;
@@ -100,10 +99,9 @@ function describePlayerActivity(activity: PlayerActivityState): string {
 }
 
 export const TopBarHUD: React.FC<TopBarHUDProps> = ({
-  simTimeLabel,
   liveTimeLabel,
+  liveDateLabel,
   liveIsNight = false,
-  dayCount,
   weather,
   onSelectWeather,
   alesundLiveWeather = false,
@@ -196,19 +194,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <span
             data-testid="hud-day-time"
             className="font-display font-mono-tabular px-2 py-0.5 rounded-full bg-[#0077DB] text-white border-2 border-[#003E7E] text-[11px] font-bold whitespace-nowrap shadow-[inset_0_1.5px_0_rgba(255,255,255,0.4)]"
+            title="Real local date and time in Ålesund; the sky and stars follow this clock"
           >
-            Day {dayCount} · {simTimeLabel}
+            {liveDateLabel} · {liveTimeLabel}
           </span>
-
-          {liveTimeLabel && (
-            <span
-              data-testid="hud-live-sky-time"
-              className="font-display font-mono-tabular px-2 py-0.5 rounded-full bg-[#071a2f]/80 text-[#bfe8ff] border border-[#2b5275] text-[10px] font-bold whitespace-nowrap"
-              title="Real local time in Ålesund; the sky and stars follow this clock"
-            >
-              Live {liveTimeLabel}
-            </span>
-          )}
 
           <button
             type="button"
