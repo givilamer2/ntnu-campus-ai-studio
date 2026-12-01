@@ -3746,7 +3746,7 @@ export function findNearestPlayerInteractable(
 export function executePlayerInteraction(
   state: SimulationState,
   player: HumanPlayerState,
-): { performed: boolean; message: string | null; action?: string; entityId?: string } {
+): { performed: boolean; message: string | null; action?: string; entityId?: string; npcId?: string } {
   const target = findNearestPlayerInteractable(state, player);
   if (!target) return { performed: false, message: null };
   if (!player.needs) player.needs = { ...DEFAULT_PLAYER_NEEDS };
@@ -4095,7 +4095,8 @@ export function executePlayerInteraction(
       player.needs.social = Math.min(100, player.needs.social + 10);
       return {
         performed: true,
-        action: 'open_npc_chat',
+        action: 'greet_npc',
+        npcId: npc.id,
         entityId: npc.id,
         message: `Chatting with ${npc.name} (${npc.personality.mbti})`,
       };

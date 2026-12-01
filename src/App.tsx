@@ -180,6 +180,7 @@ function CampusSimulatorApp() {
   const [gemmaBusyNpcId, setGemmaBusyNpcId] = useState<string | null>(null);
   const [gemmaError, setGemmaError] = useState<string | null>(null);
   const gemmaInFlightRef = useRef(false);
+  const greetNpcHandlerRef = useRef<((npcId: string) => void) | null>(null);
 
   // Expanded Campus Gameplay State (Vending Tycoon, Pimp My Car, Freight, Romance, Arcade)
   const [gameplay, setGameplay] = useState<CampusGameplayState>(() => loadGameplayState('default'));
@@ -864,6 +865,10 @@ function CampusSimulatorApp() {
     } else if (res.action === 'open_diary') {
       setSetupModalMode('diary');
       setSetupModalOpen(true);
+    } else if (res.action === 'greet_npc' && res.npcId) {
+      markNpcLiveInteraction(res.npcId);
+      setChatNpcId(res.npcId);
+      greetNpcHandlerRef.current?.(res.npcId);
     } else if (res.action === 'open_npc_chat' && res.entityId) {
       markNpcLiveInteraction(res.entityId);
       setChatNpcId(res.entityId);
@@ -1203,6 +1208,8 @@ function CampusSimulatorApp() {
       syncLatestStory,
     ],
   );
+
+  greetNpcHandlerRef.current = handleSayHiToNpc;
 
   const handleSendPlayChat = useCallback(
     (msg: string, audioDataUrl?: string | null, audioDurationMs?: number) => {

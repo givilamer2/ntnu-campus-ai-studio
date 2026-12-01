@@ -52,6 +52,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'Production now selects the self-hosted backend (`config/game-backend.json` → `custom`), so the release image is the root client with our own API.',
           'Live document subscriptions re-query after a WebSocket reconnect, so changes missed while offline arrive immediately instead of on the next unrelated update.',
           'NPCs no longer start with the two scripted coffee lines at Ankeret; they speak only through AI-authored plans or direct chat.',
+          'Greeting an NPC in the world restores the `greet_npc` interaction: it opens the chat panel and starts the AI greeting again.',
         ],
       },
       {
@@ -69,7 +70,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: '5a1e5cc', subject: 'Adopt the guest character when a player signs in' },
       { sha: '088494d', subject: 'Switch production to the self-hosted backend' },
       { sha: '8bffe17', subject: 'Refresh live subscriptions after a WebSocket reconnect' },
-      { sha: 'HEAD', subject: 'Remove initial scripted NPC speech from the ported client' },
+      { sha: '74cbc8d', subject: 'Remove initial scripted NPC speech from the ported client' },
+      { sha: 'HEAD', subject: 'Restore the greet_npc action and AI E-greeting path' },
     ],
   },
   {

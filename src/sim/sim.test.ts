@@ -1256,3 +1256,24 @@ test('initial campus has no scripted NPC speech at load', () => {
   const sim = createInitialSimulation(20261119);
   assert.ok(sim.npcs.every((npc) => npc.speechNo === null && npc.speechTimer === 0));
 });
+
+test('greet_npc interaction returns the NPC action used by the AI greeting', () => {
+  const sim = createInitialSimulation(20261119);
+  const stats = randomizePlayerStats('Woman', 11);
+  const player = spawnHumanPlayer(
+    sim,
+    { playerId: 'pl_greet', name: 'Greet Tester', gender: 'Woman', ...stats },
+    'guest',
+    true,
+  );
+  const npc = sim.npcs[22];
+  player.activity = 'walking';
+  player.x = npc.x;
+  player.z = npc.z;
+  const prompt = findNearestPlayerInteractable(sim, player);
+  assert.equal(prompt?.kind, 'greet_npc');
+  const res = executePlayerInteraction(sim, player);
+  assert.equal(res.performed, true);
+  assert.equal(res.action, 'greet_npc');
+  assert.equal(res.npcId, npc.id);
+});
