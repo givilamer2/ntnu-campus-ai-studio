@@ -1,0 +1,395 @@
+/**
+ * Human-curated changelog for the build badge.
+ *
+ * Entries are squashed by the user request that drove them, newest first.
+ * Every commit currently in `t3` appears in exactly one entry, except
+ * `2027739`, which covered two requests and is listed in both. The special
+ * `HEAD` token is rendered as the current build SHA at runtime.
+ */
+export interface ChangelogCommit {
+  sha: string;
+  subject: string;
+}
+
+export interface ChangelogGroup {
+  heading: string;
+  items: string[];
+}
+
+export interface ChangelogEntry {
+  id: string;
+  date: string;
+  title: string;
+  /** Condensed version of the request, always shown. */
+  request: string;
+  /** Full original request, shown collapsed when it was long. */
+  requestFull?: string;
+  groups: ChangelogGroup[];
+  commits: ChangelogCommit[];
+}
+
+export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    id: 'changelog-badge',
+    date: '2026-12-01',
+    title: 'Clickable build badge with a prompt-matched changelog',
+    request:
+      'Make the bottom-left commit hash clickable and show a changelog for all commits, grouped to match my prompts.',
+    requestFull:
+      'next job, i want the commit hashes at the bottom left to also be clickable, and show the changelogs of all the commits (so do squash and rebase), they should match my prompts (and if my prompts are too long break and group them into related changes)',
+    groups: [
+      {
+        heading: 'Badge',
+        items: [
+          'The bottom-left build stamp is now a button that opens the changelog.',
+          'The short SHA still matches the deployed build.',
+        ],
+      },
+      {
+        heading: 'Changelog',
+        items: [
+          'History is squashed into prompt-sized entries, newest first.',
+          'Each entry shows the original request, grouped changes, and every commit it contains.',
+          'Long requests are condensed, with the full text available under “Full request”.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Clickable build badge and prompt-matched changelog' },
+    ],
+  },
+  {
+    id: 'ai-npc-director',
+    date: '2026-12-01',
+    title: 'AI takes control of NPC routines',
+    request:
+      'Let the AI fully control the NPCs with a bulk routine planner, and let live chat take over when a player interacts.',
+    requestFull:
+      'also also after this , i want the AI to fully take control of the npcs, i dont know how you are going to optimise this but maybe have a dedicated bulk processing thread going on that processes the future routine of all the npcs for the next 2 min or something, they need to be alive. and only if theres some player interaction will the live ai thread take over',
+    groups: [
+      {
+        heading: 'Bulk director',
+        items: [
+          'Every ~100 seconds the server receives one snapshot of all 36 NPCs and returns a plan for the next ~2 minutes.',
+          'Each plan sets intent, destination, mood, will/thought, and AI-spoken social lines.',
+        ],
+      },
+      {
+        heading: 'Dedicated lane',
+        items: [
+          'The planner runs serially on its own limiter, so it never consumes the 3 live conversation slots.',
+          'The next plan is prefetched before the current one expires.',
+        ],
+      },
+      {
+        heading: 'Live interaction wins',
+        items: [
+          'Opening a dialogue, Quick Hi, or sending a message clears that NPC’s bulk plan and opens a 45-second live window.',
+          'AI-authored will and thought persist through arrival and state changes.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: '7d898bb', subject: 'Let AI direct all NPC routines in two-minute bulk plans' },
+      { sha: '00b015a', subject: 'Give AI-planned social meetings AI-spoken lines' },
+      { sha: 'e71a7d4', subject: 'Keep AI-authored will, thought, and social voice through state changes' },
+      { sha: '164381a', subject: 'Keep the NPC clock and live interaction window aligned' },
+    ],
+  },
+  {
+    id: 'ai-only-dialogue',
+    date: '2026-12-01',
+    title: 'AI-only NPC dialogue, streamed live',
+    request:
+      'NPCs should speak only through the AI — no scripted lines — and replies should stream into the dialogue panel and 3D bubbles.',
+    groups: [
+      {
+        heading: 'AI-only',
+        items: [
+          'Removed scripted replies and NPC-to-NPC chatter.',
+          'Direct player→NPC chat goes through the AI; if the provider is down the NPC stays silent instead of inventing a line.',
+        ],
+      },
+      {
+        heading: 'Model routing',
+        items: [
+          'NTNU DeepSeek Flash is the primary model; fast Gemini Flash Lite is the fallback.',
+          'Stalled requests time out after 60 seconds.',
+        ],
+      },
+      {
+        heading: 'Streaming',
+        items: [
+          'SSE streams replies into the dialogue panel with a typing cursor.',
+          '3D speech bubbles and Quick Hi stream too.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: '7c4d174', subject: 'Make NPC dialogue AI-only and direct' },
+      { sha: 'fcffed1', subject: 'Timeout stalled Gemma requests after 60s' },
+      { sha: '017d070', subject: 'Use NTNU DeepSeek Flash as the primary NPC model' },
+      { sha: 'd19d3bb', subject: 'Keep non-streaming NPC endpoint and rename AI client' },
+      { sha: 'db52479', subject: 'Use fast Gemini Flash Lite as the NPC AI fallback' },
+      { sha: 'b751aa9', subject: 'Stream NPC replies into the dialogue panel' },
+      { sha: 'e62e7f2', subject: 'Stream NPC speech in the 3D world and remove scripted fallbacks' },
+      { sha: '4c08252', subject: 'Remove scripted NPC-to-NPC chatter' },
+    ],
+  },
+  {
+    id: 'chatbox-polish',
+    date: '2026-12-01',
+    title: 'A chatbox that gets out of the way',
+    request:
+      'Close the chatbox after sending; don’t let NPC chatter flood it; make it translucent and show only the last few chats.',
+    requestFull:
+      'can you add these few quick fixes, after i sent a message i want the chatbox to exit, so i have to press enter to chat again, and i dont want to see npc chats fill up the chatbox. the chat box should also be translucent (take notes from maplestory, only show the last few chats).',
+    groups: [
+      {
+        heading: 'After sending',
+        items: [
+          'The box closes and requires Enter to chat again.',
+          'Your own message does not reopen it.',
+        ],
+      },
+      {
+        heading: 'History',
+        items: [
+          'Nearby NPC chatter no longer fills the box.',
+          'The translucent panel shows only the last few lines, MapleStory-style.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: '2027739', subject: 'Improve campus chat and add a real Ålesund night sky' },
+      { sha: 'f9c334c', subject: 'Finish chat exit and suppress nearby NPC chatter' },
+    ],
+  },
+  {
+    id: 'alesund-sky',
+    date: '2026-12-01',
+    title: 'Real Ålesund sky and astronomical day/night',
+    request:
+      'Add a full day/night cycle — sunrise, sunset, dusk, night — synchronised astronomically with real life, with Ålesund’s stars at night.',
+    requestFull:
+      'also add a proper day-night cycle with the full spectrum of the day (sunrise, sunset, dusk, night), basically make it synchronise astronomically with real life and i wanna see stars at night that mimic the same stars i can see in alesund',
+    groups: [
+      {
+        heading: 'Sky',
+        items: ['Real sun and moon positions for Ålesund, including twilight phases.'],
+      },
+      {
+        heading: 'Stars',
+        items: ['A 925-star HYG catalogue mapped to the local sky.'],
+      },
+      {
+        heading: 'Clock',
+        items: [
+          'The campus runs 1:1 with the real Ålesund clock; time controls were removed.',
+          'The HUD shows “Clear night” with a moon after dark; NPC dialogue knows the live sky.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: '2027739', subject: 'Improve campus chat and add a real Ålesund night sky' },
+      { sha: '29040cb', subject: 'Make NPC dialogue aware of the live Ålesund sky' },
+      { sha: '7d2ff1a', subject: 'Show a moon and Clear night in the HUD after dark' },
+      { sha: '8e7e6da', subject: 'Run campus time at real speed and remove time controls' },
+    ],
+  },
+  {
+    id: 'hud-date-time',
+    date: '2026-12-01',
+    title: 'One real time, one real date',
+    request:
+      'There are still two separate time displays — make the real time THE time and replace “Day 2” with the real date.',
+    requestFull:
+      'theres also two seperate time displays still, just make the real time THE time, and replace the day 2 with the real date',
+    groups: [
+      {
+        heading: 'Single clock',
+        items: [
+          'The HUD now shows one pill with the real Ålesund date and local time, e.g. “Mon 1 Dec · 14:32”.',
+          'The duplicate “Live HH:MM” badge is gone.',
+        ],
+      },
+      {
+        heading: 'Real date',
+        items: [
+          'The “Day N” counter is replaced by the real local date.',
+          'The date refreshes on the same 30-second clock as the time.',
+        ],
+      },
+    ],
+    commits: [{ sha: '695bbc3', subject: 'Show real Ålesund date and time in HUD' }],
+  },
+  {
+    id: 'version-badge',
+    date: '2026-12-01',
+    title: 'Build commit on screen',
+    request:
+      'Add the short commit hash at the bottom left so I can see that a change actually deployed.',
+    requestFull:
+      'can you add a version on the bottom left that aligns with the commit hash (short ver), so i can see that your change actually went through',
+    groups: [
+      {
+        heading: 'Badge',
+        items: ['Bottom-left pill shows the short build SHA (e.g. v695bbc3).'],
+      },
+      {
+        heading: 'Build stamp',
+        items: [
+          'CI passes GITHUB_SHA into the Firebase game image; local builds fall back to git rev-parse.',
+          'The badge shows “dev” if no SHA is available.',
+        ],
+      },
+    ],
+    commits: [{ sha: 'e52c6ad', subject: 'Show build commit SHA in bottom-left version badge' }],
+  },
+  {
+    id: 'main-only-deploy',
+    date: '2026-12-01',
+    title: 'Publish only from main',
+    request: 'Make main the only branch that triggers the deployment loop; t3 changes must merge in.',
+    requestFull:
+      'i want you to make only changes in main (pushes/pulls/merges) will trigger the new deployment loop, so if you work in t3 then you have to merge in',
+    groups: [
+      {
+        heading: 'Workflow',
+        items: [
+          'publish.yml runs only on main pushes/merges and manual dispatch from main.',
+          't3 pushes run CI only; PRs still target t3/main.',
+        ],
+      },
+      {
+        heading: 'Docs',
+        items: ['README, agent.md, work.md, tasks.md and oracle-vm docs updated.'],
+      },
+    ],
+    commits: [{ sha: 'dea58f8', subject: 'Publish and deploy only from main' }],
+  },
+  {
+    id: 'ci-speed',
+    date: '2026-12-01',
+    title: 'Faster CI, fewer legacy checks',
+    request: 'Trim the build job — it tests too much irrelevant stuff like Nakama; make it quick.',
+    requestFull:
+      'very good, i see the latest one live. can you trim down the build job in this repo, it tests way too much unnecessary stuff like nakama, you can remove all the useless stuff like that now, i want things to go quick',
+    groups: [
+      {
+        heading: 'Removed',
+        items: ['Legacy Nakama and unrelated checks removed.', 'Fewer redundant build steps.'],
+      },
+      {
+        heading: 'Faster',
+        items: [
+          'Native ARM runners for image publishing.',
+          'CI keeps the checks that matter for the game.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: '512acfb', subject: 'Speed up publishing with native ARM runners and fewer checks' },
+      { sha: '5d22138', subject: 'Speed up publishing with native ARM runners and fewer checks' },
+      { sha: '08e405a', subject: "Merge remote-tracking branch 'origin/t3' into t3" },
+    ],
+  },
+  {
+    id: 'oracle-vm-split',
+    date: '2026-12-01',
+    title: 'Deployment split into oracle-vm',
+    request:
+      'Move deployment out of this repo into oracle-vm; publish immutable ARM64 images and let the cluster pull them.',
+    groups: [
+      {
+        heading: 'Repo boundary',
+        items: [
+          'Terraform, k3s, Argo CD, Caddy and VM operations moved to givilamer2/oracle-vm.',
+          'This repo publishes images only; it never touches the VM.',
+        ],
+      },
+      {
+        heading: 'Release contract',
+        items: [
+          'The API image is pushed first, then the same-SHA game image as the release marker.',
+          'No mutable latest tag.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'e5d9eb5', subject: 'Publish images only; move Oracle deployment to oracle-vm' },
+      { sha: 'f01d132', subject: 'Retag prebuilt game image as the release marker' },
+      { sha: '792fff9', subject: 'Merge pull request #1 from givilamer2/t3-extract-oracle-vm-deployment' },
+    ],
+  },
+  {
+    id: 'firebase-frontend',
+    date: '2026-12-01',
+    title: 'Production switched to the Firebase frontend',
+    request:
+      'Serve the AI Studio Firebase frontend from the game image, with main as the only publish trigger.',
+    groups: [
+      {
+        heading: 'Frontend',
+        items: [
+          'config/game-backend.json selects the firebase build.',
+          'Dockerfile.game.firebase builds firebase-game/ into the game image.',
+        ],
+      },
+      {
+        heading: 'Rollout',
+        items: ['The API stays Firebase-free; game and API roll together by SHA.'],
+      },
+    ],
+    commits: [
+      { sha: '7466c70', subject: 'Deploy the AI Studio Firebase frontend in production' },
+      { sha: '3cf7fc1', subject: 'Keep the custom frontend in production for now' },
+      { sha: '8bb03a4', subject: 'Deploy the AI Studio Firebase frontend' },
+    ],
+  },
+  {
+    id: 'docs-monorepo',
+    date: '2026-12-01',
+    title: 'Monorepo and backend documentation',
+    request: 'Document the AI Studio monorepo, the custom backend, and how the two deployment paths work.',
+    groups: [
+      {
+        heading: 'Docs',
+        items: [
+          'README covers the monorepo layout and backend switch.',
+          'agent.md and work.md describe the image split and deploy flow.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'ec660c4', subject: 'Document AI Studio monorepo and custom backend [skip ci]' },
+      { sha: 'bc2d3c4', subject: 'Clarify AI Studio monorepo deployment docs [skip ci]' },
+    ],
+  },
+  {
+    id: 'foundation',
+    date: '2026-11-30',
+    title: 'Project foundation',
+    request:
+      'Stand up the NTNU Campus project: initial game, infrastructure, and the consolidated AI Studio repository.',
+    groups: [
+      {
+        heading: 'Initial build',
+        items: ['Initial commit and project infrastructure.'],
+      },
+      {
+        heading: 'Consolidation',
+        items: [
+          'Merged the NTNU Campus game and deployment into the AI Studio repo.',
+          'Beszel token kept stable across deploys.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: '1c7b70c', subject: 'Consolidate NTNU Campus deployment into AI Studio repo' },
+      { sha: '66a8e4b', subject: 'Keep Beszel universal token stable across deploys' },
+      { sha: '47424a6', subject: 'chore: initialize project infrastructure' },
+      { sha: '7c5992e', subject: 'Initial commit' },
+    ],
+  },
+];
