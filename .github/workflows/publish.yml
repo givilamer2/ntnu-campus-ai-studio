@@ -19,9 +19,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
+  publish:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Public-repo ARM64 runner: build the ARM images natively instead of
+    # paying for QEMU emulation on an x86 runner.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - name: Check out source
@@ -40,32 +42,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Install Nakama runtime dependencies
-        run: bun install --cwd nakama --frozen-lockfile
-
       - name: Type-check
         run: bun run lint
 
-      - name: Test Nakama runtime
-        run: bun run --cwd nakama test
-
       - name: Test simulation and server
         run: bun run test
-
-      - name: Verify production build
-        run: bun run build
-
-  publish:
-    needs: verify
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

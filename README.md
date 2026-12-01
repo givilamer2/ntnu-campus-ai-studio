@@ -34,7 +34,7 @@ publish images.
 `.github/workflows/publish.yml` runs only on pushes to `main` (and manual
 dispatch from `main`):
 
-1. type-check, Nakama tests, server/simulation tests, production build;
+1. type-check and server/simulation tests;
 2. build and push `ghcr.io/givilamer2/ntnu-campus-ai-studio:<sha>-api`;
 3. build and push `<sha>-game` (custom or Firebase build; a configured
    prebuilt image is retagged as `<sha>-game` so it shares the API release SHA).

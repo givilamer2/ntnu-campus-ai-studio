@@ -124,7 +124,7 @@ This repository only publishes images. `.github/workflows/publish.yml` runs on
 pushes/merges to `main` (except docs-only pushes) and on manual dispatch from
 `main`. Pushes to `t3` run CI only and do not publish images:
 
-1. type-check, Nakama tests, server/simulation tests, production build;
+1. type-check and server/simulation tests;
 2. push `<sha>-api` to GHCR;
 3. push `<sha>-game` (custom or Firebase build; a configured prebuilt image is
    retagged as `<sha>-game` so it shares the API release SHA).
