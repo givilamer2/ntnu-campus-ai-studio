@@ -313,9 +313,9 @@ export function CampusGame() {
           const npc = simRef.current.npcs.find((n) => n.id === npcId);
           if (!npc) return;
           if (field === 'replyNo') {
-            npc.speechNo = `${npc.speechNo ?? ''}${text}`.slice(0, 95);
+            npc.speechNo = `${npc.speechNo ?? ''}${text}`.slice(0, 240);
           } else {
-            npc.speechEn = `${npc.speechEn ?? ''}${text}`.slice(0, 95);
+            npc.speechEn = `${npc.speechEn ?? ''}${text}`.slice(0, 240);
           }
           npc.speechTimer = 30;
           npc.willSource = 'gemma4';

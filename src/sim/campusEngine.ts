@@ -860,10 +860,10 @@ function restoreAiNarrative(npc: NpcAgent): boolean {
   const plan = npc.aiPlan;
   if (!plan || plan.expiresAt <= Date.now()) return false;
   if ((npc.pauseForPlayerTimer ?? 0) > 0 || (npc.aiInteractionUntil ?? 0) > Date.now()) return false;
-  npc.currentWillNo = plan.willNo.slice(0, 95);
-  npc.currentWillEn = plan.willEn.slice(0, 95);
-  npc.thoughtNo = plan.thoughtNo.slice(0, 95);
-  npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+  npc.currentWillNo = plan.willNo.slice(0, 160);
+  npc.currentWillEn = plan.willEn.slice(0, 160);
+  npc.thoughtNo = plan.thoughtNo.slice(0, 160);
+  npc.thoughtEn = plan.thoughtEn.slice(0, 160);
   npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
   if (plan.mood && MOODS_ORDER.includes(plan.mood)) npc.mood = plan.mood;
   npc.willSource = 'gemma4';
@@ -937,10 +937,10 @@ function tryApplyAiPlan(
   npc.state = 'walking';
   npc.stateTimer = 0;
   setWalkingTarget(npc, tx, tz, hitboxes);
-  npc.currentWillNo = plan.willNo.slice(0, 95);
-  npc.currentWillEn = plan.willEn.slice(0, 95);
-  npc.thoughtNo = plan.thoughtNo.slice(0, 95);
-  npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+  npc.currentWillNo = plan.willNo.slice(0, 160);
+  npc.currentWillEn = plan.willEn.slice(0, 160);
+  npc.thoughtNo = plan.thoughtNo.slice(0, 160);
+  npc.thoughtEn = plan.thoughtEn.slice(0, 160);
   npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
   if (plan.mood && MOODS_ORDER.includes(plan.mood)) npc.mood = plan.mood;
   npc.willSource = 'gemma4';
@@ -1914,14 +1914,14 @@ function startSocialInteraction(state: SimulationState, a: NpcAgent, b: NpcAgent
   const bSayNo = bPlan?.intent === 'social' ? bPlan.sayNo : undefined;
   const bSayEn = bPlan?.intent === 'social' ? bPlan.sayEn : undefined;
   if (aSayNo && aSayEn) {
-    a.speechNo = aSayNo.slice(0, 95);
-    a.speechEn = aSayEn.slice(0, 95);
+    a.speechNo = aSayNo.slice(0, 240);
+    a.speechEn = aSayEn.slice(0, 240);
     a.speechPartnerId = b.id;
     a.speechTimer = 8.5;
   }
   if (bSayNo && bSayEn) {
-    b.speechNo = bSayNo.slice(0, 95);
-    b.speechEn = bSayEn.slice(0, 95);
+    b.speechNo = bSayNo.slice(0, 240);
+    b.speechEn = bSayEn.slice(0, 240);
     b.speechPartnerId = a.id;
     b.speechTimer = 8.5;
   }
@@ -4861,11 +4861,11 @@ export function serializeWorldSummary(state: SimulationState): string {
       mIdx,
       busIdx,
       n.busSeatIndex,
-      n.thoughtNo.slice(0, 34),
-      n.thoughtEn.slice(0, 34),
+      n.thoughtNo.slice(0, 96),
+      n.thoughtEn.slice(0, 96),
     ];
     if (n.speechNo && n.speechEn && n.speechTimer > 0) {
-      row.push(n.speechNo.slice(0, 34), n.speechEn.slice(0, 34), r1(n.speechTimer));
+      row.push(n.speechNo.slice(0, 96), n.speechEn.slice(0, 96), r1(n.speechTimer));
     }
     return row;
   });
@@ -5197,8 +5197,8 @@ export function applyRemoteWorldSummary(
         restoreAiNarrative(npc);
 
         if (typeof row[14] === 'string' && typeof row[15] === 'string') {
-          npc.speechNo = row[14].slice(0, 64);
-          npc.speechEn = row[15].slice(0, 64);
+          npc.speechNo = row[14].slice(0, 120);
+          npc.speechEn = row[15].slice(0, 120);
           npc.speechTimer = isFiniteNumber(row[16])
             ? Math.max(0, Math.min(30, row[16]))
             : 2;
@@ -5235,8 +5235,8 @@ export function applyGemmaConversation(
   if (!npc) return false;
 
   const timeLabel = formatSimTime(state.simMinuteOfDay);
-  npc.speechNo = result.replyNo.slice(0, 95);
-  npc.speechEn = result.replyEn.slice(0, 95);
+  npc.speechNo = result.replyNo.slice(0, 240);
+  npc.speechEn = result.replyEn.slice(0, 240);
   npc.speechTimer = 8.5;
   if (result.speakerMood && MOODS_ORDER.includes(result.speakerMood)) {
     npc.mood = result.speakerMood;

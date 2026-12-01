@@ -475,8 +475,8 @@ function parseJsonObject(raw: string): Record<string, unknown> | null {
 }
 
 function normaliseResult(parsed: Record<string, unknown> | null, partial: PartialJsonStream, input: NpcAiInput): NpcAiReply {
-  const replyNo = cleanStr(parsed?.replyNo, 180, partial.get('replyNo'));
-  const replyEn = cleanStr(parsed?.replyEn, 180, partial.get('replyEn'));
+  const replyNo = cleanStr(parsed?.replyNo, 260, partial.get('replyNo'));
+  const replyEn = cleanStr(parsed?.replyEn, 260, partial.get('replyEn'));
   if (!replyNo || !replyEn) {
     throw new NpcAiError('The campus AI returned an incomplete reply. Try again.', 502, 'ai-invalid-response');
   }

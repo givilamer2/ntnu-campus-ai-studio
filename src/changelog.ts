@@ -42,10 +42,14 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'Students head indoors to sleep between 22:00 and 07:00, then wake up rested.',
           'Live chat pauses background plans and takes priority; at most two conversations run at once.',
           'NPCs no longer open with scripted lines, and greeting one in the world restores the AI chat path.',
+          'Every citizen has a hometown, dialect, current-week detail, and signature topic that the AI uses in both dialogue and routines.',
+          'Coffee is no longer the default conversation: plans and greetings now reflect each person’s own life, work, and study.',
         ],
       },
     ],
     commits: [
+      { sha: '4ebbf74', subject: 'Give NPCs a local life and reliable routines' },
+      { sha: 'fa0fde2', subject: 'Give every NPC a life beyond coffee' },
       { sha: 'aed11da', subject: 'Restore world greetings' },
       { sha: '2e6676a', subject: 'Let NPCs sleep indoors overnight' },
       { sha: '74cbc8d', subject: 'Remove scripted NPC opening lines' },
@@ -126,7 +130,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Tighten the phone and desktop HUD' },
+      { sha: 'e95be8c', subject: 'Tighten the phone and desktop HUD' },
       { sha: '87b369e', subject: 'Polish the mobile HUD and panels' },
       { sha: '8a7ac3e', subject: 'Make mobile dialog controls easier to tap' },
       { sha: 'fbd2171', subject: 'Add clickable build notes' },

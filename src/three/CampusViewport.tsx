@@ -5315,7 +5315,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
               if (npcId) onSelectEntity({ type: 'npc', id: npcId });
             }}
             aria-label="Inspect citizen bubble"
-            className="absolute max-w-[205px] cursor-pointer group"
+            className="absolute max-w-[240px] cursor-pointer group"
           >
             <div
               data-b-anim=""

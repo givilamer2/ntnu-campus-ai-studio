@@ -219,7 +219,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       )}
 
       {/* Classic Club Penguin Glossy Blue Bottom Bar (Free Mode: Pure Sandbox Tools + Chat) */}
-      <div className="cp-dock-bar pointer-events-auto flex items-center gap-2 rounded-full px-3 py-1.5 flex-wrap justify-center">
+      <div className="cp-dock-bar pointer-events-auto flex w-[640px] max-w-[calc(100vw-16px)] items-center justify-center gap-2 rounded-full px-3 py-1.5 flex-wrap">
         <CampusChatBox
           chats={chats}
           localPlayerId={localPlayerId}

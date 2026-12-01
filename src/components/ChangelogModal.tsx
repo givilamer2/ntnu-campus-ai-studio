@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { ChevronDown, X } from 'lucide-react';
-import { CHANGELOG_ENTRIES } from '../changelog';
+import { CHANGELOG_ENTRIES, type ChangelogCommit } from '../changelog';
 
 interface ChangelogModalProps {
   onClose: () => void;
@@ -17,6 +17,20 @@ function formatReleaseDate(date: string): string {
 }
 
 export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
+  const allCommits = useMemo(() => {
+    const seen = new Set<string>();
+    const rows: ChangelogCommit[] = [];
+    for (const entry of CHANGELOG_ENTRIES) {
+      for (const commit of entry.commits) {
+        const sha = commit.sha === 'HEAD' ? __GIT_SHA__ : commit.sha;
+        if (seen.has(sha)) continue;
+        seen.add(sha);
+        rows.push({ sha, subject: commit.subject });
+      }
+    }
+    return rows;
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -56,6 +70,30 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
         </header>
 
         <div className="flex-1 overflow-y-auto px-2.5 py-2.5 sm:px-4 sm:py-3">
+          <details
+            open
+            className="group mb-2 rounded-2xl border-2 border-[#004A94]/15 bg-white/55 px-2.5 py-2 sm:px-3"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+              <span className="font-display text-[12px] font-bold leading-tight text-[#072B52] sm:text-sm">
+                Build history ({allCommits.length})
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70 transition-transform group-open:rotate-180" />
+            </summary>
+            <ul className="mt-2 max-h-64 space-y-0.5 overflow-y-auto border-t-2 border-[#004A94]/10 pt-2 pr-1">
+              {allCommits.map((commit) => (
+                <li key={`history-${commit.sha}`} className="flex gap-1.5 text-[10px]">
+                  <span className="shrink-0 rounded bg-[#071a2f]/10 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-[#072B52]/60">
+                    {commit.sha}
+                  </span>
+                  <span className="font-medium leading-snug text-[#0b3f63]/80">
+                    {commit.subject}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+
           <div className="flex flex-col gap-2">
             {CHANGELOG_ENTRIES.map((entry, index) => (
               <details
@@ -104,26 +142,6 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                     ))}
                   </div>
 
-                  <details className="text-[10px]">
-                    <summary className="cursor-pointer font-bold text-[#0b5a86]/75">
-                      Build details ({entry.commits.length})
-                    </summary>
-                    <ul className="mt-1 space-y-0.5">
-                      {entry.commits.map((commit) => (
-                        <li
-                          key={`${entry.id}-${commit.sha}-${commit.subject}`}
-                          className="flex gap-1.5"
-                        >
-                          <span className="shrink-0 rounded bg-[#071a2f]/10 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-[#072B52]/60">
-                            {commit.sha === 'HEAD' ? __GIT_SHA__ : commit.sha}
-                          </span>
-                          <span className="text-[10px] font-medium text-[#0b3f63]/80">
-                            {commit.subject}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
                 </div>
               </details>
             ))}
