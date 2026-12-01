@@ -32,7 +32,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
           <div className="min-w-0">
             <h2 className="font-display text-base font-bold leading-tight sm:text-lg">What’s new</h2>
             <p className="font-mono-tabular text-[10px] font-bold opacity-90 sm:text-[11px]">
-              Build v{__GIT_SHA__} · {CHANGELOG_ENTRIES.length} updates
+              Build v{__GIT_SHA__}
             </p>
           </div>
           <button

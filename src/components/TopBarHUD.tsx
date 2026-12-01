@@ -24,7 +24,6 @@ import { DEFAULT_PLAYER_NEEDS } from '../sim/campusEngine';
 import { floorCode, type BuildingInteriorSpec } from '../sim/interiorCatalog';
 import type { HumanPlayerState, PlayerActivityState, WeatherType } from '../sim/types';
 import type { CampusThemeTokens } from '../theme';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarHUDProps {
   liveTimeLabel: string;
@@ -509,8 +508,6 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <BookOpen className="w-3.5 h-3.5" />
           <span className="hidden 2xl:inline">Journal</span>
         </button>
-
-        <PWAInstallButton themeTokens={themeTokens} />
 
         {isAdmin && onOpenAdminPanel && (
           <button

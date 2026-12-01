@@ -288,7 +288,6 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
     const plMbti = pl.personality.mbti || personalityToMbti(pl.personality);
     const plArch = MBTI_ARCHETYPES[plMbti];
     const plNeeds = pl.needs || DEFAULT_PLAYER_NEEDS;
-    const plMoodInfo = MOOD_TRANSLATIONS[pl.mood || 'Lykkelig'];
     const isSignedUid = Boolean(pl.ownerUid && pl.ownerUid !== 'guest');
     const isPromotedAdmin = isSignedUid && rolesList.some((r) => r.uid === pl.ownerUid && r.role === 'admin');
 
@@ -345,19 +344,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
           </div>
         </div>
 
-        {/* Mood + Camera Controls */}
-        <div className="flex items-center justify-between gap-1.5 border-y border-current/10 py-2 flex-wrap">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold">
-            <span
-              className={`w-2.5 h-2.5 ${plMoodInfo.shape === 'devil' ? 'rounded-full' : 'rotate-45'} border border-black/25 shrink-0`}
-              style={{ backgroundColor: plMoodInfo.color }}
-              aria-hidden="true"
-            />
-            <span>
-              {plMoodInfo.emoji} {pl.mood || 'Lykkelig'} ({plMoodInfo.en})
-            </span>
-          </div>
-          {!playModeActive && (
+        {/* Camera Controls */}
+        {!playModeActive && (
+          <div className="flex items-center justify-end gap-1 border-y border-current/10 py-2">
             <button
               type="button"
               onClick={onToggleFollow}
@@ -368,8 +357,8 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
               <Crosshair className="w-3 h-3" />
               <span>{followSelected ? 'Following' : 'Follow'}</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Campus Friendship Action Card (when inspecting another player) */}
         {!isSelf && (
