@@ -9,9 +9,11 @@ Everything an agent needs before touching this repository. Read this first, then
 
 These come from the repository owner and are not negotiable.
 
-1. **`t3` is the working branch.** All development happens on `t3`; do not
-   commit directly to `main`. `main` mirrors the verified `t3` state. Do not
-   recreate the old `deploy` or `feature-branch` branches.
+1. **`t3` is the working branch; `main` is the deploy branch.** All development
+   happens on `t3`; do not commit directly to `main`. When a change is verified,
+   merge or fast-forward it into `main`. Only a `main` push/merge triggers image
+   publishing and the Argo CD rollout; `t3` pushes run CI only. Do not recreate
+   the old `deploy` or `feature-branch` branches.
 2. **Never ask for secrets in chat.** No API keys, tokens, private keys, or
    passwords pasted into a conversation. Runtime credentials live in Google
    Secret Manager and Kubernetes, managed by `givilamer2/oracle-vm`. Optional
@@ -43,7 +45,7 @@ deployed to a single Oracle Cloud Always Free ARM VM.
 
 - **Repository:** `givilamer2/ntnu-campus-ai-studio`
 - **Live:** https://ntnucampus.duckdns.org
-- **Branch:** `t3` (working) · `main` (verified mirror)
+- **Branches:** `t3` (working) · `main` (deploy/verified)
 - **Runtime:** `givilamer2/oracle-vm` on OCI `VM.Standard.A1.Flex`, 2 OCPU /
   12 GB, `158.101.204.31`, eu-amsterdam-1
 
@@ -119,7 +121,8 @@ Agents repeatedly get these wrong because old docs and file names are misleading
 ## Deployment
 
 This repository only publishes images. `.github/workflows/publish.yml` runs on
-pushes to `t3`/`main` (except docs-only pushes) and on manual dispatch:
+pushes/merges to `main` (except docs-only pushes) and on manual dispatch from
+`main`. Pushes to `t3` run CI only and do not publish images:
 
 1. type-check, Nakama tests, server/simulation tests, production build;
 2. push `<sha>-api` to GHCR;
@@ -133,7 +136,7 @@ both pods together. This repository never SSHes to the VM.
 To publish manually:
 
 ```bash
-gh workflow run publish.yml --ref t3
+gh workflow run publish.yml --ref main
 ```
 
 The runtime repository owns backups, the monitor, Caddy, Terraform, and the
@@ -219,7 +222,7 @@ curl -s https://ntnucampus.duckdns.org/api/health
 | Recombining API and game into one image | Breaks the explicit split and the AI Studio replacement path |
 | Changing the game contract | The game image must listen on 80 and serve the SPA at `/`; `/healthz` is optional |
 | Hardcoding the backend choice | Use `config/game-backend.json`; the publish workflow selects the image from it |
-| Assuming a push here deploys the VM | Pushes publish images; Argo CD pulls them from `oracle-vm` |
+| Assuming a push here deploys the VM | Only a `main` push publishes images; Argo CD pulls them from `oracle-vm` |
 | Publishing a mutable `latest` tag | `oracle-vm` requires an immutable `<sha>-game` release marker |
 | Running `bun test` | Use `bun run test` (tsx test harness) |
 | Editing server code while `bun run dev` is running | `tsx server.ts` does not watch; restart the dev server |

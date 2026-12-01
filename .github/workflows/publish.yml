@@ -1,9 +1,10 @@
 name: Publish container images
 
+# Deployment is main-only. Work on t3, then merge/fast-forward into main.
+# Pushing or merging to main publishes the release images that Argo CD picks up.
 on:
   push:
     branches:
-      - t3
       - main
     paths-ignore:
       - "**/*.md"
@@ -19,6 +20,7 @@ concurrency:
 
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -55,6 +57,7 @@ jobs:
 
   publish:
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

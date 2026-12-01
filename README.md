@@ -4,13 +4,15 @@ The NTNU Ålesund campus game: React + Three.js frontend, Bun/Express API,
 SQLite, and a WebSocket player relay.
 
 - **Live:** https://ntnucampus.duckdns.org
-- **Working branch:** `t3` · **Stable mirror:** `main`
+- **Working branch:** `t3` · **Deploy branch:** `main`
 - **Runtime deployment:** [`givilamer2/oracle-vm`](https://github.com/givilamer2/oracle-vm) (k3s + Argo CD, pull-based)
 - **Current backend:** `firebase` (AI Studio frontend in `firebase-game/`)
 
 This repository builds the game. It does **not** provision the VM, manage TLS,
-or deploy containers. Pushes to `t3`/`main` publish ARM64 API and game images to
-GHCR; the Kubernetes cluster pulls the new release tag from `oracle-vm`.
+or deploy containers. Work on `t3`; a push, merge, or fast-forward to `main`
+publishes the ARM64 API and game images to GHCR; the Kubernetes cluster pulls
+the new release tag from `oracle-vm`. Pushes to `t3` run CI only and never
+publish images.
 
 ## Layout
 
@@ -29,7 +31,8 @@ GHCR; the Kubernetes cluster pulls the new release tag from `oracle-vm`.
 
 ## Images
 
-`.github/workflows/publish.yml` runs on pushes to `t3` and `main`:
+`.github/workflows/publish.yml` runs only on pushes to `main` (and manual
+dispatch from `main`):
 
 1. type-check, Nakama tests, server/simulation tests, production build;
 2. build and push `ghcr.io/givilamer2/ntnu-campus-ai-studio:<sha>-api`;

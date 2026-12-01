@@ -17,7 +17,7 @@ Update this file instead of keeping a separate handover document.
   cloud-init, Caddy, Beszel, backups, and the deploy/SSH workflows were extracted
   to `givilamer2/oracle-vm`. The VM is now a pull-based k3s + Argo CD machine.
   This repository only publishes ARM64 API/game images to GHCR.
-- The full game history and all game code are in `t3`; `main` is a stable mirror.
+- The full game history and all game code are in `t3`; `main` is the deploy/verified mirror. Pushes to `t3` run CI only; only `main` publishes images.
   The old `deploy` and `feature-branch` branches are gone.
 - Repository variables were copied.
 - Runtime credentials and OCI/GCP values now live on `givilamer2/oracle-vm`.
@@ -92,8 +92,8 @@ Both the instance and the data volume have `prevent_destroy`.
 
 - `.github/workflows/publish.yml` builds the ARM64 API and selected game images
   and pushes them to GHCR. It does not apply Terraform or touch the VM.
-- Push-triggered publishing runs on `t3`/`main`; manual publish is
-  `gh workflow run publish.yml --ref t3`.
+- Push-triggered publishing runs only on `main`; manual publish is
+  `gh workflow run publish.yml --ref main`. Pushes to `t3` run CI only.
 - Runtime backups, audit, SSH-key management, and Terraform now live in
   `givilamer2/oracle-vm` (`backup.yml`, `audit.yml`, `add-ssh-key.yml`,
   `terraform.yml`). The API's daily local snapshots remain active.
@@ -286,7 +286,7 @@ docker compose -f compose.stack.yaml up --build  # separated local stack
 bun run test                               # 41 tests
 bun scripts/load-test.mjs --players 250 --spread   # relay load test
 bun scripts/import-firebase.mjs --input export.json --db data/campus.sqlite
-gh workflow run publish.yml --ref t3
+gh workflow run publish.yml --ref main
 # Runtime operations live in givilamer2/oracle-vm:
 # gh workflow run backup.yml --repo givilamer2/oracle-vm
 # gh workflow run add-ssh-key.yml --repo givilamer2/oracle-vm -f public_key='...'
@@ -306,7 +306,8 @@ gh workflow run publish.yml --ref t3
 
 ## Conventions
 
-- Develop on `t3`; keep `main` as the verified mirror.
-- Publish with `gh workflow run publish.yml --ref t3` (push publishing also works).
+- Develop on `t3`; merge/fast-forward into `main` when verified.
+- Publish/deploy with a `main` push or `gh workflow run publish.yml --ref main`.
+  Pushes to `t3` run CI only.
 - Runtime firewall and volume setup belong in `givilamer2/oracle-vm`, not here.
 - Never ask for secrets in chat; configure them through GitHub or provider UI.

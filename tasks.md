@@ -12,7 +12,7 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 ### Repository and CI/CD
 
 - [x] Moved to `givilamer2/ntnu-campus-ai-studio`; AI Studio is the active game repo
-- [x] `t3` is the working branch; `main` is the verified mirror
+- [x] `t3` is the working branch; `main` is the deploy/verified mirror; only `main` publishes images
 - [x] Game code, image builds, and the AI Studio frontend consolidated in AI Studio
 - [x] Production backend switched to custom (`config/game-backend.json`)
 - [x] Oracle VM deployment extracted to `givilamer2/oracle-vm` (k3s + Argo CD, pull-based)
@@ -23,7 +23,7 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 
 - [x] Game live at https://ntnucampus.duckdns.org — HTTP 200, valid TLS
 - [x] Oracle VM provisioned (2 OCPU / 12 GB A1, eu-amsterdam-1, `158.101.204.31`)
-- [x] ARM64 API + game builds → GHCR (`.github/workflows/publish.yml`)
+- [x] ARM64 API + game builds → GHCR on `main` only (`.github/workflows/publish.yml`); `t3` pushes run CI
 - [x] API and game are separate images; the runtime routes `/api/*` + `/ws*`
       to the API and everything else to the game
 - [x] Pull-based runtime design: game tag is the release marker, API tag is
