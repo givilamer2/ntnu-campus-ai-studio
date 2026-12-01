@@ -47,11 +47,14 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'A single-session takeover is reported only after this tab has claimed its own player document, so a reload is not mistaken for another device.',
           'A campus story retries after a transient publish failure instead of staying suppressed for the session.',
           'Integrated from feat/bugfix (`4989516`).',
+          'Root `vite.config.ts` now injects `__GIT_SHA__` (from `GIT_SHA` / `VITE_GIT_SHA` / `GITHUB_SHA`, falling back to `git rev-parse`), with the global declared for TypeScript, so the self-hosted image can show its real build SHA.',
+          'Integrated from feat/ui (`155b239`).',
         ],
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Harden the custom sync hook against deleted players and stale sessions' },
+      { sha: '16454e0', subject: 'Harden the custom sync hook against deleted players and stale sessions' },
+      { sha: 'HEAD', subject: 'Inject the build SHA into the production client bundle' },
     ],
   },
   {
