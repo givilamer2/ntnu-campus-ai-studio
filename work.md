@@ -283,9 +283,9 @@ Verified in headless Chromium against a fresh local server:
 ```bash
 bun run dev                                # local dev server (combined)
 docker compose -f compose.stack.yaml up --build  # separated local stack
-bun run test                               # 41 tests
+bun run test                               # 55 tests
 bun scripts/load-test.mjs --players 250 --spread   # relay load test
-bun scripts/import-firebase.mjs --input export.json --db data/campus.sqlite
+bun scripts/import-firebase.mjs --input export.json --db data/campus.sqlite --owner-map uid-map.json
 gh workflow run publish.yml --ref main
 # Runtime operations live in givilamer2/oracle-vm:
 # gh workflow run backup.yml --repo givilamer2/oracle-vm

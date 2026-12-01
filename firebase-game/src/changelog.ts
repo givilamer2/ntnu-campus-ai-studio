@@ -32,6 +32,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'profile-import',
+    date: '2026-12-01',
+    title: 'Profile import for the self-hosted backend',
+    source: 'mission',
+    request:
+      'Prepare a Firestore → SQLite import so existing campus profiles, friendships, chats, and builds can move to the self-hosted backend.',
+    groups: [
+      {
+        heading: 'Import tool',
+        items: [
+          '`scripts/import-firebase.mjs` loads a Firestore export into the local document store, keeping the collection/id allow-lists and dry-run support.',
+          'Optional `--owner-map uid-map.json` rewrites owner, sender, participant, author, and moderation UIDs, for use after players re-register on the new accounts.',
+          'Firestore timestamp objects and strings become `createdMs`/`updatedMs`, and legacy field names are aliased (friendship `requesterUid` → `requestedBy`, inbox `message` → `body`, chat `authorUid` → `senderUid`).',
+          'Dry-run no longer creates the database file; the SQLite parent directory is created on real imports only.',
+          'Integrated from feat/backend (`abbd362`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Prepare Firestore profile import for the custom backend' },
+    ],
+  },
+  {
     id: 'gameplay-store-hardening',
     date: '2026-12-01',
     title: 'Corrupt saved gameplay no longer breaks the game',
@@ -209,7 +232,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     ],
     commits: [
       { sha: '87b369e', subject: 'Keep the mobile HUD, panels, and touch targets usable' },
-      { sha: 'HEAD', subject: 'Make mobile modal controls touch-friendly' },
+      { sha: '8a7ac3e', subject: 'Make mobile modal controls touch-friendly' },
     ],
   },
   {
