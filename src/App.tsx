@@ -96,7 +96,6 @@ function CampusSimulatorApp() {
 
   // Gemma 4 Live Dialogue state
   const [gemmaConfigured, setGemmaConfigured] = useState(false);
-  const [gemmaFallback, setGemmaFallback] = useState(false);
   const [gemmaModel, setGemmaModel] = useState<GemmaModelId>('gemma-4-26b-a4b-it');
   const [gemmaBusyNpcId, setGemmaBusyNpcId] = useState<string | null>(null);
   const [gemmaError, setGemmaError] = useState<string | null>(null);
@@ -330,8 +329,7 @@ function CampusSimulatorApp() {
     const controller = new AbortController();
     void fetchGemmaHealth(controller.signal)
       .then((h) => {
-        setGemmaConfigured(h.dialogueAvailable);
-        setGemmaFallback(h.provider === 'local');
+        setGemmaConfigured(h.gemmaConfigured);
         setGemmaModel(h.defaultModel);
       })
       .catch(() => {
@@ -630,6 +628,60 @@ function CampusSimulatorApp() {
     [handleHudTick, localPlayerId, publishOrUpdatePlayer, showFeedback],
   );
 
+  const handleTalkToNpc = useCallback(
+    (npcId: string, message: string) => {
+      const text = message.trim().slice(0, 140);
+      if (!text) return;
+      const npc = simRef.current.npcs.find((n) => n.id === npcId);
+      if (!npc) return;
+
+      if (gemmaInFlightRef.current) {
+        showFeedback(`${npc.name.split(' ')[0]} is still replying...`);
+        return;
+      }
+
+      const partnerPlayer =
+        playModeActive && localPlayerId
+          ? simRef.current.players.find((p) => p.playerId === localPlayerId) || null
+          : null;
+      const partnerName = partnerPlayer?.name || fbStatus.user?.displayName || 'Campus Visitor';
+
+      greetNpcFromPlayer(
+        simRef.current,
+        npcId,
+        partnerPlayer ? { playerId: partnerPlayer.playerId, x: partnerPlayer.x, z: partnerPlayer.z } : undefined,
+        partnerName,
+      );
+      handleHudTick();
+
+      gemmaInFlightRef.current = true;
+      setGemmaBusyNpcId(npcId);
+      setGemmaError(null);
+      void requestGemmaConversation({
+        speaker: npc,
+        partnerName,
+        playerMessage: text,
+        state: simRef.current,
+        model: gemmaModel,
+      })
+        .then(({ result }) => {
+          applyGemmaConversation(simRef.current, npc.id, partnerName, result);
+          syncLatestStory();
+          handleHudTick();
+        })
+        .catch((err) => {
+          const replyError = err instanceof Error ? err.message : 'Gemma 4 reply failed';
+          setGemmaError(replyError);
+          showFeedback(replyError);
+        })
+        .finally(() => {
+          gemmaInFlightRef.current = false;
+          setGemmaBusyNpcId(null);
+        });
+    },
+    [fbStatus.user, gemmaModel, handleHudTick, localPlayerId, playModeActive, showFeedback, syncLatestStory],
+  );
+
   const handlePlayerInteract = useCallback(() => {
     if (!localPlayerId) return;
     const player = simRef.current.players.find((p) => p.playerId === localPlayerId);
@@ -646,12 +698,22 @@ function CampusSimulatorApp() {
       setSetupModalOpen(true);
     } else if (res.action === 'cabin_depart') {
       triggerCabinDeparture(simRef.current, player);
+    } else if (res.action === 'greet_npc' && res.npcId) {
+      // Greeting an NPC in-world is a direct conversation: the AI answers it.
+      handleTalkToNpc(res.npcId, 'Hei!');
     }
     if (res.message) showFeedback(res.message);
     void publishOrUpdatePlayer(player, res.action === 'ate_dumpling');
     void broadcastWorldSnapshot(true);
     handleHudTick();
-  }, [broadcastWorldSnapshot, handleHudTick, localPlayerId, publishOrUpdatePlayer, showFeedback]);
+  }, [
+    broadcastWorldSnapshot,
+    handleHudTick,
+    handleTalkToNpc,
+    localPlayerId,
+    publishOrUpdatePlayer,
+    showFeedback,
+  ]);
 
   const handleToggleFlight = useCallback(() => {
     if (!localPlayerId) return;
@@ -692,55 +754,6 @@ function CampusSimulatorApp() {
     }
   }, [fbStatus.user, handleHudTick, localPlayerId, publishBuildItem, publishOrUpdatePlayer, showFeedback]);
 
-  const handleSayHiToNpc = useCallback(
-    (npcId: string) => {
-      const npc = simRef.current.npcs.find((n) => n.id === npcId);
-      if (!npc) return;
-      const partnerPlayer =
-        playModeActive && localPlayerId
-          ? simRef.current.players.find((p) => p.playerId === localPlayerId) || null
-          : null;
-      const partnerName = partnerPlayer?.name || fbStatus.user?.displayName || 'Campus Visitor';
-
-      greetNpcFromPlayer(
-        simRef.current,
-        npcId,
-        partnerPlayer ? { playerId: partnerPlayer.playerId, x: partnerPlayer.x, z: partnerPlayer.z } : undefined,
-        partnerName,
-      );
-      handleHudTick();
-
-      if (!gemmaConfigured || gemmaInFlightRef.current) {
-        syncLatestStory();
-        return;
-      }
-
-      gemmaInFlightRef.current = true;
-      setGemmaBusyNpcId(npcId);
-      setGemmaError(null);
-      void requestGemmaConversation({
-        speaker: npc,
-        partnerName,
-        playerMessage: 'Hi!',
-        state: simRef.current,
-        model: gemmaModel,
-      })
-        .then(({ result }) => {
-          applyGemmaConversation(simRef.current, npc.id, partnerName, result);
-          syncLatestStory();
-          handleHudTick();
-        })
-        .catch((err) => {
-          setGemmaError(err instanceof Error ? err.message : 'Gemma 4 reply failed');
-        })
-        .finally(() => {
-          gemmaInFlightRef.current = false;
-          setGemmaBusyNpcId(null);
-        });
-    },
-    [fbStatus.user, gemmaConfigured, gemmaModel, handleHudTick, localPlayerId, playModeActive, syncLatestStory],
-  );
-
   const handleSendPlayChat = useCallback(
     (msg: string, audioDataUrl?: string | null, audioDurationMs?: number) => {
       if (!localPlayerId) return;
@@ -750,63 +763,8 @@ function CampusSimulatorApp() {
       if (!clean) return;
       void sendCampusChat(player, clean, audioDataUrl, audioDurationMs);
       handleHudTick();
-
-      // If Gemma 4 is configured on server, let nearby NPC respond authentically via Gemma 4
-      if (gemmaConfigured && !gemmaInFlightRef.current) {
-        const pFloor = player.insideFloor ?? 0;
-        const nearby = simRef.current.npcs
-          .filter((n) => {
-            if (n.state === 'riding_bus' || n.state === 'driving_car') return false;
-            if (player.activity === 'inside_building') {
-              return (
-                n.state === 'inside_building' &&
-                n.insideBuildingId === player.activityTargetId &&
-                (n.insideFloor ?? 0) === pFloor &&
-                Math.hypot(n.x - player.x, n.z - player.z) < 12
-              );
-            }
-            return n.state !== 'inside_building' && Math.hypot(n.x - player.x, n.z - player.z) < 12;
-          })
-          .sort(
-            (a, b) =>
-              Math.hypot(a.x - player.x, a.z - player.z) -
-              Math.hypot(b.x - player.x, b.z - player.z),
-          );
-        if (nearby.length > 0) {
-          const speaker = nearby[0];
-          const bystander = nearby.length > 1 ? nearby[1] : null;
-          gemmaInFlightRef.current = true;
-          setGemmaBusyNpcId(speaker.id);
-          void requestGemmaConversation({
-            speaker,
-            partnerName: player.name,
-            playerMessage: clean,
-            bystander,
-            state: simRef.current,
-            model: gemmaModel,
-          })
-            .then(({ result }) => {
-              applyGemmaConversation(
-                simRef.current,
-                speaker.id,
-                player.name,
-                result,
-                bystander?.id,
-              );
-              syncLatestStory();
-              handleHudTick();
-            })
-            .catch((err) => {
-              setGemmaError(err instanceof Error ? err.message : 'Gemma 4 reply failed');
-            })
-            .finally(() => {
-              gemmaInFlightRef.current = false;
-              setGemmaBusyNpcId(null);
-            });
-        }
-      }
     },
-    [gemmaConfigured, gemmaModel, handleHudTick, localPlayerId, sendCampusChat, syncLatestStory],
+    [handleHudTick, localPlayerId, sendCampusChat],
   );
 
   const handleSendCreatorChat = useCallback(
@@ -1426,13 +1384,12 @@ function CampusSimulatorApp() {
                   onChangePeekFloor={(nextFloor) => setPeekFloor(nextFloor)}
                   gemmaStatus={{
                     configured: gemmaConfigured,
-                    fallback: gemmaFallback,
                     model: gemmaModel,
                     busyNpcId: gemmaBusyNpcId,
                     lastError: gemmaError,
                   }}
                   onChangeGemmaModel={setGemmaModel}
-                  onSayHiToNpc={handleSayHiToNpc}
+                  onTalkToNpc={handleTalkToNpc}
                   onSendFriendRequest={async (target) => {
                     if (!localPlayer) return false;
                     const ok = await sendFriendRequest({ uid: target.ownerUid, name: target.name }, localPlayer);

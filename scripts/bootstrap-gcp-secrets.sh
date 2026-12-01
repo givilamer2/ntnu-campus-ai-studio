@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # One-time Google Cloud bootstrap for the NTNU-Campus-Oracle deploy workflow.
 #
-# Run this in Google Cloud Shell after uploading three secret files to:
+# Run this in Google Cloud Shell after uploading four secret files to:
 #   ~/ntnu-secrets/oci_api_key.pem
 #   ~/ntnu-secrets/deploy_key
 #   ~/ntnu-secrets/duckdns_token
+#   ~/ntnu-secrets/gemini_api_key
 #
 # Then:
 #   GCP_PROJECT_ID=your-project-id bash scripts/bootstrap-gcp-secrets.sh
@@ -21,7 +22,7 @@ PROVIDER="github"
 SA_NAME="ntnu-campus-deployer"
 SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 
-for file in oci_api_key.pem deploy_key duckdns_token; do
+for file in oci_api_key.pem deploy_key duckdns_token gemini_api_key; do
   if [ ! -s "$SECRETS_DIR/$file" ]; then
     echo "Missing $SECRETS_DIR/$file" >&2
     exit 1
@@ -63,6 +64,7 @@ create_or_update_secret() {
 create_or_update_secret "ntnu-oci-private-key" "$SECRETS_DIR/oci_api_key.pem"
 create_or_update_secret "ntnu-deploy-ssh-key" "$SECRETS_DIR/deploy_key"
 create_or_update_secret "ntnu-duckdns-token" "$SECRETS_DIR/duckdns_token"
+create_or_update_secret "ntnu-gemini-api-key" "$SECRETS_DIR/gemini_api_key"
 
 echo "Creating Workload Identity Pool..."
 if ! gcloud iam workload-identity-pools describe "$POOL" --location=global >/dev/null 2>&1; then
@@ -105,6 +107,7 @@ Secrets created:
   ntnu-oci-private-key
   ntnu-deploy-ssh-key
   ntnu-duckdns-token
+  ntnu-gemini-api-key
 
 The WIF condition allows only pushes/workflows on refs/heads/main.
 OUTPUT

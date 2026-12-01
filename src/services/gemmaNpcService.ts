@@ -4,11 +4,11 @@ import type { MoodType, NpcAgent, SimulationState } from '../sim/types';
 export type GemmaModelId = 'gemma-4-26b-a4b-it' | 'gemma-4-31b-it';
 
 export interface GemmaHealthStatus {
-  /** True when the Gemma API key is present. */
+  /** True when the Gemma API key is present on the server. */
   gemmaConfigured: boolean;
-  /** True when NPC dialogue is usable (Gemma or the local fallback brain). */
+  /** True when NPC dialogue can actually reach the AI. */
   dialogueAvailable: boolean;
-  provider: 'gemma' | 'local';
+  provider: 'gemma' | 'none';
   defaultModel: GemmaModelId;
   models: GemmaModelId[];
 }
@@ -43,15 +43,14 @@ export async function fetchGemmaHealth(signal?: AbortSignal): Promise<GemmaHealt
   const data = (await res.json()) as {
     gemmaConfigured?: boolean;
     npcDialogue?: boolean;
-    localNpcFallback?: boolean;
     defaultGemmaModel?: GemmaModelId;
     gemmaModels?: GemmaModelId[];
   };
   const gemmaConfigured = Boolean(data.gemmaConfigured);
   return {
     gemmaConfigured,
-    dialogueAvailable: Boolean(data.npcDialogue) || gemmaConfigured,
-    provider: gemmaConfigured ? 'gemma' : 'local',
+    dialogueAvailable: gemmaConfigured && Boolean(data.npcDialogue),
+    provider: gemmaConfigured ? 'gemma' : 'none',
     defaultModel: data.defaultGemmaModel || 'gemma-4-26b-a4b-it',
     models: Array.isArray(data.gemmaModels) && data.gemmaModels.length > 0
       ? data.gemmaModels
@@ -67,7 +66,7 @@ export async function requestGemmaConversation(opts: {
   state: SimulationState;
   model?: GemmaModelId;
   signal?: AbortSignal;
-}): Promise<{ model: GemmaModelId; result: GemmaConverseResult; fallback?: boolean; warning?: string }> {
+}): Promise<{ model: GemmaModelId; result: GemmaConverseResult }> {
   const { speaker, partnerName, playerMessage, bystander, state, model = 'gemma-4-26b-a4b-it', signal } = opts;
 
   const res = await fetch('/api/npc/converse', {
@@ -101,8 +100,6 @@ export async function requestGemmaConversation(opts: {
     result?: GemmaConverseResult;
     error?: string;
     code?: string;
-    fallback?: boolean;
-    warning?: string;
   };
   if (!res.ok || !payload.result) {
     throw new GemmaApiError(
@@ -114,7 +111,5 @@ export async function requestGemmaConversation(opts: {
   return {
     model: payload.model || model,
     result: payload.result,
-    fallback: Boolean(payload.fallback),
-    warning: payload.warning,
   };
 }

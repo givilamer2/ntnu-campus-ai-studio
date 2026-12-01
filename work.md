@@ -35,7 +35,7 @@ Caddy (:443, automatic TLS)
   │                         │                   Google/Apple OAuth, rate limits
   │                         ├── /api/docs/*    document CRUD + scoped reads
   │                         ├── /api/admin/*   roles, bans, kicks, moves, backups
-  │                         ├── /api/npc/*     Gemma 4 or local campus brain
+  │                         ├── /api/npc/*     Gemma 4 only (AI key required)
   │                         └── SQLite  /var/lib/ntnu-campus/db/campus.sqlite
   │                                           (50 GB OCI block volume)
   ├── /ws* (custom) ───►  API :3001  scoped doc:change + player relay
@@ -238,7 +238,7 @@ Verified in headless Chromium against a fresh local server:
 - Admin panel: roles/bans lists, move (target received a correction), kick (target left
   Play Mode with the admin feedback banner).
 - Friend online toast appeared when a second signed-in friend entered Play Mode.
-- Local NPC dialogue fallback worked with no `GEMINI_API_KEY`.
+- NPCs stay silent on campus chat; direct NPC messages are answered only by Gemma 4.
 
 ### Verification status
 
@@ -276,7 +276,7 @@ Verified in headless Chromium against a fresh local server:
 
 | Name | Purpose |
 |---|---|
-| `GEMINI_API_KEY` | Gemma 4 NPC dialogue; local brain is used when absent |
+| `ntnu-gemini-api-key` (Secret Manager) | Gemma 4 NPC dialogue; NPCs stay silent when absent |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in |
 | `APPLE_CLIENT_ID` + `APPLE_CLIENT_SECRET` or `APPLE_TEAM_ID`/`APPLE_KEY_ID`/`APPLE_PRIVATE_KEY` | Apple sign-in |
 | `RESEND_API_KEY` or `SMTP_URL` / `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` | Verification/reset email |
@@ -303,7 +303,7 @@ gh workflow run add-ssh-key.yml --ref main -f public_key='ssh-ed25519 AAAA... us
 ## TODO
 
 - [ ] Configure real Google/Apple OAuth and email delivery when credentials are available.
-- [ ] Set `GEMINI_API_KEY` if Gemma 4 quality is preferred over the local brain.
+- [ ] Add a Gemini API key as `ntnu-gemini-api-key` in Google Secret Manager to enable AI NPC dialogue.
 - [ ] Optionally deploy Nakama if the game outgrows the single-process relay.
 - [ ] Migrate Firebase player profiles with `scripts/import-firebase.mjs` if the old
       exported data is still available. Passwords cannot be exported; players re-register.

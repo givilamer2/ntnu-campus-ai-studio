@@ -16,7 +16,6 @@ import { isMailConfigured, Mailer, readMailConfig } from './server/mailer.ts';
 import { clientAddress, RateLimiter } from './server/rate-limit.ts';
 import { PlayerRelay } from './server/player-relay.ts';
 import { BackupService } from './server/backups.ts';
-import { generateLocalNpcReply } from './server/local-npc.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -221,9 +220,10 @@ async function startServer() {
       gemmaConfigured,
       gemmaModels: ALLOWED_GEMMA_MODELS,
       defaultGemmaModel: 'gemma-4-26b-a4b-it',
-      // NPC dialogue always works: Gemma when the key is present, local brain otherwise.
-      npcDialogue: true,
-      localNpcFallback: !gemmaConfigured,
+      // NPCs answer only through the AI. Without a key direct NPC dialogue
+      // reports unavailable instead of falling back to scripted replies.
+      npcDialogue: gemmaConfigured,
+      aiOnlyNpcDialogue: true,
       googleSignIn: Boolean(googleConfig),
       appleSignIn: Boolean(appleConfig),
       emailDelivery: isMailConfigured(mailer.config),
@@ -261,20 +261,9 @@ async function startServer() {
 
     const ai = getGemmaClient();
     if (!ai) {
-      const local = generateLocalNpcReply({
-        speakerName: spName,
-        speakerRole: spRole,
-        speakerMood: spMood,
-        partnerName,
-        playerMessage,
-        bystanderName: bystander ? cleanStr(bystander.name, 50) : undefined,
-        weather,
-        simTimeLabel,
-      });
-      return res.json({
-        model,
-        fallback: true,
-        result: local,
+      return res.status(503).json({
+        error: 'NPC dialogue needs an AI key. Set GEMINI_API_KEY on the server.',
+        code: 'gemma-not-configured',
       });
     }
 
@@ -283,9 +272,10 @@ async function startServer() {
       `You are ${spName} (${spRole}, MBTI ${spMbti}, Mood ${spMood}).`,
       `Your recent memories: ${spMemories.length > 0 ? spMemories.join(' | ') : 'Just finished morning coffee at Ankeret.'}`,
       `${partnerName} just said to you: "${playerMessage}"`,
+      `Always answer ${partnerName} directly in character with natural everyday student Norwegian plus matching English translation.`,
       bystander
-        ? `Also standing nearby is ${cleanStr(bystander.name, 50)} (${cleanStr(bystander.role, 40)}). Optionally include a short chime-in line from them.`
-        : 'Respond directly in character with natural everyday student Norwegian + matching English translation.',
+        ? `Also standing nearby is ${cleanStr(bystander.name, 50)} (${cleanStr(bystander.role, 40)}). You may include one short optional chime-in line from them.`
+        : 'Do not include a chime-in line; only reply as yourself.',
     ].join('\n');
 
     try {
@@ -310,7 +300,6 @@ async function startServer() {
       const rawDelta = typeof parsed.deltaAffinity === 'number' && Number.isFinite(parsed.deltaAffinity) ? parsed.deltaAffinity : 4;
       return res.json({
         model: activeModel,
-        fallback: false,
         result: {
           replyNo: cleanStr(parsed.replyNo, 95, 'Hei! Hyggelig å prate her på campus!'),
           replyEn: cleanStr(parsed.replyEn, 95, 'Hey! Nice chatting here on campus!'),
@@ -322,22 +311,13 @@ async function startServer() {
         },
       });
     } catch (err) {
-      // An upstream quota/outage should not break the feature completely.
-      const local = generateLocalNpcReply({
-        speakerName: spName,
-        speakerRole: spRole,
-        speakerMood: spMood,
-        partnerName,
-        playerMessage,
-        bystanderName: bystander ? cleanStr(bystander.name, 50) : undefined,
-        weather,
-        simTimeLabel,
-      });
-      return res.json({
+      // AI-only NPC dialogue: surface the upstream failure instead of showing a
+      // scripted line that looks like the NPC answered.
+      const info = extractGeminiError(err);
+      return res.status(info.status).json({
         model,
-        fallback: true,
-        result: local,
-        warning: extractGeminiError(err).message,
+        error: info.message,
+        code: info.code,
       });
     }
   });

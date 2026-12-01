@@ -57,11 +57,12 @@ Add these **Google Cloud variables** (used by Workload Identity Federation and S
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full provider resource name from the bootstrap script |
 | `GCP_SERVICE_ACCOUNT` | `ntnu-campus-deployer@<project>.iam.gserviceaccount.com` |
 
-Create the three deployment values in Google Secret Manager:
+Create the four deployment values in Google Secret Manager:
 
 - `ntnu-oci-private-key` — unencrypted RSA PEM private half of the OCI API signing key
 - `ntnu-deploy-ssh-key` — private half of the VM deployment SSH keypair
 - `ntnu-duckdns-token` — DuckDNS update token
+- `ntnu-gemini-api-key` — Gemini API key for AI NPC dialogue
 
 See [docs/GCP_SECRET_MANAGER.md](./docs/GCP_SECRET_MANAGER.md) for the one-command
 Cloud Shell bootstrap and the console links.
@@ -69,8 +70,9 @@ Cloud Shell bootstrap and the console links.
 Add these **repository secrets**:
 
 - `SSH_HOST_KEY_FINGERPRINT`: add this after the first run creates the VM.
-- `GEMINI_API_KEY` (optional): enables Gemma 4 NPC dialogue. Without it the
-  built-in bilingual local campus brain is used.
+- The Gemini API key is stored as `ntnu-gemini-api-key` in Google Secret Manager
+  (not a repository secret). NPCs answer only through Gemma 4; without the key the
+  dialogue panel reports the missing key and NPCs stay silent.
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (optional): Google sign-in.
 - `APPLE_CLIENT_ID` plus either `APPLE_CLIENT_SECRET` or
   `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY` (optional): Apple sign-in.

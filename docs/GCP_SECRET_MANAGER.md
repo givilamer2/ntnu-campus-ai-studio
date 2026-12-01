@@ -9,6 +9,7 @@ The deploy workflow reads these secrets from Google Secret Manager:
 - `ntnu-oci-private-key`
 - `ntnu-deploy-ssh-key`
 - `ntnu-duckdns-token`
+- `ntnu-gemini-api-key` (Gemini API key for AI NPC dialogue)
 
 GitHub authenticates with Workload Identity Federation, so no Google service-account JSON key is stored in GitHub.
 
@@ -29,10 +30,11 @@ GitHub authenticates with Workload Identity Federation, so no Google service-acc
 ## Fast path
 
 1. Open [Cloud Shell](https://console.cloud.google.com/cloudshell).
-2. Upload your three files to `~/ntnu-secrets/`:
+2. Upload your four files to `~/ntnu-secrets/`:
    - `oci_api_key.pem`
    - `deploy_key`
    - `duckdns_token`
+   - `gemini_api_key`
 3. Run:
 
 ```bash
@@ -42,20 +44,20 @@ cd NTNU-Campus-Oracle
 GCP_PROJECT_ID=your-project-id bash scripts/bootstrap-gcp-secrets.sh
 ```
 
-4. Copy the three printed values into the repository variables page.
+4. Copy the printed values into the repository variables page.
 5. Run the deploy workflow:
 
 ```bash
 gh workflow run deploy.yml --ref main
 ```
 
-The script creates the service account, the three secrets, and a GitHub OIDC
+The script creates the service account, the four secrets, and a GitHub OIDC
 provider restricted to `refs/heads/main`. No long-lived Google key is stored in
 GitHub.
 
 ## Manual path
 
 If you prefer the console, create a service account with `Secret Manager Secret
-Accessor`, create the three secrets, create a Workload Identity pool and GitHub
+Accessor`, create the four secrets, create a Workload Identity pool and GitHub
 provider, bind the repository principal to the service account with `Workload
 Identity User`, then add the three repository variables printed by the script.

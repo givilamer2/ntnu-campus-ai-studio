@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bike,
   Building2,
@@ -17,6 +17,7 @@ import {
   MapPin,
   Minimize2,
   Move,
+  Send,
   Shirt,
   Sparkles,
   Trash2,
@@ -76,13 +77,12 @@ interface EntityInspectorProps {
   onChangePeekFloor?: (floor: number) => void;
   gemmaStatus?: {
     configured: boolean;
-    fallback?: boolean;
     model: GemmaModelId;
     busyNpcId: string | null;
     lastError: string | null;
   };
   onChangeGemmaModel?: (model: GemmaModelId) => void;
-  onSayHiToNpc?: (npcId: string) => void;
+  onTalkToNpc?: (npcId: string, message: string) => void;
   onSendFriendRequest?: (targetPlayer: HumanPlayerState) => Promise<boolean | void> | void;
   onRespondFriendRequest?: (friendshipId: string, accept: boolean) => Promise<boolean | void> | void;
   onOpenFriendsModal?: () => void;
@@ -192,7 +192,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
   onChangePeekFloor,
   gemmaStatus,
   onChangeGemmaModel,
-  onSayHiToNpc,
+  onTalkToNpc,
   onSendFriendRequest,
   onRespondFriendRequest,
   onOpenFriendsModal,
@@ -212,6 +212,12 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
   const [sparkText, setSparkText] = useState('');
   const [sparkMood, setSparkMood] = useState<MoodType | ''>('');
   const [friendBusy, setFriendBusy] = useState(false);
+  const [npcDraft, setNpcDraft] = useState('');
+  const selectedNpcId = selectedRef?.type === 'npc' ? selectedRef.id : null;
+
+  useEffect(() => {
+    setNpcDraft('');
+  }, [selectedNpcId]);
 
   if (!selectedRef) return null;
   const movable = !playModeActive && isEntityMovable(selectedRef, sim.hitboxes, isAdmin);
@@ -868,16 +874,14 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                   }`}
                 >
                   {gemmaStatus?.configured
-                    ? gemmaStatus.fallback
-                      ? 'Local Dialogue Ready'
-                      : 'Gemma 4 Dialogue Ready'
-                    : 'Dialogue Unavailable'}
+                    ? 'Gemma 4 Dialogue'
+                    : 'AI Key Missing'}
                 </span>
               </div>
 
-              {onSayHiToNpc && gemmaStatus && (
-                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                  {onChangeGemmaModel && !gemmaStatus.fallback && (
+              {onTalkToNpc && gemmaStatus && (
+                <div className="space-y-1.5">
+                  {onChangeGemmaModel && gemmaStatus.configured && (
                   <div className="flex items-center gap-1" role="group" aria-label="Gemma 4 model variant">
                     {(
                       [
@@ -901,15 +905,34 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                     ))}
                   </div>
                   )}
-                  <button
-                    type="button"
-                    data-testid="say-hi-npc-btn"
-                    disabled={gemmaStatus.busyNpcId === npc.id}
-                    onClick={() => onSayHiToNpc(npc.id)}
-                    className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold cursor-pointer disabled:opacity-50 ${themeTokens.accentPrimary}`}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const text = npcDraft.trim();
+                      if (!text) return;
+                      setNpcDraft('');
+                      onTalkToNpc(npc.id, text);
+                    }}
+                    className="flex items-center gap-1.5"
                   >
-                    {gemmaStatus.busyNpcId === npc.id ? 'Replying...' : 'Say Hi'}
-                  </button>
+                    <input
+                      value={npcDraft}
+                      onChange={(e) => setNpcDraft(e.target.value.slice(0, 140))}
+                      placeholder={`Message ${npc.name.split(' ')[0]}...`}
+                      aria-label={`Message ${npc.name}`}
+                      disabled={gemmaStatus.busyNpcId === npc.id}
+                      className={`min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${themeTokens.surface} ${themeTokens.border} ${themeTokens.ink} focus:outline-none focus:ring-1`}
+                    />
+                    <button
+                      type="submit"
+                      data-testid="talk-to-npc-btn"
+                      disabled={gemmaStatus.busyNpcId === npc.id || !npcDraft.trim()}
+                      aria-label={`Send message to ${npc.name}`}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer disabled:opacity-50 ${themeTokens.accentPrimary}`}
+                    >
+                      {gemmaStatus.busyNpcId === npc.id ? 'Replying...' : <Send className="w-3 h-3" />}
+                    </button>
+                  </form>
                 </div>
               )}
 
@@ -924,9 +947,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                 </div>
               )}
 
-              {gemmaStatus?.fallback && (
+              {gemmaStatus && !gemmaStatus.configured && (
                 <p className={`text-[10px] font-bold ${themeTokens.inkMuted}`}>
-                  Using the built-in local campus brain. Set GEMINI_API_KEY for Gemma 4.
+                  NPCs reply only through the AI. Set GEMINI_API_KEY on the server to enable dialogue.
                 </p>
               )}
               {gemmaStatus?.lastError && (

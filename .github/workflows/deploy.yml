@@ -223,6 +223,7 @@ jobs:
             oci_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-oci-private-key
             deploy_ssh_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-deploy-ssh-key
             duckdns_token:${{ vars.GCP_PROJECT_ID }}/ntnu-duckdns-token
+            gemini_api_key:${{ vars.GCP_PROJECT_ID }}/ntnu-gemini-api-key
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -411,7 +412,7 @@ jobs:
           SSH_HOST_KEY_FINGERPRINT: ${{ secrets.SSH_HOST_KEY_FINGERPRINT }}
           GHCR_USERNAME: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ steps.gcp-secrets.outputs.gemini_api_key }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           APPLE_CLIENT_ID: ${{ secrets.APPLE_CLIENT_ID }}

@@ -508,7 +508,6 @@ test('Play Mode supports Skogshytta cabin onboarding, car drop-off arrival, park
 import { WARDROBE_CATEGORIES, WARDROBE_OUTFIT_CATALOG, applyOutfitToAppearance } from './wardrobeCatalog';
 import { mapWmoToWeatherType, describeWmoCode } from '../services/weatherService';
 import { updateHumanPlayerProfile } from './campusEngine';
-import { generatePlayerNpcReply } from './bilingualBrain';
 
 test('wardrobe tent hitbox exists and 56-outfit catalog spans all 7 categories with valid styles', () => {
   const hitboxes = buildCampusHitboxes();
@@ -617,12 +616,14 @@ test('Play Mode jump physics, 5-bar Sims needs refill, proximity NPC pause, and 
   npcA.x = player.x + 0.5;
   npcA.z = player.z;
   npcA.state = 'walking';
+  npcA.speechNo = null;
+  npcA.speechEn = null;
+  npcA.speechTimer = 0;
   sendPlayerChat(sim, player.playerId, 'Hey, want some coffee?');
-  assert.ok((npcA.pauseForPlayerTimer ?? 0) > 0, 'Closest NPC pauses when player says Hi/Hey');
-  assert.equal(npcA.pauseTargetPlayerId, player.playerId);
-  assert.ok(npcA.speechEn && npcA.speechTimer > 0, 'Closest NPC replied to player greeting');
-  const contextual = generatePlayerNpcReply(npcA, player.name, 'coffee time?', 4, 600, 'sun');
-  assert.ok(contextual.no.length > 0 && contextual.en.length > 0);
+  assert.equal(npcA.pauseForPlayerTimer ?? 0, 0, 'NPCs ignore campus chat');
+  assert.equal(npcA.speechTimer, 0, 'No scripted NPC reply to campus chat');
+  assert.equal(npcA.speechNo, null);
+  assert.equal(npcA.speechEn, null);
 });
 
 test('Long trips >= 12m route through walkway navigation nodes', () => {

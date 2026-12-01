@@ -94,7 +94,7 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 
 - [x] Admin panel, wardrobe, friends/inbox, stories drawer, people search, entity inspector
 - [x] PWA install prompt is rendered, plus offline indicator
-- [x] Gemma NPC dialogue when configured; built-in bilingual local brain otherwise
+- [x] Gemma NPC dialogue when configured; no scripted NPC replies
 - [x] Live Ålesund weather
 - [x] 41/41 tests, clean type-check, successful production build
 - [x] Browser UI verified end-to-end in headless Chromium: sign-up, verification,
@@ -124,8 +124,9 @@ These are not code gaps. They only need credentials or provider setup.
       `https://ntnucampus.duckdns.org/api/auth/google/callback`.
 - [ ] **Apple sign-in** — set `APPLE_CLIENT_ID` plus either `APPLE_CLIENT_SECRET`
       or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`.
-- [ ] **Gemma 4 dialogue** — set `GEMINI_API_KEY`. Without it the local campus
-      brain is used and NPC dialogue still works.
+- [ ] **Gemma 4 dialogue** — set `ntnu-gemini-api-key` in Google Secret
+      Manager. NPCs answer only through AI, and only after a player messages
+      them directly. Without the key NPCs stay silent.
 - [ ] **Email delivery** — set `RESEND_API_KEY` or `SMTP_URL`/`SMTP_*` plus
       `MAIL_FROM` for real verification and reset emails. Without it, links are
       logged server-side (and returned as `devLink` outside production).
