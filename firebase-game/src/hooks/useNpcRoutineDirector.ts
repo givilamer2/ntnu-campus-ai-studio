@@ -60,8 +60,17 @@ export function useNpcRoutineDirector({
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
+    let retryTimer: number | null = null;
 
-    const refresh = async () => {
+    function scheduleRetry() {
+      if (cancelled || retryTimer !== null) return;
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        void refresh();
+      }, 30_000);
+    }
+
+    async function refresh() {
       if (cancelled || inFlightRef.current || document.visibilityState === 'hidden') return;
       const sim = simRef.current;
       if (!sim || sim.npcs.length === 0) return;
@@ -109,17 +118,35 @@ export function useNpcRoutineDirector({
           npcs,
           pois,
         });
-        if (cancelled || !response.ok || !response.plans?.length) {
+        if (cancelled) return;
+        if (!response.ok || !response.plans?.length) {
           if (!response.ok) {
             console.warn('[npc-director] planner unavailable:', response.error || response.code);
           }
+          // Retry sooner than the 100s cadence, but never hammer a down provider.
+          scheduleRetry();
           return;
+        }
+        if (retryTimer !== null) {
+          window.clearTimeout(retryTimer);
+          retryTimer = null;
         }
 
         const now = Date.now();
         const validMs = Math.max(30_000, Math.min(120_000, response.validMs || 120_000));
         let applied = 0;
         for (const plan of response.plans) {
+          if (
+            !plan ||
+            typeof plan.id !== 'string' ||
+            typeof plan.willNo !== 'string' ||
+            typeof plan.willEn !== 'string'
+          ) {
+            continue;
+          }
+          const willNo = plan.willNo.trim();
+          const willEn = plan.willEn.trim();
+          if (!willNo || !willEn) continue;
           const npc = sim.npcs.find((n) => n.id === plan.id);
           if (!npc) continue;
           // A live player conversation always wins over the background plan.
@@ -132,16 +159,24 @@ export function useNpcRoutineDirector({
           }
           const intent = INTENTS.has(plan.intent) ? plan.intent : 'explore';
           const mood = plan.mood && MOODS.has(plan.mood) ? (plan.mood as MoodType) : undefined;
+          const thoughtNo =
+            typeof plan.thoughtNo === 'string' && plan.thoughtNo.trim()
+              ? plan.thoughtNo.trim()
+              : willNo;
+          const thoughtEn =
+            typeof plan.thoughtEn === 'string' && plan.thoughtEn.trim()
+              ? plan.thoughtEn.trim()
+              : willEn;
           const aiPlan: NpcAiPlan = {
             intent,
             targetEntityId: plan.targetEntityId || null,
             targetNpcId: plan.targetNpcId || null,
-            willNo: plan.willNo,
-            willEn: plan.willEn,
-            thoughtNo: plan.thoughtNo,
-            thoughtEn: plan.thoughtEn,
-            sayNo: plan.sayNo,
-            sayEn: plan.sayEn,
+            willNo,
+            willEn,
+            thoughtNo,
+            thoughtEn,
+            sayNo: typeof plan.sayNo === 'string' ? plan.sayNo : undefined,
+            sayEn: typeof plan.sayEn === 'string' ? plan.sayEn : undefined,
             mood,
             durationSec: Math.max(60, Math.min(120, Math.round(plan.durationSec || 100))),
             expiresAt: now + validMs,
@@ -149,10 +184,10 @@ export function useNpcRoutineDirector({
             source: 'bulk',
           };
           npc.aiPlan = aiPlan;
-          npc.currentWillNo = plan.willNo.slice(0, 95);
-          npc.currentWillEn = plan.willEn.slice(0, 95);
-          npc.thoughtNo = plan.thoughtNo.slice(0, 95);
-          npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+          npc.currentWillNo = willNo.slice(0, 95);
+          npc.currentWillEn = willEn.slice(0, 95);
+          npc.thoughtNo = thoughtNo.slice(0, 95);
+          npc.thoughtEn = thoughtEn.slice(0, 95);
           npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
           if (mood) npc.mood = mood;
           npc.willSource = 'gemma4';
@@ -170,10 +205,11 @@ export function useNpcRoutineDirector({
         if (applied > 0) onTick();
       } catch (err) {
         console.warn('[npc-director] plan request failed:', err instanceof Error ? err.message : err);
+        scheduleRetry();
       } finally {
         inFlightRef.current = false;
       }
-    };
+    }
 
     const initial = window.setTimeout(() => void refresh(), 5_000);
     const interval = window.setInterval(() => void refresh(), 100_000);
@@ -188,6 +224,7 @@ export function useNpcRoutineDirector({
       cancelled = true;
       window.clearTimeout(initial);
       window.clearInterval(interval);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [enabled, onTick, simRef, worldId]);

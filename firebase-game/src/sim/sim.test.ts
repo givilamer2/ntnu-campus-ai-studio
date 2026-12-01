@@ -1177,4 +1177,53 @@ test('a bulk AI plan overrides the scripted goal and yields to live interaction'
   npc.aiInteractionUntil = Date.now() + 30_000;
   chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 8, 'sun', sim.cars, 600);
   assert.notEqual(npc.currentWillNo, plan.willNo);
+
+  // An expired plan must not be resurrected.
+  npc.aiInteractionUntil = 0;
+  npc.pauseForPlayerTimer = 0;
+  npc.aiPlan = {
+    ...plan,
+    willNo: 'EXPIRED plan will',
+    willEn: 'EXPIRED plan will',
+    thoughtNo: 'EXPIRED plan thought',
+    thoughtEn: 'EXPIRED plan thought',
+    expiresAt: Date.now() - 1,
+  };
+  chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 9, 'sun', sim.cars, 600);
+  assert.notEqual(npc.currentWillNo, 'EXPIRED plan will');
+});
+
+test('weather changes keep a valid AI plan narrative instead of scripted thoughts', () => {
+  const sim = createInitialSimulation(20261119);
+  const idx = sim.npcs.findIndex(
+    (n, i) =>
+      i % 2 === 0 &&
+      n.state !== 'inside_building' &&
+      n.state !== 'riding_bus' &&
+      n.state !== 'driving_car' &&
+      n.state !== 'riding_bike',
+  );
+  assert.ok(idx >= 0, 'Expected an outdoor NPC at an even index');
+  const npc = sim.npcs[idx];
+  const plan: NpcAiPlan = {
+    intent: 'fjord',
+    targetEntityId: 'bench_fjord_1',
+    willNo: 'AI-vil: nyte fjorden',
+    willEn: 'AI will: enjoy the fjord',
+    thoughtNo: 'AI-tanke: frisk luft',
+    thoughtEn: 'AI thought: fresh air',
+    mood: 'Koselig',
+    durationSec: 120,
+    expiresAt: Date.now() + 60_000,
+    generatedAt: Date.now(),
+    source: 'bulk',
+  };
+  npc.aiPlan = plan;
+  npc.pauseForPlayerTimer = 0;
+  npc.aiInteractionUntil = 0;
+  npc.thoughtTimer = 2;
+  setCampusWeather(sim, 'rain');
+  assert.equal(npc.thoughtNo, plan.thoughtNo);
+  assert.equal(npc.currentWillNo, plan.willNo);
+  assert.ok(npc.thoughtTimer >= 120);
 });

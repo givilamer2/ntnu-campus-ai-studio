@@ -20,6 +20,8 @@ export interface ChangelogEntry {
   id: string;
   date: string;
   title: string;
+  /** How this change was requested: a user prompt or an internal lane mission. */
+  source?: 'prompt' | 'mission';
   /** Condensed version of the request, always shown. */
   request: string;
   /** Full original request, shown collapsed when it was long. */
@@ -55,7 +57,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Clickable build badge and prompt-matched changelog' },
+      { sha: 'fbd2171', subject: 'Clickable build badge and prompt-matched changelog' },
     ],
   },
   {
@@ -88,12 +90,23 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'AI-authored will and thought persist through arrival and state changes.',
         ],
       },
+      {
+        heading: 'Reliability & narrative',
+        items: [
+          'The planner queue is capped at 10 seconds, separate from the 60-second generation budget; the client waits 80 seconds total.',
+          'Failed planner requests retry after 30 seconds instead of waiting the full 100-second cadence.',
+          'Malformed or incomplete plans are ignored; missing thoughts fall back to the AI-authored will text.',
+          'A valid AI plan’s will, thought, and mood are restored after POI arrival, bus boarding, weather changes, and remote world snapshots.',
+          'Integrated from feat/npc-ai (`06ea64e`, `16719f9`).',
+        ],
+      },
     ],
     commits: [
       { sha: '7d898bb', subject: 'Let AI direct all NPC routines in two-minute bulk plans' },
       { sha: '00b015a', subject: 'Give AI-planned social meetings AI-spoken lines' },
       { sha: 'e71a7d4', subject: 'Keep AI-authored will, thought, and social voice through state changes' },
       { sha: '164381a', subject: 'Keep the NPC clock and live interaction window aligned' },
+      { sha: 'HEAD', subject: 'Harden the AI director: retries, validation, and narrative persistence' },
     ],
   },
   {

@@ -67,7 +67,8 @@ export interface NpcPlanResponse {
  */
 export async function requestNpcPlans(input: NpcPlanRequest): Promise<NpcPlanResponse> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 70_000);
+  // The server uses a 10s planner queue plus a 60s execution budget.
+  const timer = window.setTimeout(() => controller.abort(), 80_000);
   try {
     const res = await fetch('/api/npc/plans', {
       method: 'POST',

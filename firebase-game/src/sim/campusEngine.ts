@@ -858,6 +858,20 @@ function planOffset(seed: string): { x: number; z: number } {
   };
 }
 
+function restoreAiNarrative(npc: NpcAgent): boolean {
+  const plan = npc.aiPlan;
+  if (!plan || plan.expiresAt <= Date.now()) return false;
+  if ((npc.pauseForPlayerTimer ?? 0) > 0 || (npc.aiInteractionUntil ?? 0) > Date.now()) return false;
+  npc.currentWillNo = plan.willNo.slice(0, 95);
+  npc.currentWillEn = plan.willEn.slice(0, 95);
+  npc.thoughtNo = plan.thoughtNo.slice(0, 95);
+  npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+  npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
+  if (plan.mood && MOODS_ORDER.includes(plan.mood)) npc.mood = plan.mood;
+  npc.willSource = 'gemma4';
+  return true;
+}
+
 function tryApplyAiPlan(
   npc: NpcAgent,
   plan: NpcAiPlan,
@@ -1292,6 +1306,7 @@ function stepVehicles(state: SimulationState, simDt: number, rng: () => number):
               npc.thoughtNo = th.no;
               npc.thoughtEn = th.en;
               bus.passengerIds.push(npc.id);
+              restoreAiNarrative(npc);
             }
           }
         }
@@ -1659,12 +1674,6 @@ export function stepSimulation(
       }
 
       const hb = state.hitboxes.find((h) => h.id === npc.targetEntityId);
-      const aiPlanActive = Boolean(
-        npc.aiPlan &&
-          npc.aiPlan.expiresAt > Date.now() &&
-          (npc.pauseForPlayerTimer ?? 0) <= 0 &&
-          (npc.aiInteractionUntil ?? 0) <= Date.now(),
-      );
       if (hb) {
         if (hb.kind === 'bus_stop') {
           npc.state = 'waiting_bus';
@@ -1743,16 +1752,8 @@ export function stepSimulation(
           npc.thoughtEn = react.en;
           npc.thoughtTimer = 11;
         }
-        if (aiPlanActive && npc.aiPlan) {
-          // Keep the AI-authored narrative; the arrival animation still runs.
-          npc.currentWillNo = npc.aiPlan.willNo.slice(0, 95);
-          npc.currentWillEn = npc.aiPlan.willEn.slice(0, 95);
-          npc.thoughtNo = npc.aiPlan.thoughtNo.slice(0, 95);
-          npc.thoughtEn = npc.aiPlan.thoughtEn.slice(0, 95);
-          npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
-          if (npc.aiPlan.mood && MOODS_ORDER.includes(npc.aiPlan.mood)) npc.mood = npc.aiPlan.mood;
-          npc.willSource = 'gemma4';
-        }
+        // Keep the AI-authored narrative; the arrival animation still runs.
+        restoreAiNarrative(npc);
         npc.vx = 0;
         npc.vz = 0;
         continue;
@@ -1988,9 +1989,11 @@ export function setCampusWeather(state: SimulationState, weather: WeatherType): 
     const npc = state.npcs[i];
     if (i % 2 === 0) {
       const th = pickThoughtForNpc(npc, state.tickCount + i * 3, weather);
-      npc.thoughtNo = th.no;
-      npc.thoughtEn = th.en;
-      npc.thoughtTimer = 12 + (i % 6);
+      if (!restoreAiNarrative(npc)) {
+        npc.thoughtNo = th.no;
+        npc.thoughtEn = th.en;
+        npc.thoughtTimer = 12 + (i % 6);
+      }
     }
   }
 }
@@ -4974,6 +4977,8 @@ export function applyRemoteWorldSummary(
         }
         npc.thoughtNo = thNo;
         npc.thoughtEn = thEn;
+        // Keep the local AI-authored narrative through world snapshots.
+        restoreAiNarrative(npc);
 
         if (typeof row[14] === 'string' && typeof row[15] === 'string') {
           npc.speechNo = row[14];

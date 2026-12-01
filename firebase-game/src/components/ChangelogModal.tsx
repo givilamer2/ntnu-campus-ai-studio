@@ -68,7 +68,9 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
 
                 <div className="mt-2 flex flex-col gap-2 border-t-2 border-[#004A94]/10 pt-2">
                   <p className="rounded-xl bg-[#e8f6ff] px-2.5 py-1.5 text-[11px] font-semibold leading-snug text-[#0b4a73]">
-                    <span className="mr-1 font-bold uppercase tracking-wide text-[#0077DB]">Request</span>
+                    <span className="mr-1 font-bold uppercase tracking-wide text-[#0077DB]">
+                      {entry.source === 'mission' ? 'Mission' : 'Request'}
+                    </span>
                     {entry.request}
                   </p>
 

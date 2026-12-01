@@ -796,7 +796,13 @@ export class NpcAiService {
       throw new NpcAiError('No NPCs to plan.', 400, 'planner-empty');
     }
 
-    const release = await this.plannerLimiter.acquire(undefined, this.config.planner.timeoutMs);
+    // Wait for the serialized planner lane briefly; the execution timeout is
+    // separate so a queued request cannot sit behind a full 60s plan run and
+    // then spend another 60s generating.
+    const release = await this.plannerLimiter.acquire(
+      undefined,
+      Math.min(10_000, this.config.planner.timeoutMs),
+    );
     try {
       let primaryError: NpcAiError | null = null;
       if (this.provider === 'ntnu' && this.ntnuApiKey) {
