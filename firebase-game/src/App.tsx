@@ -23,6 +23,7 @@ import { TopBarHUD } from './components/TopBarHUD';
 import { VendingTycoonModal } from './components/VendingTycoonModal';
 import { WardrobeTentModal } from './components/WardrobeTentModal';
 import { useCampusFirebaseSync } from './hooks/useCampusFirebaseSync';
+import { useNpcRoutineDirector } from './hooks/useNpcRoutineDirector';
 import {
   fetchGemmaHealth,
   requestNpcGemmaConversationStream,
@@ -317,6 +318,14 @@ function CampusSimulatorApp() {
     setHudVersion((v) => (v + 1) % 100000);
   }, []);
 
+  const markNpcLiveInteraction = useCallback((npcId: string, durationMs = 45_000) => {
+    const npc = simRef.current.npcs.find((n) => n.id === npcId);
+    if (!npc) return;
+    npc.aiInteractionUntil = Date.now() + durationMs;
+    npc.aiPlan = null;
+    npc.pauseForPlayerTimer = Math.max(npc.pauseForPlayerTimer ?? 0, 22.0);
+  }, []);
+
   // Stream an AI reply straight into the NPC's 3D speech bubble. The final
   // structured result still goes through applyGemmaConversation at the callers.
   const streamNpcSpeech = useCallback(
@@ -330,6 +339,8 @@ function CampusSimulatorApp() {
         target.speechEn = '';
         target.speechTimer = 0;
         target.willSource = 'gemma4';
+        target.aiInteractionUntil = Date.now() + 45_000;
+        target.aiPlan = null;
       }
       return requestNpcGemmaConversationStream(request, {
         onDelta: (field, text) => {
@@ -348,6 +359,12 @@ function CampusSimulatorApp() {
     },
     [handleHudTick],
   );
+
+  useNpcRoutineDirector({
+    simRef,
+    enabled: isPlaying && gemmaConfigured,
+    onTick: handleHudTick,
+  });
 
   const showFeedback = useCallback((msg: string) => {
     setPlayFeedback(msg);
@@ -821,6 +838,7 @@ function CampusSimulatorApp() {
       setSetupModalMode('diary');
       setSetupModalOpen(true);
     } else if (res.action === 'open_npc_chat' && res.entityId) {
+      markNpcLiveInteraction(res.entityId);
       setChatNpcId(res.entityId);
     } else if (res.action === 'open_vending') {
       setVendingFocusId(res.entityId || null);
@@ -2800,6 +2818,7 @@ function CampusSimulatorApp() {
                 geminiConfigured={gemmaConfigured}
                 onClose={() => setChatNpcId(null)}
                 onApplyConversation={(npcId, result, bystanderId, usage) => {
+                  markNpcLiveInteraction(npcId);
                   applyGemmaConversation(
                     simRef.current,
                     npcId,

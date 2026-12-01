@@ -16,6 +16,7 @@ import { clientAddress, RateLimiter } from './server/rate-limit.ts';
 import { PlayerRelay } from './server/player-relay.ts';
 import { BackupService } from './server/backups.ts';
 import { NpcAiService } from './server/npc-ai.ts';
+import { NpcPlanDirector } from './server/npc-plan.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,14 +27,22 @@ const PORT = IS_PROD
   : Number(process.env.DEFAULT_APP_PORT) || 3000;
 
 const npcAi = new NpcAiService();
+const npcPlanDirector = new NpcPlanDirector(npcAi);
 
 function cleanStr(val: unknown, maxLen: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback;
   return val.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLen) || fallback;
 }
 
+function readCampusNumber(val: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
 async function startServer() {
   const app = express();
+  npcPlanDirector.start();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '128kb' }));
   // Apple posts its OAuth callback as application/x-www-form-urlencoded.
@@ -122,6 +131,10 @@ async function startServer() {
       npcActive: npc.active,
       npcQueued: npc.queued,
       npcMaxConcurrency: npc.maxConcurrency,
+      npcPlanActive: npc.planActive,
+      npcPlanQueued: npc.planQueued,
+      npcPlanWorlds: npcPlanDirector.status.worlds,
+      npcPlanLastGeneratedAt: npcPlanDirector.status.lastGeneratedAt,
       // Compatibility fields for the optional AI Studio Firebase frontend
       // (firebase-game/), which reads the older Gemma-shaped health payload.
       // The server still picks the NPC provider and model from config/npc-ai.json.
@@ -265,6 +278,105 @@ async function startServer() {
       return res.status(status).json({
         error: cleanStr(e?.message, 240, 'The campus AI request failed.'),
         code: typeof e?.code === 'string' ? e.code : 'ai-error',
+      });
+    }
+  });
+
+
+  const planRule = { name: 'npc-plans', limit: 20, windowMs: 60_000 };
+  app.post('/api/npc/plans', async (req, res) => {
+    const rate = limiter.check(clientAddress(req), planRule);
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))));
+      return res.status(429).json({
+        error: 'The campus director is planning too often. Try again shortly.',
+        code: 'rate-limited',
+      });
+    }
+    if (!npcAi.configured) {
+      return res.status(503).json({
+        error: 'NPC routine planning is not configured on the server.',
+        code: 'ai-unavailable',
+      });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const rawNpcs = Array.isArray(body.npcs) ? body.npcs.slice(0, 40) : [];
+    const rawPois = Array.isArray(body.pois) ? body.pois.slice(0, 60) : [];
+    const npcs = rawNpcs
+      .map((raw) => {
+        if (!raw || typeof raw !== 'object') return null;
+        const n = raw as Record<string, unknown>;
+        const id = cleanStr(n.id, 48);
+        if (!id) return null;
+        const needs = (n.needs && typeof n.needs === 'object' ? n.needs : {}) as Record<string, unknown>;
+        return {
+          id,
+          name: cleanStr(n.name, 60, 'Student'),
+          role: cleanStr(n.role, 60, 'Student'),
+          mbti: cleanStr(n.mbti, 8, 'ENFJ'),
+          mood: cleanStr(n.mood, 24, 'Lykkelig'),
+          activity: cleanStr(n.activity, 32, 'walking'),
+          x: readCampusNumber(n.x, 0, -500, 500),
+          z: readCampusNumber(n.z, 0, -500, 500),
+          needs: {
+            energy: readCampusNumber(needs.energy, 55, 0, 100),
+            hunger: readCampusNumber(needs.hunger, 55, 0, 100),
+            social: readCampusNumber(needs.social, 55, 0, 100),
+            knowledge: readCampusNumber(needs.knowledge, 55, 0, 100),
+            nature: readCampusNumber(needs.nature, 55, 0, 100),
+            caffeine: readCampusNumber(needs.caffeine, 55, 0, 100),
+          },
+        };
+      })
+      .filter((n): n is NonNullable<typeof n> => Boolean(n));
+    const pois = rawPois
+      .map((raw) => {
+        if (!raw || typeof raw !== 'object') return null;
+        const poi = raw as Record<string, unknown>;
+        const id = cleanStr(poi.id, 80);
+        if (!id) return null;
+        return {
+          id,
+          kind: cleanStr(poi.kind, 24, 'poi'),
+          label: cleanStr(poi.label, 80, id),
+          x: readCampusNumber(poi.x, 0, -500, 500),
+          z: readCampusNumber(poi.z, 0, -500, 500),
+        };
+      })
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+    if (npcs.length === 0 || pois.length === 0) {
+      return res.status(400).json({
+        error: 'The planner needs at least one NPC and one point of interest.',
+        code: 'planner-empty',
+      });
+    }
+
+    const input = {
+      worldId: cleanStr(body.worldId, 80, 'ntnu-campus'),
+      simTimeLabel: cleanStr(body.simTimeLabel, 12, '10:30'),
+      weather: cleanStr(body.weather, 24, 'sun'),
+      npcs,
+      pois,
+    };
+
+    try {
+      const result = await npcPlanDirector.request(input);
+      return res.json({
+        ok: true,
+        provider: result.provider,
+        plans: result.plans,
+        generatedAt: result.generatedAt,
+        validMs: result.validMs,
+        worldId: input.worldId,
+      });
+    } catch (err) {
+      const e = err as { status?: number; code?: string; message?: string };
+      const status = typeof e?.status === 'number' && e.status >= 400 && e.status <= 599 ? e.status : 502;
+      return res.status(status).json({
+        error: cleanStr(e?.message, 240, 'The campus routine planner failed.'),
+        code: typeof e?.code === 'string' ? e.code : 'planner-error',
       });
     }
   });

@@ -217,6 +217,33 @@ export interface NpcAppearance {
   heightScale: number;
 }
 
+
+export type NpcAiIntent =
+  | 'coffee'
+  | 'vending'
+  | 'study'
+  | 'social'
+  | 'fjord'
+  | 'bus'
+  | 'bench'
+  | 'explore';
+
+/** A short-horizon plan produced by the server-side bulk NPC director. */
+export interface NpcAiPlan {
+  intent: NpcAiIntent;
+  targetEntityId?: string | null;
+  targetNpcId?: string | null;
+  willNo: string;
+  willEn: string;
+  thoughtNo: string;
+  thoughtEn: string;
+  mood?: MoodType;
+  durationSec: number;
+  expiresAt: number;
+  generatedAt: number;
+  source: 'bulk';
+}
+
 export interface NpcAgent {
   id: string;
   name: string;
@@ -276,6 +303,9 @@ export interface NpcAgent {
   willSource?: 'gemma4' | 'autonomous';
   lastWillReason?: string;
   aiBrainUpdatedMs?: number;
+  /** Bulk AI routine plan; live player interaction temporarily disables it. */
+  aiPlan?: NpcAiPlan | null;
+  aiInteractionUntil?: number;
 }
 
 export interface BusVehicle {

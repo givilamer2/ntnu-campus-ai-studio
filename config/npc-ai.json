@@ -14,5 +14,12 @@
     "altModel": "gemini-3.1-flash-lite",
     "timeoutMs": 60000,
     "maxOutputTokens": 768
+  },
+  "planner": {
+    "enabled": true,
+    "maxOutputTokens": 4096,
+    "temperature": 0.75,
+    "timeoutMs": 60000,
+    "validMs": 120000
   }
 }

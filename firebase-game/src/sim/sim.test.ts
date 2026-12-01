@@ -16,6 +16,7 @@ import {
 } from './collision';
 import {
   applyRemoteWorldSummary,
+  chooseNextGoal,
   countOutdoorWalkers,
   createInitialSimulation,
   formatSimTime,
@@ -36,7 +37,7 @@ import {
   unstickAllVehicles,
 } from './campusEngine';
 import { BUILD_CATALOG, isValidBuildSpot } from './buildCatalog';
-import { MOOD_TRANSLATIONS } from './types';
+import { MOOD_TRANSLATIONS, type NpcAiPlan } from './types';
 
 test('OBB collision pushes circle cleanly outside rotated building footprint', () => {
   const push = resolveCircleVsOBB(1.0, 0.5, 0.5, 0, 0, 5, 3, 0.2);
@@ -1141,4 +1142,37 @@ test('High-frequency 60Hz stepping advances player and vehicles smoothly every f
     movedFrac > 0.15 && movedFrac <= 0.35,
     `Expected gentle remote drift correction (~0.25), got ${movedFrac.toFixed(3)}`,
   );
+});
+
+test('a bulk AI plan overrides the scripted goal and yields to live interaction', () => {
+  const sim = createInitialSimulation(20261119);
+  const npc = sim.npcs.find(
+    (n) => n.state !== 'inside_building' && n.state !== 'riding_bus' && n.state !== 'driving_car',
+  );
+  assert.ok(npc, 'Expected an outdoor NPC');
+  const plan: NpcAiPlan = {
+    intent: 'coffee',
+    targetEntityId: 'plaza_ankeret_coffee',
+    willNo: 'AI-plan: kaffe ved Ankeret',
+    willEn: 'AI plan: coffee at Ankeret',
+    thoughtNo: 'AI-plan: trenger koffein',
+    thoughtEn: 'AI plan: needs caffeine',
+    mood: 'Kaffetørst',
+    durationSec: 120,
+    expiresAt: Date.now() + 60_000,
+    generatedAt: Date.now(),
+    source: 'bulk',
+  };
+  npc.aiPlan = plan;
+  npc.pauseForPlayerTimer = 0;
+  npc.aiInteractionUntil = 0;
+  chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 7, 'sun', sim.cars, 600);
+  assert.equal(npc.currentWillNo, plan.willNo);
+  assert.equal(npc.mood, 'Kaffetørst');
+  assert.equal(npc.state, 'walking');
+
+  // A live player conversation takes priority over the bulk plan.
+  npc.aiInteractionUntil = Date.now() + 30_000;
+  chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 8, 'sun', sim.cars, 600);
+  assert.notEqual(npc.currentWillNo, plan.willNo);
 });

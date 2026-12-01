@@ -60,6 +60,8 @@ import type {
   MbtiType,
   MoodType,
   NpcActivityState,
+  NpcAiIntent,
+  NpcAiPlan,
   NpcAgent,
   NpcAppearance,
   PersonalityTraits,
@@ -832,6 +834,103 @@ function setWalkingTarget(
   npc.lastCheckZ = npc.z;
 }
 
+
+const AI_PLAN_KINDS: Record<NpcAiIntent, EntityHitbox['kind'][]> = {
+  coffee: ['plaza', 'vending'],
+  vending: ['vending'],
+  study: ['building', 'house'],
+  social: [],
+  fjord: ['boathouse', 'boat', 'terrace'],
+  bus: ['bus_stop'],
+  bench: ['bench'],
+  explore: ['building', 'house', 'tree', 'boat', 'boathouse', 'bench', 'terrace', 'build_prop', 'vending', 'plaza', 'bus_stop'],
+};
+
+function planOffset(seed: string): { x: number; z: number } {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const a = Math.abs(hash);
+  return {
+    x: (((a % 5) - 2) * 0.55),
+    z: (((Math.floor(a / 5) % 5) - 2) * 0.55),
+  };
+}
+
+function tryApplyAiPlan(
+  npc: NpcAgent,
+  plan: NpcAiPlan,
+  hitboxes: EntityHitbox[],
+  allNpcs: NpcAgent[],
+  rng: () => number,
+): boolean {
+  if (!plan.willNo || !plan.willEn) return false;
+  const allowedKinds = AI_PLAN_KINDS[plan.intent] || [];
+  let targetHb: EntityHitbox | null = null;
+  let socialTarget: NpcAgent | null = null;
+
+  if (plan.intent === 'social') {
+    if (plan.targetNpcId) {
+      socialTarget = allNpcs.find((n) => n.id === plan.targetNpcId && n.id !== npc.id && isOutdoorWalker(n)) || null;
+    }
+    if (!socialTarget) {
+      const candidates = allNpcs.filter(
+        (n) => n.id !== npc.id && isOutdoorWalker(n) && n.state !== 'socializing',
+      );
+      if (candidates.length > 0) {
+        socialTarget = candidates[Math.floor(rng() * candidates.length)];
+      }
+    }
+    if (!socialTarget) return false;
+  } else {
+    if (plan.targetEntityId) {
+      const candidate = hitboxes.find((h) => h.id === plan.targetEntityId);
+      if (candidate && candidate.interactable && allowedKinds.includes(candidate.kind)) {
+        targetHb = candidate;
+      }
+    }
+    if (!targetHb) {
+      targetHb = pickInteractableByKind(hitboxes, allowedKinds, rng);
+    }
+    if (!targetHb && plan.intent === 'coffee') {
+      targetHb = hitboxes.find((h) => h.id === 'plaza_ankeret_coffee') || null;
+    }
+    if (!targetHb) return false;
+  }
+
+  const offset = planOffset(`${npc.id}:${targetHb?.id || socialTarget?.id || plan.intent}`);
+  let tx = socialTarget ? socialTarget.x + offset.x : (targetHb?.interactionSpotX || npc.x) + offset.x;
+  let tz = socialTarget ? socialTarget.z + offset.z : (targetHb?.interactionSpotZ || npc.z) + offset.z;
+  if (isSpotBlocked(tx, tz, hitboxes, 0.45)) {
+    if (socialTarget && !isSpotBlocked(socialTarget.x, socialTarget.z, hitboxes, 0.45)) {
+      tx = socialTarget.x;
+      tz = socialTarget.z;
+    } else if (targetHb && !isSpotBlocked(targetHb.interactionSpotX, targetHb.interactionSpotZ, hitboxes, 0.4)) {
+      tx = targetHb.interactionSpotX;
+      tz = targetHb.interactionSpotZ;
+    } else {
+      const safe = getSafeWalkPoint(rng, hitboxes);
+      tx = safe.x;
+      tz = safe.z;
+    }
+  }
+
+  npc.targetEntityId = socialTarget ? socialTarget.id : targetHb?.id || null;
+  npc.state = 'walking';
+  npc.stateTimer = 0;
+  setWalkingTarget(npc, tx, tz, hitboxes);
+  npc.currentWillNo = plan.willNo.slice(0, 95);
+  npc.currentWillEn = plan.willEn.slice(0, 95);
+  npc.thoughtNo = plan.thoughtNo.slice(0, 95);
+  npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+  if (plan.mood && MOODS_ORDER.includes(plan.mood)) npc.mood = plan.mood;
+  npc.willSource = 'gemma4';
+  npc.aiBrainUpdatedMs = Date.now();
+  return true;
+}
+
 export function chooseNextGoal(
   npc: NpcAgent,
   hitboxes: EntityHitbox[],
@@ -843,6 +942,13 @@ export function chooseNextGoal(
   cars?: AmbientCar[],
   simMinuteOfDay = 620,
 ): void {
+  const liveInteraction =
+    (npc.pauseForPlayerTimer ?? 0) > 0 || (npc.aiInteractionUntil ?? 0) > Date.now();
+  const plan = npc.aiPlan;
+  if (!liveInteraction && plan && plan.expiresAt > Date.now() && tryApplyAiPlan(npc, plan, hitboxes, allNpcs, rng)) {
+    return;
+  }
+
   let coffeeScore = (100 - npc.needs.caffeine) * 1.1 + (100 - npc.needs.hunger) * 0.45;
   let vendingScore = (100 - npc.needs.hunger) * 1.05 + (100 - npc.needs.caffeine) * 0.7;
   let studyScore = (100 - npc.needs.knowledge) * (0.65 + npc.personality.conscientiousness * 0.7);

@@ -64,6 +64,63 @@ export interface NpcAiStatus {
   active: number;
   queued: number;
   maxConcurrency: number;
+  planActive: number;
+  planQueued: number;
+}
+
+export type NpcPlanIntent =
+  | 'coffee'
+  | 'vending'
+  | 'study'
+  | 'social'
+  | 'fjord'
+  | 'bus'
+  | 'bench'
+  | 'explore';
+
+export interface NpcPlanInput {
+  worldId: string;
+  simTimeLabel: string;
+  weather: string;
+  npcs: Array<{
+    id: string;
+    name: string;
+    role: string;
+    mbti: string;
+    mood: string;
+    activity: string;
+    x: number;
+    z: number;
+    needs: {
+      energy: number;
+      hunger: number;
+      social: number;
+      knowledge: number;
+      nature: number;
+      caffeine: number;
+    };
+  }>;
+  pois: Array<{ id: string; kind: string; label: string; x: number; z: number }>;
+}
+
+export interface NpcPlan {
+  id: string;
+  intent: NpcPlanIntent;
+  targetEntityId: string | null;
+  targetNpcId: string | null;
+  willNo: string;
+  willEn: string;
+  thoughtNo: string;
+  thoughtEn: string;
+  mood?: string;
+  durationSec: number;
+}
+
+export interface NpcPlanResult {
+  provider: Exclude<NpcAiProvider, 'none'>;
+  plans: NpcPlan[];
+  generatedAt: number;
+  validMs: number;
 }
 
 interface ResolvedConfig {
@@ -83,6 +140,13 @@ interface ResolvedConfig {
     maxOutputTokens: number;
     timeoutMs: number;
   };
+  planner: {
+    enabled: boolean;
+    maxOutputTokens: number;
+    temperature: number;
+    timeoutMs: number;
+    validMs: number;
+  };
 }
 
 const DEFAULT_CONFIG: ResolvedConfig = {
@@ -101,6 +165,13 @@ const DEFAULT_CONFIG: ResolvedConfig = {
     altModel: 'gemini-3.1-flash-lite',
     maxOutputTokens: 768,
     timeoutMs: 60_000,
+  },
+  planner: {
+    enabled: true,
+    maxOutputTokens: 4096,
+    temperature: 0.75,
+    timeoutMs: 60_000,
+    validMs: 120_000,
   },
 };
 
@@ -136,6 +207,7 @@ function loadConfig(): ResolvedConfig {
     ...DEFAULT_CONFIG,
     ntnu: { ...DEFAULT_CONFIG.ntnu },
     fallback: { ...DEFAULT_CONFIG.fallback },
+    planner: { ...DEFAULT_CONFIG.planner },
   };
 
   for (const candidate of [
@@ -164,6 +236,18 @@ function loadConfig(): ResolvedConfig {
       config.fallback.timeoutMs = Math.round(
         readNumber(fallback.timeoutMs, config.fallback.timeoutMs, 2000, 120_000),
       );
+      const planner = (raw.planner && typeof raw.planner === 'object' ? raw.planner : {}) as Record<string, unknown>;
+      config.planner.enabled = planner.enabled !== false;
+      config.planner.maxOutputTokens = Math.round(
+        readNumber(planner.maxOutputTokens, config.planner.maxOutputTokens, 256, 8192),
+      );
+      config.planner.temperature = readNumber(planner.temperature, config.planner.temperature, 0, 2);
+      config.planner.timeoutMs = Math.round(
+        readNumber(planner.timeoutMs, config.planner.timeoutMs, 5000, 180_000),
+      );
+      config.planner.validMs = Math.round(
+        readNumber(planner.validMs, config.planner.validMs, 30_000, 300_000),
+      );
       break;
     } catch {
       // Try the next config path, then keep defaults.
@@ -182,6 +266,15 @@ function loadConfig(): ResolvedConfig {
   );
   config.fallback.model = readString(process.env.NPC_FALLBACK_MODEL, config.fallback.model);
   config.fallback.altModel = readString(process.env.NPC_FALLBACK_ALT_MODEL, config.fallback.altModel);
+  config.planner.maxOutputTokens = Math.round(
+    readNumber(process.env.NPC_PLAN_MAX_OUTPUT_TOKENS, config.planner.maxOutputTokens, 256, 8192),
+  );
+  config.planner.timeoutMs = Math.round(
+    readNumber(process.env.NPC_PLAN_TIMEOUT_MS, config.planner.timeoutMs, 5000, 180_000),
+  );
+  config.planner.validMs = Math.round(
+    readNumber(process.env.NPC_PLAN_VALID_MS, config.planner.validMs, 30_000, 300_000),
+  );
   return config;
 }
 
@@ -417,6 +510,141 @@ function buildPrompt(input: NpcAiInput): { system: string; user: string } {
   return { system, user };
 }
 
+
+const PLAN_INTENTS: NpcPlanIntent[] = [
+  'coffee',
+  'vending',
+  'study',
+  'social',
+  'fjord',
+  'bus',
+  'bench',
+  'explore',
+];
+
+function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } {
+  const system = [
+    'You are the autonomous daily-life director for the NTNU Ålesund campus.',
+    'Plan the next two minutes for every NPC as if they are real students and staff living their own lives.',
+    'Return ONLY one compact JSON object: {"plans":[...]} with no markdown, code fences, or commentary.',
+    'Each plan has exactly: id, intent, targetId, targetNpcId, willNo, willEn, thoughtNo, thoughtEn, mood, durationSec.',
+    'intent must be one of coffee, vending, study, social, fjord, bus, bench, explore.',
+    'targetId must be one of the provided POI ids, or null. Use the POI that fits the intent.',
+    'targetNpcId must be one of the provided NPC ids and only for social plans; otherwise null.',
+    'willNo and thoughtNo are everyday Norwegian, at most 12 words. willEn and thoughtEn are faithful English, at most 12 words.',
+    'mood must be one of Lykkelig, Inspirert, Stressa, Kaffetørst, Forelsket, Yr, Grumpy, Koselig.',
+    'durationSec is an integer from 60 to 120.',
+    'Respect the time of day, weather, needs, mood, and current activity. Give different NPCs different plans; pair social NPCs sensibly.',
+    'Every NPC gets exactly one plan. Use exact ids from the lists.',
+  ].join(' ');
+
+  const npcLines = input.npcs.map((npc) => {
+    const n = npc.needs;
+    return [
+      npc.id,
+      npc.name,
+      npc.role,
+      npc.mbti,
+      npc.mood,
+      npc.activity,
+      `${npc.x.toFixed(1)},${npc.z.toFixed(1)}`,
+      `${Math.round(n.energy)}/${Math.round(n.hunger)}/${Math.round(n.social)}/${Math.round(n.knowledge)}/${Math.round(n.nature)}/${Math.round(n.caffeine)}`,
+    ].join('|');
+  });
+  const poiLines = input.pois.map((poi) =>
+    [poi.id, poi.kind, poi.label, `${poi.x.toFixed(1)},${poi.z.toFixed(1)}`].join('|'),
+  );
+  const user = [
+    `Time: ${input.simTimeLabel}. Weather: ${input.weather}.`,
+    `Return exactly ${input.npcs.length} plans, one per NPC.`,
+    'NPCs (id|name|role|mbti|mood|activity|pos|needs energy/hunger/social/knowledge/nature/caffeine):',
+    ...npcLines,
+    'POIs (id|kind|label|interaction pos):',
+    ...poiLines,
+  ].join('\n');
+  return { system, user };
+}
+
+function parsePlanPayload(raw: string): unknown {
+  const text = raw.trim();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    // Models sometimes wrap JSON in a sentence or code fence.
+  }
+  const firstObj = text.indexOf('{');
+  const lastObj = text.lastIndexOf('}');
+  if (firstObj >= 0 && lastObj > firstObj) {
+    try {
+      return JSON.parse(text.slice(firstObj, lastObj + 1)) as unknown;
+    } catch {
+      // Try an array next.
+    }
+  }
+  const firstArr = text.indexOf('[');
+  const lastArr = text.lastIndexOf(']');
+  if (firstArr >= 0 && lastArr > firstArr) {
+    try {
+      return JSON.parse(text.slice(firstArr, lastArr + 1)) as unknown;
+    } catch {
+      // Fall through.
+    }
+  }
+  return null;
+}
+
+function normalisePlans(payload: unknown, input: NpcPlanInput): NpcPlan[] {
+  const rawPlans = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object' && Array.isArray((payload as { plans?: unknown }).plans)
+      ? ((payload as { plans: unknown[] }).plans)
+      : [];
+  const poiIds = new Set(input.pois.map((p) => p.id));
+  const npcIds = new Set(input.npcs.map((n) => n.id));
+  const plans: NpcPlan[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of rawPlans) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const id = cleanStr(item.id, 48);
+    if (!npcIds.has(id) || seen.has(id)) continue;
+    const rawIntent = cleanStr(item.intent, 24).toLowerCase();
+    if (!(PLAN_INTENTS as string[]).includes(rawIntent)) continue;
+    const intent = rawIntent as NpcPlanIntent;
+    const willNo = cleanStr(item.willNo, 96);
+    const willEn = cleanStr(item.willEn, 96);
+    if (!willNo || !willEn) continue;
+    const thoughtNo = cleanStr(item.thoughtNo, 96, willNo);
+    const thoughtEn = cleanStr(item.thoughtEn, 96, willEn);
+    const targetEntityId = cleanStr(item.targetEntityId ?? item.targetId, 80);
+    const targetNpcId = cleanStr(item.targetNpcId, 48);
+    const mood = cleanStr(item.mood, 24);
+    plans.push({
+      id,
+      intent,
+      targetEntityId: targetEntityId && poiIds.has(targetEntityId) ? targetEntityId : null,
+      targetNpcId:
+        intent === 'social' && targetNpcId && targetNpcId !== id && npcIds.has(targetNpcId)
+          ? targetNpcId
+          : null,
+      willNo,
+      willEn,
+      thoughtNo,
+      thoughtEn,
+      mood: (MOODS as readonly string[]).includes(mood) ? mood : undefined,
+      durationSec: Math.round(readNumber(item.durationSec, 100, 60, 120)),
+    });
+    seen.add(id);
+  }
+
+  if (plans.length === 0) {
+    throw new NpcAiError('The campus planner returned no valid NPC plans.', 502, 'plan-invalid-response');
+  }
+  return plans;
+}
+
 function extractGeminiError(err: unknown): { status: number; code: string; message: string } {
   const e = err as { status?: number; code?: string | number; message?: string };
   let status = typeof e?.status === 'number' && e.status >= 400 && e.status <= 599 ? e.status : 502;
@@ -464,9 +692,39 @@ function npcReplySchema(): Record<string, unknown> {
   };
 }
 
+
+function npcPlanSchema(): Record<string, unknown> {
+  return {
+    type: Type.OBJECT,
+    properties: {
+      plans: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            id: { type: Type.STRING },
+            intent: { type: Type.STRING, enum: PLAN_INTENTS },
+            targetId: { type: Type.STRING },
+            targetNpcId: { type: Type.STRING },
+            willNo: { type: Type.STRING },
+            willEn: { type: Type.STRING },
+            thoughtNo: { type: Type.STRING },
+            thoughtEn: { type: Type.STRING },
+            mood: { type: Type.STRING, enum: [...MOODS] },
+            durationSec: { type: Type.INTEGER },
+          },
+          required: ['id', 'intent', 'willNo', 'willEn', 'thoughtNo', 'thoughtEn', 'durationSec'],
+        },
+      },
+    },
+    required: ['plans'],
+  };
+}
+
 export class NpcAiService {
   private readonly config: ResolvedConfig;
   private readonly limiter: ConversationLimiter;
+  private readonly plannerLimiter: ConversationLimiter;
   private readonly ntnuApiKey: string | null;
   private readonly geminiApiKey: string | null;
   private readonly geminiClient: GoogleGenAI | null;
@@ -474,6 +732,9 @@ export class NpcAiService {
   constructor() {
     this.config = loadConfig();
     this.limiter = new ConversationLimiter(this.config.maxConcurrency);
+    // Bulk routine planning gets its own serial lane so it never occupies one
+    // of the three live conversation slots.
+    this.plannerLimiter = new ConversationLimiter(1, 4);
     this.ntnuApiKey = normaliseKey(process.env.NTNU_LLM_API_KEY);
     this.geminiApiKey = normaliseKey(process.env.GEMINI_API_KEY);
     this.geminiClient = this.geminiApiKey
@@ -494,6 +755,8 @@ export class NpcAiService {
       active: this.limiter.active,
       queued: this.limiter.queued,
       maxConcurrency: this.config.maxConcurrency,
+      planActive: this.plannerLimiter.active,
+      planQueued: this.plannerLimiter.queued,
     };
   }
 
@@ -506,6 +769,156 @@ export class NpcAiService {
     if (this.geminiClient) return 'gemini';
     if (this.ntnuApiKey) return 'ntnu';
     return 'none';
+  }
+
+
+  async planRoutines(input: NpcPlanInput): Promise<NpcPlanResult> {
+    if (!this.config.planner.enabled) {
+      throw new NpcAiError('The campus routine planner is disabled.', 503, 'planner-disabled');
+    }
+    if (!this.configured) {
+      throw new NpcAiError(
+        'The campus routine planner needs an AI provider. Set NTNU_LLM_API_KEY or GEMINI_API_KEY.',
+        503,
+        'ai-unavailable',
+      );
+    }
+    if (input.npcs.length === 0) {
+      throw new NpcAiError('No NPCs to plan.', 400, 'planner-empty');
+    }
+
+    const release = await this.plannerLimiter.acquire(undefined, this.config.planner.timeoutMs);
+    try {
+      let primaryError: NpcAiError | null = null;
+      if (this.provider === 'ntnu' && this.ntnuApiKey) {
+        try {
+          const plans = await this.planWithNtnu(input);
+          return {
+            provider: 'ntnu',
+            plans,
+            generatedAt: Date.now(),
+            validMs: this.config.planner.validMs,
+          };
+        } catch (err) {
+          primaryError = toNpcAiError(err);
+          console.warn(
+            `[npc-planner] NTNU plan failed (${primaryError.code}); trying Gemini fallback: ${primaryError.message}`,
+          );
+        }
+      }
+
+      if (this.geminiClient) {
+        const plans = await this.planWithGemini(input);
+        return {
+          provider: 'gemini',
+          plans,
+          generatedAt: Date.now(),
+          validMs: this.config.planner.validMs,
+        };
+      }
+
+      if (primaryError) throw primaryError;
+      throw new NpcAiError(
+        'The campus routine planner has no AI provider.',
+        503,
+        'ai-unavailable',
+      );
+    } finally {
+      release();
+    }
+  }
+
+  private async planWithNtnu(input: NpcPlanInput): Promise<NpcPlan[]> {
+    if (!this.ntnuApiKey) throw new NpcAiError('NTNU LLM is not configured.', 503, 'ai-unavailable');
+    const { system, user } = buildPlanPrompt(input);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.config.planner.timeoutMs);
+    try {
+      const response = await fetch(`${this.config.ntnu.baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.ntnuApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: this.config.ntnu.model,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          stream: false,
+          response_format: { type: 'json_object' },
+          max_tokens: this.config.planner.maxOutputTokens,
+          temperature: this.config.planner.temperature,
+        }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw await ntnuHttpError(response);
+      const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = data.choices?.[0]?.message?.content || '';
+      return normalisePlans(parsePlanPayload(content), input);
+    } catch (err) {
+      if (isAbortError(err)) {
+        throw new NpcAiError('The campus planner took too long.', 504, 'planner-timeout');
+      }
+      throw toNpcAiError(err);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async planWithGemini(input: NpcPlanInput): Promise<NpcPlan[]> {
+    if (!this.geminiClient) throw new NpcAiError('Gemini is not configured.', 503, 'ai-unavailable');
+    const { system, user } = buildPlanPrompt(input);
+    const contents = `${system}\n\n${user}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.config.planner.timeoutMs);
+    let model = this.config.fallback.model;
+    try {
+      const response = await this.geminiClient.models.generateContent({
+        model,
+        contents,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: npcPlanSchema(),
+          maxOutputTokens: this.config.planner.maxOutputTokens,
+          abortSignal: controller.signal,
+        },
+      });
+      return normalisePlans(parsePlanPayload(response.text || ''), input);
+    } catch (err) {
+      if (isAbortError(err)) {
+        throw new NpcAiError('The campus planner took too long.', 504, 'planner-timeout');
+      }
+      const info = extractGeminiError(err);
+      if (info.status === 503 || info.status === 429) {
+        model = this.config.fallback.altModel;
+        try {
+          const retry = await this.geminiClient.models.generateContent({
+            model,
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: npcPlanSchema(),
+              maxOutputTokens: this.config.planner.maxOutputTokens,
+              abortSignal: controller.signal,
+            },
+          });
+          return normalisePlans(parsePlanPayload(retry.text || ''), input);
+        } catch (retryErr) {
+          if (isAbortError(retryErr)) {
+            throw new NpcAiError('The campus planner took too long.', 504, 'planner-timeout');
+          }
+          const retryInfo = extractGeminiError(retryErr);
+          throw new NpcAiError(retryInfo.message, retryInfo.status, retryInfo.code);
+        }
+      }
+      throw new NpcAiError(info.message, info.status, info.code);
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   async streamReply(
