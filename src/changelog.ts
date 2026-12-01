@@ -88,7 +88,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Play Mode input, jump, selection, and logoff fixes' },
+      { sha: 'b753508', subject: 'Play Mode input, jump, selection, and logoff fixes' },
       { sha: 'bc15721', subject: 'Repair damaged save data instead of crashing' },
       { sha: 'ebc8ead', subject: 'Remove the leftover guest character after sign-in' },
       { sha: 'cf0f747', subject: 'Ignore broken campus updates' },
@@ -151,6 +151,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     ],
     commits: [
       { sha: 'e206da2', subject: 'Make the release notes player-facing' },
+      { sha: '803132d', subject: 'Split the campus app into a container' },
+      { sha: 'HEAD', subject: 'Split the app into focused hooks' },
       { sha: 'e531167', subject: 'Bring the full campus client to production' },
       { sha: '3811e2d', subject: 'Pick up new releases without a stale cache' },
       { sha: '088494d', subject: 'Move production to our own campus servers' },
