@@ -67,6 +67,13 @@ test('the relay refuses moves and upserts for another account player', () => {
       password: 'password123',
       username: 'bob',
     });
+    db.setDoc('campus_players', 'pl_shared', {
+      playerId: 'pl_shared',
+      isPublic: true,
+      ownerUid: alice.user.uid,
+      isHumanControlled: true,
+      activity: 'walking',
+    });
     const aliceSocket = connect(alice.token);
     send(aliceSocket, {
       type: 'player:upsert',
@@ -104,6 +111,11 @@ test('the relay refuses moves and upserts for another account player', () => {
     send(guestSocket, { type: 'player:move', playerId: 'pl_shared', x: 30, z: 0 });
     assert.equal(relay.getPlayer('pl_shared')?.x, 0);
     assert.ok(guestSocket.sent.some((packet) => packet.includes('owner-mismatch')));
+
+    send(aliceSocket, { type: 'player:leave', playerId: 'pl_shared' });
+    assert.equal(relay.getPlayer('pl_shared'), undefined);
+    assert.equal(db.getDoc('campus_players', 'pl_shared')?.data.isHumanControlled, false);
+    assert.ok(guestSocket.sent.some((packet) => packet.includes('"type":"player:leave"')));
   } finally {
     relay.stop();
     db.close();

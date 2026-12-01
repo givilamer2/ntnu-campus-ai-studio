@@ -27,6 +27,31 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'play-mode-feel',
+    date: '2026-12-01',
+    title: 'Play Mode feels better',
+    request:
+      'A batch of play-mode fixes reported while playing: actions, jumping, selection, and logged-off players.',
+    groups: [
+      {
+        heading: 'Controls',
+        items: [
+          'Right-clicking an object or the ground in Play Mode reliably opens its action wheel or dismisses it.',
+          'Jumping is less floaty: a walk jump stays under about a metre and a sprint jump under about 1.8 m.',
+          'Selected objects no longer get a muddy see-through box; a clean ground ring marks the selection.',
+        ],
+      },
+      {
+        heading: 'Other players',
+        items: [
+          'When someone logs off or closes the tab, their character disappears for everyone instead of lingering as a frozen avatar.',
+          'Only players who are actually playing are shown on campus, and a reconnect brings them back.',
+        ],
+      },
+    ],
+    commits: [{ sha: 'HEAD', subject: 'Play Mode input, jump, selection, and logoff fixes' }],
+  },
+  {
     id: 'player-release-notes',
     date: '2026-12-01',
     title: 'Release notes in plain language',
@@ -42,7 +67,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         ],
       },
     ],
-    commits: [{ sha: 'HEAD', subject: 'Make the release notes player-facing' }],
+    commits: [{ sha: '5805274', subject: 'Make the release notes player-facing' }],
   },
   {
     id: 'npc-night-sleep',

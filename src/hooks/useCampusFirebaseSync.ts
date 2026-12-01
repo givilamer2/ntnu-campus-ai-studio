@@ -253,6 +253,7 @@ export function useCampusFirebaseSync(
   const claimedSessionPlayerIdsRef = useRef<Set<string>>(new Set());
   const localRemovalCheckRef = useRef<Set<string>>(new Set());
   const livePlayersRef = useRef<Map<string, LivePlayerPose>>(new Map());
+  const departedPlayerIdsRef = useRef<Set<string>>(new Set());
   const lastLiveUpsertMsRef = useRef(0);
   const lastLiveUiMsRef = useRef(0);
   const lastLiveUpsertSigRef = useRef('');
@@ -331,9 +332,14 @@ export function useCampusFirebaseSync(
       (docs) => {
         const list = docs.map(parsePlayerDoc);
         for (const player of list) createdPlayerIdsRef.current.add(player.playerId);
+        const visiblePlayers = list.filter(
+          (player) =>
+            !departedPlayerIdsRef.current.has(player.playerId) &&
+            (player.playerId === localPlayerIdRef.current || player.isHumanControlled),
+        );
         const nowMs = Date.now();
         onlineUidsRef.current = new Set(
-          list
+          visiblePlayers
             .filter(
               (player) =>
                 player.isHumanControlled &&
@@ -347,7 +353,7 @@ export function useCampusFirebaseSync(
         // A document is a periodic checkpoint. If a live packet has already
         // arrived, its pose is newer and must win when the checkpoint lands.
         const live = livePlayersRef.current;
-        for (const player of list) {
+        for (const player of visiblePlayers) {
           const pose = live.get(player.playerId);
           if (!pose) continue;
           if (typeof pose.x === 'number') player.x = pose.x;
@@ -372,7 +378,7 @@ export function useCampusFirebaseSync(
 
         const currentUid = backend.currentUser?.uid ?? null;
         const activePid = localPlayerIdRef.current;
-        mergeRemotePlayers(simRef.current, list, activePid, true);
+        mergeRemotePlayers(simRef.current, visiblePlayers, activePid, true);
 
         // The merge intentionally keeps the local avatar when a document is
         // deleted, so verify a missing own doc before leaving the stale avatar
@@ -432,7 +438,7 @@ export function useCampusFirebaseSync(
         onRemoteUpdateRef.current?.();
         setStatus((prev) => ({
           ...prev,
-          remotePlayers: list,
+          remotePlayers: visiblePlayers,
           friendships: prev.friendships.map((entry) => ({
             ...entry,
             online: onlineUidsRef.current.has(entry.otherUid),
@@ -490,12 +496,23 @@ export function useCampusFirebaseSync(
       const type = message.type;
       if (type === 'player:snapshot') {
         const players = Array.isArray(message.players) ? message.players : [];
-        for (const packet of players) applyPacket(packet);
+        for (const packet of players) {
+          const playerId =
+            packet && typeof packet === 'object' && typeof packet.playerId === 'string'
+              ? packet.playerId
+              : '';
+          if (playerId && departedPlayerIdsRef.current.has(playerId)) continue;
+          applyPacket(packet);
+        }
         notifyUi();
         return;
       }
       if (type === 'player:upsert' || type === 'player:move') {
-        applyPacket(message.player ?? message.delta);
+        const packet = (message.player ?? message.delta) as Record<string, unknown> | undefined;
+        const playerId = typeof packet?.playerId === 'string' ? packet.playerId : '';
+        // A fresh packet means this player is live again after a reconnect.
+        if (playerId) departedPlayerIdsRef.current.delete(playerId);
+        applyPacket(packet);
         notifyUi();
         return;
       }
@@ -518,13 +535,10 @@ export function useCampusFirebaseSync(
       }
       if (type === 'player:leave') {
         const playerId = typeof message.playerId === 'string' ? message.playerId : '';
-        if (!playerId) return;
-        const pose = livePlayersRef.current.get(playerId);
-        if (pose) {
-          pose.isHumanControlled = false;
-          pose.updatedMs = Date.now();
-          applyLivePlayerPose(simRef.current, pose, localPlayerIdRef.current);
-        }
+        if (!playerId || playerId === localPlayerIdRef.current) return;
+        departedPlayerIdsRef.current.add(playerId);
+        livePlayersRef.current.delete(playerId);
+        removeRemotePlayer(simRef.current, playerId, localPlayerIdRef.current);
         notifyUi();
         return;
       }
@@ -535,6 +549,7 @@ export function useCampusFirebaseSync(
         if (playerId === localPlayerIdRef.current) {
           onPlayerKickedRef.current?.('Your player record was removed by an administrator.');
         } else {
+          departedPlayerIdsRef.current.add(playerId);
           removeRemotePlayer(simRef.current, playerId, localPlayerIdRef.current);
         }
         notifyUi();

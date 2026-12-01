@@ -2974,7 +2974,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
 
     // =========================================================
-    // 5C. MINIMAL 3D SELECTION HIGHLIGHT (GROUND RING + SOFT TRANSLUCENT BOX)
+    // 5C. MINIMAL SELECTION HIGHLIGHT (SINGLE GROUND RING)
     // =========================================================
     const selectionHighlightGroup = new THREE.Group();
     selectionHighlightGroup.visible = false;
@@ -3006,7 +3006,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     );
     selRingMesh.rotation.x = -Math.PI / 2;
 
-    selectionHighlightGroup.add(selBoxAura, selWireMesh, selCylAura, selRingMesh);
+    // The translucent box/cylinder overlay looked muddy and added per-frame
+    // transparent draws. Keep selection feedback to one lightweight ground ring.
+    selectionHighlightGroup.add(selRingMesh);
 
     // Subtle expanding ground ring during Hold-to-Move press
     const holdChargeRing = new THREE.Mesh(
@@ -3030,7 +3032,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const pointerNdc = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
-    let downButton = 0;
     let draggingRef: SelectedEntityRef = null;
     let dragOffsetX = 0;
     let dragOffsetZ = 0;
@@ -3166,7 +3167,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
-      downButton = e.button;
       draggingRef = null;
       dragHasMoved = false;
       touchLongPressFired = false;
@@ -3264,8 +3264,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         return;
       }
 
-      const btn = e.button === 2 || downButton === 2 ? 2 : e.button;
-      if (btn !== 0 && btn !== 2) return;
+      // Right-click is handled by the contextmenu listener below; pointerup
+      // only needs to finish left-click selection/dragging.
+      const btn = e.button;
+      if (btn !== 0) return;
 
       if (draggingRef) {
         const finishedRef = draggingRef;
@@ -3290,14 +3292,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       if (!isPlayingRef.current) return;
 
-      // Play Mode: Left-Click = Inspect entity stats / Walk to ground | Right-Click = Animated Action Menu!
+      // Play Mode: Left-Click = Inspect entity stats / Walk to ground.
       if (playModeActiveRef.current && onPlayWorldClickRef.current) {
-        const clickBtn: 'left' | 'right' = btn === 2 ? 'right' : 'left';
         const entityHit = findPlayEntityHitAt(e.clientX, e.clientY);
         if (entityHit) {
           onPlayWorldClickRef.current({
             kind: 'entity',
-            button: clickBtn,
+            button: 'left',
             ref: entityHit.ref,
             worldX: entityHit.point.x,
             worldZ: entityHit.point.z,
@@ -3311,7 +3312,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         if (groundPt) {
           onPlayWorldClickRef.current({
             kind: 'ground',
-            button: clickBtn,
+            button: 'left',
             worldX: groundPt.x,
             worldZ: groundPt.z,
             screenX: e.clientX,
@@ -3373,8 +3374,35 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
 
     const onContextMenu = (e: MouseEvent) => {
-      if (playModeActiveRef.current) {
-        e.preventDefault();
+      if (!playModeActiveRef.current) return;
+      e.preventDefault();
+      if (!isPlayingRef.current || !onPlayWorldClickRef.current) return;
+
+      const entityHit = findPlayEntityHitAt(e.clientX, e.clientY);
+      if (entityHit) {
+        onPlayWorldClickRef.current({
+          kind: 'entity',
+          button: 'right',
+          ref: entityHit.ref,
+          worldX: entityHit.point.x,
+          worldZ: entityHit.point.z,
+          screenX: e.clientX,
+          screenY: e.clientY,
+          doubleClick: false,
+        });
+        return;
+      }
+      const groundPt = projectPointerToGround(e.clientX, e.clientY);
+      if (groundPt) {
+        onPlayWorldClickRef.current({
+          kind: 'ground',
+          button: 'right',
+          worldX: groundPt.x,
+          worldZ: groundPt.z,
+          screenX: e.clientX,
+          screenY: e.clientY,
+          doubleClick: false,
+        });
       }
     };
 

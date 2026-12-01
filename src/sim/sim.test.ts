@@ -582,7 +582,10 @@ test('Play Mode jump physics, 5-bar Sims needs refill, proximity NPC pause, and 
     stepHumanPlayers(sim, 0.05, player.playerId, { moveX: 0, moveZ: 0, sprint: false, jump: false });
     maxJump = Math.max(maxJump, player.jumpY);
   }
-  assert.ok(maxJump > 0.7, `Expected realistic jump arc height > 0.7m, got ${maxJump.toFixed(2)}`);
+  assert.ok(
+    maxJump > 0.7 && maxJump < 1.1,
+    `Expected compact jump arc between 0.7m and 1.1m, got ${maxJump.toFixed(2)}`,
+  );
   assert.equal(player.jumpY, 0, 'Player landed back on ground');
 
   // Coffee refills caffeine/hunger/energy
@@ -1056,7 +1059,10 @@ test('Sprint jump clears higher apex than walk jump, and Golden Dumpling unlocks
     stepHumanPlayers(sim, 0.05, player.playerId, { moveX: 0, moveZ: 1, sprint: true, jump: false });
     sprintMax = Math.max(sprintMax, player.jumpY);
   }
-  assert.ok(sprintMax > walkMax * 1.4, `Expected sprint jump (${sprintMax.toFixed(2)}) > walk jump (${walkMax.toFixed(2)})`);
+  assert.ok(
+    sprintMax > walkMax * 1.4 && sprintMax < 1.8,
+    `Expected sprint jump (${sprintMax.toFixed(2)}) above walk jump (${walkMax.toFixed(2)}) but below 1.8m`,
+  );
 
   // Eat Mystic Golden Dumpling -> unlocks God Mode
   const dumplingHb = sim.hitboxes.find((h) => h.kind === 'creator_dumpling')!;

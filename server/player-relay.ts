@@ -249,13 +249,12 @@ export class PlayerRelay {
       this.sockets.delete(ws);
       const playerId = state.playerId;
       if (!playerId) return;
-      if (this.playerSockets.get(playerId) === ws) this.playerSockets.delete(playerId);
-      const packet = this.players.get(playerId);
-      if (packet) {
-        packet.isHumanControlled = false;
-        packet.updatedMs = Date.now();
-        this.version += 1;
-      }
+      const owned = this.playerSockets.get(playerId) === ws;
+      if (!owned) return;
+      this.playerSockets.delete(playerId);
+      // A disconnected player is gone, not an NPC to take over.
+      if (this.players.delete(playerId)) this.version += 1;
+      this.markPlayerOffline(playerId);
       this.broadcast({ type: 'player:leave', playerId });
     });
   }
@@ -431,15 +430,28 @@ export class PlayerRelay {
   private leave(ws: WebSocket, state: SocketState): void {
     const playerId = state.playerId;
     if (!playerId) return;
-    const packet = this.players.get(playerId);
-    if (packet) {
-      packet.isHumanControlled = false;
-      packet.updatedMs = Date.now();
-      this.version += 1;
-    }
-    if (this.playerSockets.get(playerId) === ws) this.playerSockets.delete(playerId);
     state.playerId = null;
+    if (this.playerSockets.get(playerId) !== ws) return;
+    // Logging off removes the live avatar; do not leave a remote NPC behind.
+    this.playerSockets.delete(playerId);
+    if (this.players.delete(playerId)) this.version += 1;
+    this.markPlayerOffline(playerId);
     this.broadcast({ type: 'player:leave', playerId });
+  }
+
+  private markPlayerOffline(playerId: string): void {
+    try {
+      const doc = this.db.getDoc('campus_players', playerId);
+      if (!doc) return;
+      this.db.setDoc('campus_players', playerId, {
+        ...doc.data,
+        isHumanControlled: false,
+        activity: 'walking',
+        updatedMs: Date.now(),
+      });
+    } catch {
+      // Relay cleanup must never fail because the document is unavailable.
+    }
   }
 
   private remove(ws: WebSocket, state: SocketState, rawId: unknown): void {

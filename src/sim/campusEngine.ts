@@ -4413,8 +4413,8 @@ export function stepHumanPlayers(
     } else {
       player.isFlying = false;
       if (input.jump && canJump && (player.jumpY ?? 0) <= 0.01) {
-        // Noticeably higher jump when sprinting!
-        player.jumpVy = input.sprint ? 9.2 : 6.4;
+        // Noticeably higher jump when sprinting, but keep the arc compact.
+        player.jumpVy = input.sprint ? 7.4 : 5.6;
         if (player.activity !== 'inside_building') {
           player.activity = 'walking';
           player.activityTimer = 0;
