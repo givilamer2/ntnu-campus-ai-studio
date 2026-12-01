@@ -29,13 +29,17 @@ import {
   startDeliveryContract,
 } from './gameplayStore';
 import { MBTI_VOICE_HINTS, NPC_LORE_BY_INDEX, NPC_STUDENT_LIFE, getNpcLore, getNpcStudentLife } from './npcBackstories';
+import { parseNpcCommand } from './npcCommands';
 import {
   applyRemoteWorldSummary,
   createInitialSimulation,
   executePlayerInteraction,
   exitIndoorBuilding,
+  isOutdoorWalker,
   randomizePlayerStats,
+  setNpcFollowPlayer,
   spawnHumanPlayer,
+  stepSimulation,
   summonPlayerPersonalCar,
 } from './campusEngine';
 import {
@@ -346,6 +350,40 @@ test('npcStudentLife: every NPC has a unique local life detail and signature top
   const life0 = getNpcStudentLife('npc_0');
   const life35 = getNpcStudentLife('npc_35');
   assert.notEqual(life0.lifeDetail, life35.lifeDetail);
+});
+
+test('npc commands: follow/stay phrasing and the follow target round-trip cleanly', () => {
+  assert.equal(parseNpcCommand('Follow me!'), 'follow');
+  assert.equal(parseNpcCommand('Can you come with me?'), 'follow');
+  assert.equal(parseNpcCommand('Bli med meg'), 'follow');
+  assert.equal(parseNpcCommand('Wait here'), 'stay');
+  assert.equal(parseNpcCommand('Stop following me'), 'stay');
+  assert.equal(parseNpcCommand('What is your favourite film?'), null);
+
+  const sim = createInitialSimulation(20261119);
+  const stats = randomizePlayerStats('Woman', 42);
+  const player = spawnHumanPlayer(
+    sim,
+    { playerId: 'pl_follow_test', name: 'Follower', gender: 'Woman', ...stats },
+    'guest',
+    false,
+  );
+  const npc = sim.npcs.find((n) => isOutdoorWalker(n));
+  assert.ok(npc, 'Expected an outdoor NPC to follow');
+  player.x = 0;
+  player.z = 0;
+  player.activity = 'walking';
+  npc.x = 12;
+  npc.z = 0;
+  npc.waypoints = [];
+  const before = Math.hypot(player.x - npc.x, player.z - npc.z);
+  assert.equal(setNpcFollowPlayer(sim, npc.id, player.playerId), true);
+  assert.equal(npc.followPlayerId, player.playerId);
+  for (let i = 0; i < 8; i++) stepSimulation(sim, 0.05, 1);
+  const after = Math.hypot(player.x - npc.x, player.z - npc.z);
+  assert.ok(after < before, `Expected ${npc.name} to move closer (${before} -> ${after})`);
+  assert.equal(setNpcFollowPlayer(sim, npc.id, null), true);
+  assert.equal(npc.followPlayerId, null);
 });
 
 test('campusEngine: summonPlayerPersonalCar mounts player cleanly and exiting vehicle lands safely', () => {

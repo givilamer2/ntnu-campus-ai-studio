@@ -1572,6 +1572,58 @@ export function stepSimulation(
       continue;
     }
 
+    // Player-issued follow command. This is deliberately above the autonomous
+    // routine/proximity-pause logic so a companion keeps following until told
+    // to stop, even while other NPCs pause for nearby players.
+    if (npc.followPlayerId) {
+      const followTarget = state.players.find(
+        (p) => p.playerId === npc.followPlayerId && p.isHumanControlled,
+      );
+      if (!followTarget) {
+        npc.followPlayerId = null;
+      } else {
+        npc.aiPlan = null;
+        npc.pauseForPlayerTimer = 0;
+        npc.pauseTargetPlayerId = null;
+        npc.playerPauseCooldown = 0;
+        npc.state = 'walking';
+        npc.stateTimer = 0;
+        npc.targetEntityId = null;
+        npc.waypoints = [];
+        npc.targetX = followTarget.x;
+        npc.targetZ = followTarget.z;
+        npc.currentWillNo = 'Følger deg';
+        npc.currentWillEn = 'Following you';
+        const desired = Math.hypot(followTarget.x - npc.x, followTarget.z - npc.z);
+        if (desired > 2.6 && followTarget.activity === 'walking') {
+          const speed = Math.min(5.2, 2.3 + (desired - 2.6) * 0.45);
+          npc.vx = ((followTarget.x - npc.x) / desired) * speed;
+          npc.vz = ((followTarget.z - npc.z) / desired) * speed;
+          npc.x += npc.vx * simDt;
+          npc.z += npc.vz * simDt;
+          npc.walkDist += speed * simDt;
+          npc.facing = Math.atan2(npc.vx, npc.vz);
+          const resolved = resolveNpcCollisions(
+            npc,
+            state.hitboxes,
+            state.npcs,
+            state.buses,
+            state.cars,
+            state.bikes,
+            state.players,
+          );
+          npc.x = resolved.x;
+          npc.z = resolved.z;
+          npc.needs.social = Math.min(100, npc.needs.social + simDt * 2.5);
+        } else {
+          npc.vx = 0;
+          npc.vz = 0;
+          npc.facing = Math.atan2(followTarget.x - npc.x, followTarget.z - npc.z);
+        }
+        continue;
+      }
+    }
+
     // Decrement proximity pause cooldown
     if ((npc.playerPauseCooldown ?? 0) > 0) {
       npc.playerPauseCooldown = Math.max(0, (npc.playerPauseCooldown ?? 0) - simDt);
@@ -2215,6 +2267,61 @@ export function deleteWorldEntity(
       npc.targetEntityId = null;
     }
   }
+  return true;
+}
+
+/**
+ * Start or stop a player-follow command. This is intentionally separate from
+ * the camera's `followSelected` flag: the NPC physically walks after the player.
+ */
+export function setNpcFollowPlayer(
+  state: SimulationState,
+  npcId: string,
+  playerId: string | null,
+): boolean {
+  const npc = state.npcs.find((n) => n.id === npcId);
+  if (!npc) return false;
+
+  if (playerId) {
+    const player = state.players.find((p) => p.playerId === playerId && p.isHumanControlled);
+    if (!player) return false;
+    npc.followPlayerId = playerId;
+    npc.aiPlan = null;
+    npc.aiInteractionUntil = Math.max(npc.aiInteractionUntil ?? 0, Date.now() + 30_000);
+    npc.pauseForPlayerTimer = 0;
+    npc.pauseTargetPlayerId = null;
+    npc.playerPauseCooldown = 0;
+    npc.state = 'walking';
+    npc.stateTimer = 0;
+    npc.targetEntityId = null;
+    npc.waypoints = [];
+    npc.insideBuildingId = null;
+    npc.insideFloor = 0;
+    npc.ridingBusId = null;
+    npc.busSeatIndex = -1;
+    npc.drivingCarId = null;
+    npc.ridingBikeId = null;
+    npc.vx = 0;
+    npc.vz = 0;
+    npc.currentWillNo = 'Følger deg';
+    npc.currentWillEn = 'Following you';
+    npc.thoughtNo = `Følger etter ${player.name.split(' ')[0]}.`;
+    npc.thoughtEn = `Following ${player.name.split(' ')[0]}.`;
+    npc.thoughtTimer = 14;
+    return true;
+  }
+
+  const previousTarget = npc.followPlayerId;
+  npc.followPlayerId = null;
+  npc.vx = 0;
+  npc.vz = 0;
+  npc.pauseForPlayerTimer = 22;
+  npc.pauseTargetPlayerId = previousTarget ?? null;
+  npc.currentWillNo = 'Venter her';
+  npc.currentWillEn = 'Waiting here';
+  npc.thoughtNo = 'Tar en liten pause her.';
+  npc.thoughtEn = 'Taking a short break here.';
+  npc.thoughtTimer = 14;
   return true;
 }
 

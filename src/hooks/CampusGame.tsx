@@ -56,6 +56,7 @@ import {
   removeBuiltItem,
   sendPlayerChat,
   setCampusWeather,
+  setNpcFollowPlayer,
   setPlayerHumanControl,
   skipArrivalCar,
   sparkNpcThought,
@@ -1477,6 +1478,23 @@ export function CampusGame() {
               handleHudTick();
             }),
         });
+        const isFollowing = npc.followPlayerId === lp.playerId;
+        actions.push({
+          id: 'follow_npc',
+          emoji: isFollowing ? '✋' : '🚶',
+          label: isFollowing ? 'Wait Here' : 'Follow Me',
+          accent: 'default',
+          onSelect: () => {
+            if (isFollowing) {
+              setNpcFollowPlayer(s, npc.id, null);
+              showFeedback(`${firstName} will wait here.`);
+            } else {
+              setNpcFollowPlayer(s, npc.id, lp.playerId);
+              showFeedback(`${firstName} is following you.`);
+            }
+            handleHudTick();
+          },
+        });
         actions.push({
           id: 'gift_coffee',
           emoji: '🎁',
@@ -2849,6 +2867,19 @@ export function CampusGame() {
                 geminiConfigured={gemmaConfigured}
                 onClose={() => setChatNpcId(null)}
                 onPlayerInteracting={markNpcLiveInteraction}
+                onNpcCommand={(npcId, command) => {
+                  const target = simRef.current.npcs.find((n) => n.id === npcId);
+                  const player = localPlayer;
+                  if (!target || !player) return;
+                  if (command === 'follow') {
+                    setNpcFollowPlayer(simRef.current, npcId, player.playerId);
+                    showFeedback(`${target.name.split(' ')[0]} is following you.`);
+                  } else {
+                    setNpcFollowPlayer(simRef.current, npcId, null);
+                    showFeedback(`${target.name.split(' ')[0]} will wait here.`);
+                  }
+                  handleHudTick();
+                }}
                 onApplyConversation={(npcId, result, bystanderId, usage) => {
                   markNpcLiveInteraction(npcId);
                   applyGemmaConversation(

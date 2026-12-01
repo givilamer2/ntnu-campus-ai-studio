@@ -22,6 +22,7 @@ import {
   type CampusGameplayState,
   type RomanceTier,
 } from '../sim/gameplayStore';
+import { parseNpcCommand, type NpcCommand } from '../sim/npcCommands';
 import {
   requestNpcGemmaConversationStream,
   type GemmaConversationResult,
@@ -50,6 +51,7 @@ interface NpcChatModalProps {
   geminiConfigured: boolean;
   onClose: () => void;
   onPlayerInteracting?: (npcId: string) => void;
+  onNpcCommand?: (npcId: string, command: NpcCommand) => void;
   onApplyConversation: (
     npcId: string,
     result: GemmaConversationResult,
@@ -78,6 +80,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
   geminiConfigured,
   onClose,
   onPlayerInteracting,
+  onNpcCommand,
   onApplyConversation,
   onSetEcoMode,
   onGiveGift,
@@ -169,6 +172,8 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
     setSending(true);
     // Reset the live-interaction window at send time, not only when the panel opens.
     onPlayerInteracting?.(npc.id);
+    const command = parseNpcCommand(text);
+    if (command) onNpcCommand?.(npc.id, command);
     const t0 = performance.now();
 
     const playerBubble: ChatBubble = {

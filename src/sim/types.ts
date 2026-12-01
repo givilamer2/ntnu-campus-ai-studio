@@ -309,6 +309,8 @@ export interface NpcAgent {
   /** Bulk AI routine plan; live player interaction temporarily disables it. */
   aiPlan?: NpcAiPlan | null;
   aiInteractionUntil?: number;
+  /** Player-issued follow command; overrides autonomous routines while set. */
+  followPlayerId?: string | null;
 }
 
 export interface BusVehicle {
