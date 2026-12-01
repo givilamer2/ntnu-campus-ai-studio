@@ -265,3 +265,61 @@ export function getNpcLore(npcId: string, fallbackSeed = 0): NpcProfileLore {
   const idx = m ? Number(m[1]) : fallbackSeed;
   return NPC_LORE_BY_INDEX[Math.abs(idx) % NPC_LORE_BY_INDEX.length];
 }
+
+/**
+ * Concrete, local life details. These are deliberately separate from the
+ * story/quirk lore so the AI receives a hometown, dialect colour, something
+ * the NPC is actually doing this week, and a topic they naturally bring up.
+ * That is what stops every conversation collapsing into generic coffee talk.
+ */
+export interface NpcStudentLife {
+  hometown: string;
+  dialect: string;
+  lifeDetail: string;
+  signatureTopic: string;
+}
+
+export const NPC_STUDENT_LIFE: NpcStudentLife[] = [
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Skal ut med farens fiskebåt i helga', signatureTopic: 'fisketurer og bølger' },
+  { hometown: 'Bergen', dialect: 'Bergensk', lifeDetail: 'Bygger en ROV i kjelleren og trener på Sats', signatureTopic: 'undervannsdrone og Bergen-regn' },
+  { hometown: 'Kristiansund', dialect: 'Nordmøre', lifeDetail: 'Trener til Birkebeineren og leser anatomi på bussen', signatureTopic: 'skihopping og anatomi' },
+  { hometown: 'Oslo', dialect: 'Østlandsk', lifeDetail: 'Spiller DJ-set på Terminalen fredag', signatureTopic: 'synth og nattklubb' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Tegner Jugendstil-fasader mellom forelesningene', signatureTopic: 'Jugendstil og farger' },
+  { hometown: 'Trondheim', dialect: 'Trøndersk', lifeDetail: 'Skriver doktorgrad om autonome skip', signatureTopic: 'autonome skip' },
+  { hometown: 'Osaka', dialect: 'Japansk-engelsk', lifeDetail: 'Leter etter nordlys og norske idiomer', signatureTopic: 'nordlys og norsk grammatikk' },
+  { hometown: 'Volda', dialect: 'Sunnmøre', lifeDetail: 'Tar isbad i Borgundfjorden hver tirsdag', signatureTopic: 'isbad og badstu' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Jobber på Ankeret og vurderer kanelboller', signatureTopic: 'kanelboller' },
+  { hometown: 'Trondheim', dialect: 'Trøndersk', lifeDetail: 'Spiller sjakk på 2. etasje hver onsdag', signatureTopic: 'sjakk' },
+  { hometown: 'Lofoten', dialect: 'Nordnorsk', lifeDetail: 'Seiler i Lofoten i helgene', signatureTopic: 'seiling' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Dyrker alger i laben', signatureTopic: 'alger og bioluminescens' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Roer for NTNUI og pusser båten', signatureTopic: 'regatta' },
+  { hometown: 'Molde', dialect: 'Romsdal', lifeDetail: 'Skriver dikt på gule lapper', signatureTopic: 'poesi' },
+  { hometown: 'Kristiansund', dialect: 'Nordmøre', lifeDetail: 'Planlegger en uskyldig spøk mot NMK', signatureTopic: 'spøker' },
+  { hometown: 'Bergen', dialect: 'Bergensk', lifeDetail: 'Utvikler en fjordsim om natten', signatureTopic: 'spillutvikling' },
+  { hometown: 'Geiranger', dialect: 'Sunnmøre', lifeDetail: 'Har med brunost til alle som ser stressa ut', signatureTopic: 'brunost og fjell' },
+  { hometown: 'Oslo', dialect: 'Østlandsk', lifeDetail: 'Kaller alle rundkjøringer for chicanes', signatureTopic: 'elbiler og fart' },
+  { hometown: 'Tromsø', dialect: 'Nordnorsk', lifeDetail: 'Jakter på 80-talls vinyl på Fretex', signatureTopic: 'vinyl' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Driver kaffeklubben og måler køen på Ankeret', signatureTopic: 'kaffe' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Navngir alle måkene ved Naustene', signatureTopic: 'måker' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Filmer en mockumentary om studentlivet', signatureTopic: 'film' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Fikser venners kjærlighetssorg', signatureTopic: 'følelser' },
+  { hometown: 'Bergen', dialect: 'Bergensk', lifeDetail: 'Grinder Aksla-trappa hver morgen', signatureTopic: 'gaming og trening' },
+  { hometown: 'Tromsø', dialect: 'Nordnorsk', lifeDetail: 'Flyr subsea-drone for forskningsgruppa', signatureTopic: 'ROV og sjø' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Driver memesiden @ntnu_alesund', signatureTopic: 'memes' },
+  { hometown: 'Tromsø', dialect: 'Nordnorsk', lifeDetail: 'Savner polarnatten i Tromsø', signatureTopic: 'nordlys' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Bygger en vendingmaskin som gir komplimenter', signatureTopic: 'gründervitser' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Spiller sax ved naustene når det er tåke', signatureTopic: 'jazz' },
+  { hometown: 'Sula', dialect: 'Sunnmøre', lifeDetail: 'Padler til Sula for vafler', signatureTopic: 'kajakk' },
+  { hometown: 'Oslo', dialect: 'Østlandsk', lifeDetail: 'Prøver å adoptere en katt fra internatet', signatureTopic: 'katter og romantikk' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Sveiser en spoiler på handlevogna', signatureTopic: 'mekanikk' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Lager fisketaco på Fogdegården hver søndag', signatureTopic: 'mat' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Forhandler gruppefrister som en FN-traktat', signatureTopic: 'maritim rett' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Venter på det perfekte gulltimelyset', signatureTopic: 'fotografi' },
+  { hometown: 'Ålesund', dialect: 'Sunnmøre', lifeDetail: 'Kjenner alle ryktene på campus', signatureTopic: 'campus-sladder' },
+];
+
+export function getNpcStudentLife(npcId: string, fallbackSeed = 0): NpcStudentLife {
+  const m = npcId.match(/(\d+)$/);
+  const idx = m ? Number(m[1]) : fallbackSeed;
+  return NPC_STUDENT_LIFE[Math.abs(idx) % NPC_STUDENT_LIFE.length];
+}

@@ -22,6 +22,12 @@ export interface NpcPlanRequest {
     mbti: string;
     mood: string;
     activity: string;
+    hometown?: string;
+    dialect?: string;
+    lifeDetail?: string;
+    signatureTopic?: string;
+    backstory?: string;
+    quirk?: string;
     x: number;
     z: number;
     needs: {

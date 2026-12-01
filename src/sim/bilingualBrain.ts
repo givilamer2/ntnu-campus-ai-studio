@@ -8,7 +8,7 @@ export interface BilingualLine {
 export const LIFE_GOALS: BilingualLine[] = [
   { no: 'Bygge et autonomt skip i Borgundfjorden', en: 'Build an autonomous vessel in Borgundfjorden' },
   { no: 'Få A på bacheloroppgaven i maritim teknikk', en: 'Ace the marine engineering bachelor thesis' },
-  { no: 'Starte Ålesunds koseligste kaffeklubb', en: 'Found Ålesund’s coziest campus coffee club' },
+  { no: 'Lære å lage fiskekaker slik som bestemor', en: 'Learn to make fish cakes like grandma' },
   { no: 'Vinne studentregattaen ved Naustene', en: 'Win the student regatta down at the boathouses' },
   { no: 'Bli en trygg og omsorgsfull sykepleier', en: 'Become a skilled, compassionate nurse' },
   { no: 'Finne drømmekjæresten på Ankeret', en: 'Find campus romance around Ankeret' },
@@ -466,6 +466,13 @@ const PLAYER_REPLY_BANK: Record<string, BilingualLine[]> = {
     { no: 'Kanskje vi skal ta en kaffe ved brygga bare oss to senere?', en: 'Maybe we should grab coffee down by the pier just us two later?' },
     { no: 'Du har veldig god energi altså—kjekt å henge med deg!', en: 'You seriously have great energy—really fun hanging with you!' },
   ],
+  morning: [
+    { no: 'Første forelesning er klokka åtte, så jeg er fortsatt halvveis i koma.', en: 'First lecture is at eight, so I am still half asleep.' },
+    { no: 'Bussen var nesten full allerede—jeg rakk så vidt døra.', en: 'The bus was almost full already—barely made the door.' },
+    { no: 'Har du sett hvor mørkt det er ute? Vinteren er her.', en: 'Have you seen how dark it is outside? Winter is here.' },
+    { no: 'Jeg trenger frokost før jeg kan fungere som menneske.', en: 'I need breakfast before I can function as a human.' },
+    { no: 'Fikk bare med meg en halv brødskive på vei ut.', en: 'Only managed half a slice of bread on the way out.' },
+  ],
   plans: [
     { no: 'I kveld blir det nok brettspill i kollektivet eller tur til Aksla!', en: 'Tonight is probably board games at the flat or hiking Aksla!' },
     { no: 'Tenkte å stikke på studentkroa hvis flere blir med etterpå.', en: 'Thinking of heading to the student pub if folks join later.' },
@@ -513,7 +520,7 @@ export function generatePlayerNpcReply(
   } else if (weather === 'rain' && Math.abs(seed) % 4 === 0) {
     bucket = 'weather';
   } else if (simMinuteOfDay < 600 && Math.abs(seed) % 3 === 0) {
-    bucket = 'coffee';
+    bucket = 'morning';
   }
 
   const lines = PLAYER_REPLY_BANK[bucket];

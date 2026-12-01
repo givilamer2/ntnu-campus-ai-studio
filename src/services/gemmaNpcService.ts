@@ -1,5 +1,5 @@
 import type { MoodType, NpcAgent } from '../sim/types';
-import { getNpcLore, MBTI_VOICE_HINTS } from '../sim/npcBackstories';
+import { getNpcLore, getNpcStudentLife, MBTI_VOICE_HINTS } from '../sim/npcBackstories';
 import type { RomanceTier } from '../sim/gameplayStore';
 
 export type GemmaModelId = 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
@@ -85,6 +85,7 @@ export async function fetchGemmaHealth(): Promise<GemmaHealthStatus> {
 
 function buildNpcPayload(params: NpcConversationParams) {
   const lore = getNpcLore(params.speaker.id);
+  const life = getNpcStudentLife(params.speaker.id);
   const mbtiVoice = MBTI_VOICE_HINTS[params.speaker.personality.mbti] || 'friendly student';
   return {
     model: params.model || 'gemini-3.1-flash-lite',
@@ -99,12 +100,17 @@ function buildNpcPayload(params: NpcConversationParams) {
       id: params.speaker.id,
       name: params.speaker.name,
       role: params.speaker.role,
+      age: params.speaker.age,
       mbti: params.speaker.personality.mbti,
       mbtiVoice,
       mood: params.speaker.mood,
       lifeGoalEn: params.speaker.lifeGoalEn,
       backstoryEn: lore.backstoryEn,
       quirk: lore.quirk,
+      hometown: life.hometown,
+      dialect: life.dialect,
+      lifeDetail: life.lifeDetail,
+      signatureTopic: life.signatureTopic,
       recentMemories: (params.speaker.lifeMemories || []).slice(0, 2),
     },
     bystander: params.bystander

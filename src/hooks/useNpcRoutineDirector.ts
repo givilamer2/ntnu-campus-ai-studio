@@ -10,6 +10,7 @@ import {
 } from '../sim/types';
 import { getSkyState } from '../services/astronomy';
 import { requestNpcPlans } from '../services/npcPlanService';
+import { getNpcLore, getNpcStudentLife } from '../sim/npcBackstories';
 
 const PLAN_POI_KINDS = new Set([
   'building',
@@ -76,13 +77,22 @@ export function useNpcRoutineDirector({
       const sim = simRef.current;
       if (!sim || sim.npcs.length === 0) return;
 
-      const npcs = sim.npcs.map((npc) => ({
+      const npcs = sim.npcs.map((npc) => {
+        const life = getNpcStudentLife(npc.id);
+        const lore = getNpcLore(npc.id);
+        return {
         id: npc.id,
         name: npc.name,
         role: npc.role,
         mbti: npc.personality.mbti,
         mood: npc.mood,
         activity: npc.state,
+        hometown: life.hometown,
+        dialect: life.dialect,
+        lifeDetail: life.lifeDetail,
+        signatureTopic: life.signatureTopic,
+        backstory: lore.backstoryEn,
+        quirk: lore.quirk,
         x: Math.round(npc.x * 10) / 10,
         z: Math.round(npc.z * 10) / 10,
         needs: {
@@ -93,7 +103,8 @@ export function useNpcRoutineDirector({
           nature: Math.round(npc.needs.nature),
           caffeine: Math.round(npc.needs.caffeine),
         },
-      }));
+        };
+      });
       const pois = sim.hitboxes
         .filter((h) => h.interactable && PLAN_POI_KINDS.has(h.kind))
         .slice(0, 60)

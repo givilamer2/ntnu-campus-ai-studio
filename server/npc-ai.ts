@@ -24,15 +24,27 @@ export type NpcAiProvider = 'ntnu' | 'gemini' | 'none';
 
 export interface NpcAiInput {
   speaker: {
+    id?: string;
     name: string;
     role: string;
+    age?: number;
     mbti: string;
+    mbtiVoice?: string;
     mood: string;
+    lifeGoal?: string;
+    backstory?: string;
+    quirk?: string;
+    hometown?: string;
+    dialect?: string;
+    lifeDetail?: string;
+    signatureTopic?: string;
     recentMemories: string[];
   };
   partnerName: string;
   playerMessage: string;
   bystander?: { name: string; role: string } | null;
+  history?: { who: string; text: string }[];
+  romanceTier?: string;
   weather: string;
   simTimeLabel: string;
 }
@@ -90,6 +102,12 @@ export interface NpcPlanInput {
     mbti: string;
     mood: string;
     activity: string;
+    hometown?: string;
+    dialect?: string;
+    lifeDetail?: string;
+    signatureTopic?: string;
+    backstory?: string;
+    quirk?: string;
     x: number;
     z: number;
     needs: {
@@ -484,8 +502,8 @@ function normaliseResult(parsed: Record<string, unknown> | null, partial: Partia
 
 function buildPrompt(input: NpcAiInput): { system: string; user: string } {
   const system = [
-    'You roleplay a grounded live campus conversation at NTNU Ålesund.',
-    'You are the student described by the context, never an assistant.',
+    'You roleplay one specific real-feeling person in a live campus conversation at NTNU Ålesund, Norway.',
+    'You are never a generic assistant or a generic student; use the supplied biography, quirk, hometown, dialect and current life detail.',
     'Return ONLY one compact JSON object, with keys in this exact order:',
     'replyNo (natural everyday Norwegian, at most 25 words),',
     'replyEn (faithful English translation, at most 25 words),',
@@ -493,22 +511,48 @@ function buildPrompt(input: NpcAiInput): { system: string; user: string } {
     'memoryNote (short English note about this conversation),',
     'deltaAffinity (integer from -5 to 10).',
     'No markdown, no code fences, no extra keys, no extra text.',
-    'Answer the player directly and stay in character.',
+    'Stay in character and answer the player directly.',
+    'Specificity rules: never make coffee, studying or the weather your entire personality. Only mention coffee if the player does, your current life detail is about coffee, or the conversation naturally calls for it.',
+    'Bring in concrete details from your biography, hometown, dialect, study programme/role, current life detail or signature topic; prefer one vivid detail over three generic ones.',
+    'On a bare greeting, react with something happening in your life right now, not a generic "hei, hvordan går det?".',
+    'Vary topics across conversations: exams, group projects, family, money, housing, buses, gym, parties, homesickness, northern lights, football, gaming, music, fjord, food, dating, sleep, work shifts.',
+    'Write Norwegian bokmål with light, natural dialect colour (not caricature); code-switch naturally if the player mixes languages.',
+    'Do not repeat the player\'s words back or use empty filler like "så hyggelig".',
+    'If you are faculty or staff, sound like a knowledgeable adult colleague, not a first-year student.',
+    'Never mention that you are an AI, a model or a prompt.',
   ].join(' ');
 
   const memories = input.speaker.recentMemories.length
     ? input.speaker.recentMemories.join(' | ')
-    : 'Just finished morning coffee at Ankeret.';
+    : /professor|amanuensis|førsteamanuensis/i.test(input.speaker.role)
+      ? 'Just finished a supervision meeting and is behind on paperwork.'
+      : 'Just came from a lecture; the wind off Borgundfjorden is sharp today.';
   const bystander = input.bystander
     ? ` ${input.bystander.name} (${input.bystander.role}) is standing nearby, but do not write a chime-in line; only reply as yourself.`
     : '';
+  const history = input.history?.length
+    ? `Conversation so far: ${input.history.map((h) => `${h.who}: ${h.text}`).join(' | ')}.`
+    : '';
+  const profile = [
+    input.speaker.age ? `${input.speaker.age} years old` : '',
+    input.speaker.hometown ? `from ${input.speaker.hometown}` : '',
+    input.speaker.dialect ? `dialect colour: ${input.speaker.dialect}` : '',
+    input.speaker.mbtiVoice ? `voice: ${input.speaker.mbtiVoice}` : '',
+  ].filter(Boolean).join(', ');
   const user = [
     `Time: ${input.simTimeLabel}. Weather: ${input.weather}.`,
-    `You are ${input.speaker.name} (${input.speaker.role}, MBTI ${input.speaker.mbti}, mood ${input.speaker.mood}).`,
+    `You are ${input.speaker.name} (${input.speaker.role}${profile ? `; ${profile}` : ''}; MBTI ${input.speaker.mbti}; mood ${input.speaker.mood}).`,
+    input.speaker.backstory ? `Your life so far: ${input.speaker.backstory}` : '',
+    input.speaker.quirk ? `Your quirk: ${input.speaker.quirk}` : '',
+    input.speaker.lifeGoal ? `Your life goal: ${input.speaker.lifeGoal}` : '',
+    input.speaker.lifeDetail ? `What you are dealing with this week: ${input.speaker.lifeDetail}` : '',
+    input.speaker.signatureTopic ? `A topic you naturally bring up: ${input.speaker.signatureTopic}` : '',
     `Recent memories: ${memories}.`,
+    history,
+    input.romanceTier && input.romanceTier !== 'Stranger' ? `Your relationship with ${input.partnerName}: ${input.romanceTier}.` : '',
     `${input.partnerName} just said to you: "${input.playerMessage}"`,
     bystander,
-  ].join(' ');
+  ].filter(Boolean).join(' ');
 
   return { system, user };
 }
@@ -542,6 +586,10 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
     'durationSec is an integer from 60 to 120.',
     'Respect the time of day, weather, needs, mood, and current activity. Give different NPCs different plans; pair social NPCs sensibly.',
     'Every NPC gets exactly one plan. Use exact ids from the lists.',
+    'Make each willNo/thoughtNo specific to that NPC\'s biography, quirk, hometown, life detail or signature topic; never reuse a generic coffee, study or weather line across NPCs.',
+    'Coffee is only appropriate when caffeine is genuinely low or that NPC\'s signature topic is coffee. Do not make it the default.',
+    'Use at most two plans with the same intent. Vary moods instead of making everyone Kaffetørst.',
+    'The Norwegian should sound like a real NTNU Ålesund student or staff member, with local references and light dialect colour, not fake dialect.',
   ].join(' ');
 
   const npcLines = input.npcs.map((npc) => {
@@ -555,6 +603,12 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
       npc.activity,
       `${npc.x.toFixed(1)},${npc.z.toFixed(1)}`,
       `${Math.round(n.energy)}/${Math.round(n.hunger)}/${Math.round(n.social)}/${Math.round(n.knowledge)}/${Math.round(n.nature)}/${Math.round(n.caffeine)}`,
+      npc.hometown ?? '',
+      npc.dialect ?? '',
+      npc.lifeDetail ?? '',
+      npc.signatureTopic ?? '',
+      npc.backstory ?? '',
+      npc.quirk ?? '',
     ].join('|');
   });
   const poiLines = input.pois.map((poi) =>
@@ -563,7 +617,7 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
   const user = [
     `Time: ${input.simTimeLabel}. Weather: ${input.weather}.`,
     `Return exactly ${input.npcs.length} plans, one per NPC.`,
-    'NPCs (id|name|role|mbti|mood|activity|pos|needs energy/hunger/social/knowledge/nature/caffeine):',
+    'NPCs (id|name|role|mbti|mood|activity|pos|needs energy/hunger/social/knowledge/nature/caffeine|hometown|dialect|life detail|signature topic|backstory|quirk):',
     ...npcLines,
     'POIs (id|kind|label|interaction pos):',
     ...poiLines,

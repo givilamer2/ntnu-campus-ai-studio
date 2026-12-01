@@ -28,7 +28,7 @@ import {
   simulateVendingSaleTick,
   startDeliveryContract,
 } from './gameplayStore';
-import { MBTI_VOICE_HINTS, NPC_LORE_BY_INDEX, getNpcLore } from './npcBackstories';
+import { MBTI_VOICE_HINTS, NPC_LORE_BY_INDEX, NPC_STUDENT_LIFE, getNpcLore, getNpcStudentLife } from './npcBackstories';
 import {
   applyRemoteWorldSummary,
   createInitialSimulation,
@@ -335,6 +335,17 @@ test('npcBackstories: all 36 NPCs have unique backstories and all 16 MBTI types 
   const lore0 = getNpcLore('npc_0');
   const lore35 = getNpcLore('npc_35');
   assert.notEqual(lore0.backstoryEn, lore35.backstoryEn);
+});
+
+test('npcStudentLife: every NPC has a unique local life detail and signature topic', () => {
+  assert.equal(NPC_STUDENT_LIFE.length, 36);
+  assert.equal(new Set(NPC_STUDENT_LIFE.map((l) => l.lifeDetail)).size, 36);
+  assert.equal(new Set(NPC_STUDENT_LIFE.map((l) => l.signatureTopic)).size, 36);
+  assert.ok(NPC_STUDENT_LIFE.every((l) => l.hometown && l.dialect && l.lifeDetail && l.signatureTopic));
+  assert.ok(NPC_STUDENT_LIFE.filter((l) => l.signatureTopic === 'kaffe').length <= 2);
+  const life0 = getNpcStudentLife('npc_0');
+  const life35 = getNpcStudentLife('npc_35');
+  assert.notEqual(life0.lifeDetail, life35.lifeDetail);
 });
 
 test('campusEngine: summonPlayerPersonalCar mounts player cleanly and exiting vehicle lands safely', () => {

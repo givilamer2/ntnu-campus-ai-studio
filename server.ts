@@ -40,6 +40,50 @@ function readCampusNumber(val: unknown, fallback: number, min: number, max: numb
   return Math.max(min, Math.min(max, n));
 }
 
+function readNpcConversationInput(body: Record<string, unknown>) {
+  const speaker = (body.speaker && typeof body.speaker === 'object' ? body.speaker : {}) as Record<string, unknown>;
+  const bystander = (body.bystander && typeof body.bystander === 'object' ? body.bystander : null) as Record<string, unknown> | null;
+  const history = Array.isArray(body.history)
+    ? body.history.slice(-4).map((item) => {
+        const h = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        return {
+          who: cleanStr(h.who, 40, 'Student'),
+          text: cleanStr(h.text, 180),
+        };
+      }).filter((h) => h.text)
+    : [];
+  return {
+    speaker: {
+      id: cleanStr(speaker.id, 48),
+      name: cleanStr(speaker.name, 60, 'Astrid'),
+      role: cleanStr(speaker.role, 60, 'Student'),
+      age: Math.round(readCampusNumber(speaker.age, 22, 18, 90)),
+      mbti: cleanStr(speaker.mbti, 8, 'ENFJ'),
+      mbtiVoice: cleanStr(speaker.mbtiVoice, 140),
+      mood: cleanStr(speaker.mood, 24, 'Lykkelig'),
+      lifeGoal: cleanStr(speaker.lifeGoalEn, 140),
+      backstory: cleanStr(speaker.backstoryEn ?? speaker.backstory, 260),
+      quirk: cleanStr(speaker.quirk, 140),
+      hometown: cleanStr(speaker.hometown, 60),
+      dialect: cleanStr(speaker.dialect, 60),
+      lifeDetail: cleanStr(speaker.lifeDetail, 140),
+      signatureTopic: cleanStr(speaker.signatureTopic, 100),
+      recentMemories: Array.isArray(speaker.recentMemories)
+        ? speaker.recentMemories.slice(0, 4).map((m) => cleanStr(m, 110)).filter(Boolean)
+        : [],
+    },
+    partnerName: cleanStr(body.partnerName, 60, 'Student'),
+    playerMessage: cleanStr(body.playerMessage, 180, 'Hei!'),
+    bystander: bystander
+      ? { name: cleanStr(bystander.name, 50, 'Student'), role: cleanStr(bystander.role, 40, 'Student') }
+      : null,
+    history,
+    romanceTier: cleanStr(body.romanceTier, 24, 'Stranger'),
+    weather: cleanStr(body.weather, 24, 'sun'),
+    simTimeLabel: cleanStr(body.simTimeLabel, 12, '10:30'),
+  };
+}
+
 async function startServer() {
   const app = express();
   npcPlanDirector.start();
@@ -169,26 +213,7 @@ async function startServer() {
     }
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const speaker = (body.speaker && typeof body.speaker === 'object' ? body.speaker : {}) as Record<string, unknown>;
-    const bystander = (body.bystander && typeof body.bystander === 'object' ? body.bystander : null) as Record<string, unknown> | null;
-    const input = {
-      speaker: {
-        name: cleanStr(speaker.name, 60, 'Astrid'),
-        role: cleanStr(speaker.role, 60, 'Student'),
-        mbti: cleanStr(speaker.mbti, 8, 'ENFJ'),
-        mood: cleanStr(speaker.mood, 24, 'Lykkelig'),
-        recentMemories: Array.isArray(speaker.recentMemories)
-          ? speaker.recentMemories.slice(0, 4).map((m) => cleanStr(m, 110)).filter(Boolean)
-          : [],
-      },
-      partnerName: cleanStr(body.partnerName, 60, 'Student'),
-      playerMessage: cleanStr(body.playerMessage, 180, 'Hei!'),
-      bystander: bystander
-        ? { name: cleanStr(bystander.name, 50, 'Student'), role: cleanStr(bystander.role, 40, 'Student') }
-        : null,
-      weather: cleanStr(body.weather, 24, 'sun'),
-      simTimeLabel: cleanStr(body.simTimeLabel, 12, '10:30'),
-    };
+    const input = readNpcConversationInput(body);
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -251,26 +276,7 @@ async function startServer() {
     }
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const speaker = (body.speaker && typeof body.speaker === 'object' ? body.speaker : {}) as Record<string, unknown>;
-    const bystander = (body.bystander && typeof body.bystander === 'object' ? body.bystander : null) as Record<string, unknown> | null;
-    const input = {
-      speaker: {
-        name: cleanStr(speaker.name, 60, 'Astrid'),
-        role: cleanStr(speaker.role, 60, 'Student'),
-        mbti: cleanStr(speaker.mbti, 8, 'ENFJ'),
-        mood: cleanStr(speaker.mood, 24, 'Lykkelig'),
-        recentMemories: Array.isArray(speaker.recentMemories)
-          ? speaker.recentMemories.slice(0, 4).map((m) => cleanStr(m, 110)).filter(Boolean)
-          : [],
-      },
-      partnerName: cleanStr(body.partnerName, 60, 'Student'),
-      playerMessage: cleanStr(body.playerMessage, 180, 'Hei!'),
-      bystander: bystander
-        ? { name: cleanStr(bystander.name, 50, 'Student'), role: cleanStr(bystander.role, 40, 'Student') }
-        : null,
-      weather: cleanStr(body.weather, 24, 'sun'),
-      simTimeLabel: cleanStr(body.simTimeLabel, 12, '10:30'),
-    };
+    const input = readNpcConversationInput(body);
 
     try {
       const outcome = await npcAi.streamReply(input, { onDelta: () => {} });
@@ -320,6 +326,12 @@ async function startServer() {
           mbti: cleanStr(n.mbti, 8, 'ENFJ'),
           mood: cleanStr(n.mood, 24, 'Lykkelig'),
           activity: cleanStr(n.activity, 32, 'walking'),
+          hometown: cleanStr(n.hometown, 60),
+          dialect: cleanStr(n.dialect, 60),
+          lifeDetail: cleanStr(n.lifeDetail, 140),
+          signatureTopic: cleanStr(n.signatureTopic, 100),
+          backstory: cleanStr(n.backstory, 260),
+          quirk: cleanStr(n.quirk, 140),
           x: readCampusNumber(n.x, 0, -500, 500),
           z: readCampusNumber(n.z, 0, -500, 500),
           needs: {
