@@ -153,6 +153,7 @@ export function useNpcRoutineDirector({
           npc.currentWillEn = plan.willEn.slice(0, 95);
           npc.thoughtNo = plan.thoughtNo.slice(0, 95);
           npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+          npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
           if (mood) npc.mood = mood;
           npc.willSource = 'gemma4';
           npc.aiBrainUpdatedMs = now;
