@@ -392,18 +392,19 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         <div
           data-testid="campus-chat-scroll"
           aria-label="Campus chat history"
-          className="absolute bottom-full left-0 mb-2.5 w-[min(92vw,400px)] rounded-2xl border border-white/50 bg-[#071a2f]/55 px-3 py-2 space-y-1 max-h-28 overflow-y-auto text-white shadow-lg backdrop-blur-md z-30"
+          className="absolute bottom-full left-0 mb-2.5 w-[min(92vw,400px)] rounded-3xl border-2 border-[#003E7E] bg-gradient-to-b from-white to-[#EAF7FF] px-3 py-2 space-y-1 max-h-32 overflow-y-auto text-[#072B52] shadow-[0_5px_0_rgba(0,56,114,0.35),0_10px_22px_rgba(0,42,86,0.18)] z-30"
         >
-          <div className="flex items-center justify-between border-b border-white/20 pb-1">
-            <span className="font-display text-[11px] font-bold text-[#bfe8ff]">
+          <div className="flex items-center justify-between border-b-2 border-[#B9E2FF] pb-1">
+            <span className="font-display text-[11px] font-bold text-[#0B5C9E]">
               💬 Campus Chat Log
             </span>
             <button
               type="button"
               onClick={() => setHistoryOpen(false)}
               aria-label="Hide chat history"
-              className="rounded-full p-0.5 hover:bg-white/15 text-white/80 cursor-pointer"
+              className="cp-btn-ice flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-extrabold cursor-pointer"
             >
+              <span>Close</span>
               <ChevronDown className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -416,11 +417,11 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
               return (
                 <div
                   key={c.chatId}
-                  className="flex flex-col gap-0.5 rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-2.5 py-1.5 text-white"
+                  className="flex flex-col gap-0.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-[#064E3B]"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-100">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-800">
                     <span className="truncate">{c.senderName}</span>
-                    <span className="font-mono-tabular text-[9px] text-emerald-100/60 shrink-0">
+                    <span className="font-mono-tabular text-[9px] text-emerald-700 shrink-0">
                       {timeLabel}
                     </span>
                   </div>
@@ -446,14 +447,14 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
                           <span
                             key={idx}
                             className={`flex-1 rounded-full transition-colors ${
-                              active ? 'bg-emerald-300' : 'bg-white/20'
+                              active ? 'bg-emerald-500' : 'bg-emerald-200'
                             }`}
                             style={{ height: `${Math.max(22, h)}%` }}
                           />
                         );
                       })}
                     </div>
-                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-100/70 shrink-0">
+                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-800 shrink-0">
                       {formatAudioSeconds(c.audioDurationMs)}
                     </span>
                   </div>
@@ -464,17 +465,17 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
             return (
               <div
                 key={c.chatId}
-                className="flex items-baseline justify-between gap-2 rounded-xl bg-white/10 px-2 py-1 text-[11px] leading-snug text-white"
+                className="flex items-baseline justify-between gap-2 rounded-xl border border-[#B9E2FF] bg-white/80 px-2 py-1 text-[11px] leading-snug text-[#072B52]"
               >
                 <div className="min-w-0 break-words">
                   <span
-                    className="font-extrabold text-[#9be7ff]"
+                    className="font-extrabold text-[#0074D9]"
                   >
                     {c.senderName.split(' ')[0]}:{' '}
                   </span>
-                  <span className="font-bold">{c.message}</span>
+                  <span className="font-bold text-[#123B62]">{c.message}</span>
                 </div>
-                <span className="font-mono-tabular text-[9px] font-bold text-white/55 shrink-0">
+                <span className="font-mono-tabular text-[9px] font-bold text-[#5B7F9E] shrink-0">
                   {timeLabel}
                 </span>
               </div>
