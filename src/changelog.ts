@@ -87,6 +87,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'The sky follows the real Ålesund sun, moon, and stars, and campus time runs at real speed.',
           'Night now looks like night: mist, rain, and overcast no longer wash the campus in daylight.',
           'After dark the windows and street lamps glow, with warm light pools on the ground.',
+          'Meteor strays and full showers streak across the Ålesund sky, flare on impact, and leave glowing meteorites and craters on campus.',
           'Play Mode actions, jumping, and selection feel more deliberate.',
           'Logged-off players disappear from campus instead of lingering as frozen characters.',
           'Signing in retires the old guest character, so only your account character remains.',

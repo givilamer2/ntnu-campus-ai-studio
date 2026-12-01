@@ -8,13 +8,14 @@ import {
   CAMPUS_TREES,
   PARKED_CARS,
   ROUNDABOUT_CENTER,
+  isPointOnRoad,
 } from '../sim/campusData';
 import {
   BUILD_CATALOG_MAP,
   getTerrainHeightAt,
   isValidBuildSpot,
 } from '../sim/buildCatalog';
-import { fjordShorelineX } from '../sim/collision';
+import { fjordShorelineX, isWaterPoint, resolveCircleVsOBB } from '../sim/collision';
 import {
   canExitSetupCabin,
   deletedEntityCheck,
@@ -163,6 +164,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const bubbleDomRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const playerDomRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const meteorNoticeRef = useRef<HTMLDivElement | null>(null);
 
   // Mutable refs so React UI updates never tear down WebGL
   const isPlayingRef = useRef(isPlaying);
@@ -1179,6 +1181,512 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       for (const layer of starLayers) {
         layer.material.opacity = opacity * layer.baseOpacity;
         layer.points.visible = opacity > 0.01;
+      }
+    };
+
+    // =========================================================
+    // 0b. METEOR FALLS — strays and showers, with impact craters
+    // =========================================================
+    const meteorRoot = new THREE.Group();
+    meteorRoot.frustumCulled = false;
+    scene.add(meteorRoot);
+
+    const meteorUp = new THREE.Vector3(0, 1, 0);
+    const meteorTailDir = new THREE.Vector3();
+    const meteorHeadGeo = new THREE.SphereGeometry(0.72, 10, 8);
+    const meteorOuterGeo = new THREE.CylinderGeometry(0.035, 1.25, 1, 7, 1, true);
+    meteorOuterGeo.translate(0, 0.5, 0);
+    const meteorInnerGeo = new THREE.CylinderGeometry(0.012, 0.46, 1, 6, 1, true);
+    meteorInnerGeo.translate(0, 0.5, 0);
+
+    interface MeteorFlight {
+      group: THREE.Group;
+      head: THREE.Mesh;
+      headMat: THREE.MeshBasicMaterial;
+      outerTrail: THREE.Mesh;
+      outerMat: THREE.MeshBasicMaterial;
+      innerTrail: THREE.Mesh;
+      innerMat: THREE.MeshBasicMaterial;
+      glow: THREE.Sprite;
+      glowMat: THREE.SpriteMaterial;
+      start: THREE.Vector3;
+      end: THREE.Vector3;
+      startedAt: number;
+      duration: number;
+      size: number;
+      arc: number;
+      active: boolean;
+    }
+
+    const meteorFlights: MeteorFlight[] = [];
+    for (let i = 0; i < 6; i++) {
+      const group = new THREE.Group();
+      const headMat = new THREE.MeshBasicMaterial({
+        color: 0xfff7d8,
+        transparent: true,
+        opacity: 1,
+        fog: false,
+        toneMapped: false,
+      });
+      const head = new THREE.Mesh(meteorHeadGeo, headMat);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0xff7a24,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        fog: false,
+        toneMapped: false,
+      });
+      const outerTrail = new THREE.Mesh(meteorOuterGeo, outerMat);
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: 0xfff2c0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        fog: false,
+        toneMapped: false,
+      });
+      const innerTrail = new THREE.Mesh(meteorInnerGeo, innerMat);
+      const glowMat = new THREE.SpriteMaterial({
+        map: starTexture,
+        color: 0xffd66a,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+        toneMapped: false,
+      });
+      const glow = new THREE.Sprite(glowMat);
+      glow.renderOrder = 3;
+      group.add(head, outerTrail, innerTrail, glow);
+      group.visible = false;
+      meteorRoot.add(group);
+      meteorFlights.push({
+        group,
+        head,
+        headMat,
+        outerTrail,
+        outerMat,
+        innerTrail,
+        innerMat,
+        glow,
+        glowMat,
+        start: new THREE.Vector3(),
+        end: new THREE.Vector3(),
+        startedAt: 0,
+        duration: 1,
+        size: 1,
+        arc: 0,
+        active: false,
+      });
+    }
+
+    const impactRingGeo = new THREE.RingGeometry(0.62, 0.9, 28);
+    impactRingGeo.rotateX(-Math.PI / 2);
+    const impactCraterGeo = new THREE.RingGeometry(0.55, 2.3, 28);
+    impactCraterGeo.rotateX(-Math.PI / 2);
+    const impactRockGeo = new THREE.DodecahedronGeometry(0.45, 0);
+    const impactRockSmallGeo = new THREE.IcosahedronGeometry(0.22, 0);
+    const impactSparkCount = 22;
+
+    interface MeteorImpact {
+      group: THREE.Group;
+      flash: THREE.Sprite;
+      flashMat: THREE.SpriteMaterial;
+      ring: THREE.Mesh;
+      ringMat: THREE.MeshBasicMaterial;
+      sparks: THREE.Points;
+      sparkMat: THREE.PointsMaterial;
+      sparkPositions: Float32Array;
+      sparkVelocities: Float32Array;
+      rockGroup: THREE.Group;
+      rockMats: THREE.MeshStandardMaterial[];
+      crater: THREE.Mesh;
+      craterMat: THREE.MeshBasicMaterial;
+      glow: THREE.Sprite;
+      glowMat: THREE.SpriteMaterial;
+      light: THREE.PointLight;
+      startedAt: number;
+      active: boolean;
+    }
+
+    const meteorImpacts: MeteorImpact[] = [];
+    for (let i = 0; i < 4; i++) {
+      const group = new THREE.Group();
+      const flashMat = new THREE.SpriteMaterial({
+        map: starTexture,
+        color: 0xfff2c7,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+        toneMapped: false,
+      });
+      const flash = new THREE.Sprite(flashMat);
+      flash.position.y = 1.35;
+      flash.scale.setScalar(0.01);
+      group.add(flash);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xffc56d,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        fog: false,
+        toneMapped: false,
+      });
+      const ring = new THREE.Mesh(impactRingGeo, ringMat);
+      ring.position.y = 0.08;
+      group.add(ring);
+
+      const craterMat = new THREE.MeshBasicMaterial({
+        color: 0x26170d,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const crater = new THREE.Mesh(impactCraterGeo, craterMat);
+      crater.position.y = 0.045;
+      group.add(crater);
+
+      const sparkPositions = new Float32Array(impactSparkCount * 3);
+      const sparkVelocities = new Float32Array(impactSparkCount * 3);
+      const sparkGeo = new THREE.BufferGeometry();
+      sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPositions, 3));
+      const sparkMat = new THREE.PointsMaterial({
+        color: 0xffb35c,
+        size: 0.32,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+        toneMapped: false,
+      });
+      const sparks = new THREE.Points(sparkGeo, sparkMat);
+      sparks.frustumCulled = false;
+      group.add(sparks);
+
+      const rockGroup = new THREE.Group();
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: 0x4a423b,
+        roughness: 0.82,
+        metalness: 0.15,
+        emissive: 0xff5b16,
+        emissiveIntensity: 0.35,
+      });
+      const bigRock = new THREE.Mesh(impactRockGeo, rockMat);
+      bigRock.position.y = 0.52;
+      bigRock.scale.set(1.1, 0.82, 1);
+      const smallRockA = new THREE.Mesh(impactRockSmallGeo, rockMat);
+      smallRockA.position.set(0.54, 0.3, 0.18);
+      const smallRockB = new THREE.Mesh(impactRockSmallGeo, rockMat);
+      smallRockB.position.set(-0.38, 0.26, -0.42);
+      smallRockB.scale.setScalar(0.8);
+      rockGroup.add(bigRock, smallRockA, smallRockB);
+      rockGroup.visible = false;
+      group.add(rockGroup);
+
+      const glowMat = new THREE.SpriteMaterial({
+        map: starTexture,
+        color: 0xff8a35,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+        toneMapped: false,
+      });
+      const glow = new THREE.Sprite(glowMat);
+      glow.position.y = 0.48;
+      glow.scale.setScalar(3.4);
+      group.add(glow);
+
+      const light = new THREE.PointLight(0xff7b2e, 0, 32, 2);
+      light.position.y = 2.2;
+      group.add(light);
+
+      group.visible = false;
+      scene.add(group);
+      meteorImpacts.push({
+        group,
+        flash,
+        flashMat,
+        ring,
+        ringMat,
+        sparks,
+        sparkMat,
+        sparkPositions,
+        sparkVelocities,
+        rockGroup,
+        rockMats: [rockMat],
+        crater,
+        craterMat,
+        glow,
+        glowMat,
+        light,
+        startedAt: 0,
+        active: false,
+      });
+    }
+
+    let nextMeteorShowerAt = 5.5;
+    let showerMeteorsLeft = 0;
+    let nextShowerMeteorAt = 0;
+    let showerEndsAt = 0;
+    let nextStrayMeteorAt = 12 + Math.random() * 8;
+    let meteorPlayIntroDone = false;
+    let meteorNoticeHideTimer = 0;
+
+    const announceMeteorShower = () => {
+      const notice = meteorNoticeRef.current;
+      if (!notice) return;
+      notice.textContent = '🌠 Meteor shower over campus — look up!';
+      notice.style.opacity = '1';
+      if (meteorNoticeHideTimer) window.clearTimeout(meteorNoticeHideTimer);
+      meteorNoticeHideTimer = window.setTimeout(() => {
+        if (meteorNoticeRef.current) meteorNoticeRef.current.style.opacity = '0';
+        meteorNoticeHideTimer = 0;
+      }, 5500);
+    };
+
+    const isClearMeteorImpactSpot = (x: number, z: number): boolean => {
+      const margin = CAMPUS_HALF_SIZE - 10;
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+      if (Math.abs(x) > margin || Math.abs(z) > margin) return false;
+      if (isWaterPoint(x, z)) return false;
+      if (isPointOnRoad(x, z, 2.6)) return false;
+      const hitboxes = simRef.current.hitboxes;
+      const clearance = 2.2;
+      for (let i = 0; i < hitboxes.length; i++) {
+        const hb = hitboxes[i];
+        if (!hb.solidForWalkers) continue;
+        if (hb.shape === 'obb') {
+          if (
+            resolveCircleVsOBB(
+              x,
+              z,
+              clearance,
+              hb.x,
+              hb.z,
+              hb.halfW,
+              hb.halfD,
+              hb.angle,
+            )
+          ) {
+            return false;
+          }
+        } else if (Math.hypot(x - hb.x, z - hb.z) < hb.radius + clearance) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const pickMeteorImpactSpot = (): { x: number; y: number; z: number } => {
+      const focusX = controls.target.x;
+      const focusZ = controls.target.z;
+      for (let attempt = 0; attempt < 36; attempt++) {
+        const x = Math.max(
+          -(CAMPUS_HALF_SIZE - 12),
+          Math.min(
+            CAMPUS_HALF_SIZE - 12,
+            focusX + (Math.random() * 2 - 1) * 72,
+          ),
+        );
+        const z = Math.max(
+          -(CAMPUS_HALF_SIZE - 12),
+          Math.min(
+            CAMPUS_HALF_SIZE - 12,
+            focusZ + (Math.random() * 2 - 1) * 66,
+          ),
+        );
+        if (isClearMeteorImpactSpot(x, z)) {
+          return { x, y: getTerrainHeightAt(x, z), z };
+        }
+      }
+      return { x: 48, y: getTerrainHeightAt(48, 22), z: 22 };
+    };
+
+    const spawnMeteor = (nowSec: number) => {
+      const flight = meteorFlights.find((m) => !m.active);
+      if (!flight) return;
+      const target = pickMeteorImpactSpot();
+      flight.end.set(target.x, target.y, target.z);
+      flight.start.set(
+        target.x + (Math.random() * 2 - 1) * 52,
+        165 + Math.random() * 95,
+        target.z + (Math.random() * 2 - 1) * 46,
+      );
+      flight.size = 0.7 + Math.random() * 0.85;
+      flight.duration = 1.05 + Math.random() * 0.75;
+      flight.arc = (Math.random() * 2 - 1) * 10;
+      flight.startedAt = nowSec;
+      flight.active = true;
+      flight.group.position.copy(flight.start);
+      meteorTailDir.subVectors(flight.start, flight.end).normalize();
+      flight.group.quaternion.setFromUnitVectors(meteorUp, meteorTailDir);
+      flight.head.scale.setScalar(flight.size);
+      flight.outerTrail.scale.set(
+        flight.size * 1.35,
+        9 + flight.size * 9,
+        flight.size * 1.35,
+      );
+      flight.innerTrail.scale.set(
+        flight.size * 0.95,
+        6 + flight.size * 7,
+        flight.size * 0.95,
+      );
+      flight.glow.scale.setScalar(14 * flight.size);
+      flight.headMat.opacity = 1;
+      flight.outerMat.opacity = 0.62;
+      flight.innerMat.opacity = 0.92;
+      flight.glowMat.opacity = 0.82;
+      flight.group.visible = true;
+    };
+
+    const triggerMeteorImpact = (x: number, z: number, nowSec: number) => {
+      const fx = meteorImpacts.find((m) => !m.active);
+      if (!fx) return;
+      fx.active = true;
+      fx.startedAt = nowSec;
+      fx.group.position.set(x, getTerrainHeightAt(x, z), z);
+      fx.group.visible = true;
+      fx.flash.scale.setScalar(4);
+      fx.flashMat.opacity = 1;
+      fx.ring.scale.setScalar(0.9);
+      fx.ringMat.opacity = 0.9;
+      fx.craterMat.opacity = 0.48;
+      fx.crater.scale.setScalar(0.9);
+      fx.rockGroup.visible = true;
+      fx.rockGroup.scale.setScalar(0.08);
+      fx.rockGroup.rotation.set(0, Math.random() * Math.PI, 0);
+      for (const mat of fx.rockMats) mat.emissiveIntensity = 0.8;
+      fx.glowMat.opacity = 0.85;
+      fx.light.intensity = 55;
+      fx.sparkMat.opacity = 1;
+      for (let i = 0; i < impactSparkCount; i++) {
+        fx.sparkPositions[i * 3] = 0;
+        fx.sparkPositions[i * 3 + 1] = 0.35;
+        fx.sparkPositions[i * 3 + 2] = 0;
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 2 + Math.random() * 12;
+        fx.sparkVelocities[i * 3] = Math.cos(angle) * speed;
+        fx.sparkVelocities[i * 3 + 1] = 2 + Math.random() * 11;
+        fx.sparkVelocities[i * 3 + 2] = Math.sin(angle) * speed;
+      }
+      (fx.sparks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    };
+
+    const updateMeteorFalls = (nowSec: number, dt: number) => {
+      // Guarantee the first shower arrives shortly after entering the campus,
+      // even if the title screen has been open for a while.
+      if (!meteorPlayIntroDone && isPlayingRef.current) {
+        meteorPlayIntroDone = true;
+        nextMeteorShowerAt = Math.min(nextMeteorShowerAt, nowSec + 2.2);
+        nextStrayMeteorAt = Math.min(nextStrayMeteorAt, nowSec + 2.2);
+      }
+      if (nowSec >= nextMeteorShowerAt) {
+        showerMeteorsLeft = 5 + Math.floor(Math.random() * 4);
+        nextShowerMeteorAt = nowSec;
+        showerEndsAt = nowSec + 7.5;
+        nextMeteorShowerAt = nowSec + 34 + Math.random() * 22;
+        nextStrayMeteorAt = Math.max(
+          nextStrayMeteorAt,
+          showerEndsAt + 8 + Math.random() * 8,
+        );
+        announceMeteorShower();
+      }
+
+      if (
+        showerMeteorsLeft > 0 &&
+        nowSec >= nextShowerMeteorAt &&
+        nowSec <= showerEndsAt
+      ) {
+        if (meteorFlights.some((m) => !m.active)) {
+          spawnMeteor(nowSec);
+          showerMeteorsLeft -= 1;
+        } else {
+          showerMeteorsLeft = 0;
+        }
+        nextShowerMeteorAt = nowSec + 0.35 + Math.random() * 0.75;
+      } else if (showerMeteorsLeft <= 0 && nowSec >= nextStrayMeteorAt) {
+        if (meteorFlights.some((m) => !m.active)) spawnMeteor(nowSec);
+        nextStrayMeteorAt = nowSec + 14 + Math.random() * 12;
+      }
+
+      for (const flight of meteorFlights) {
+        if (!flight.active) continue;
+        const t = (nowSec - flight.startedAt) / flight.duration;
+        if (t >= 1) {
+          triggerMeteorImpact(flight.end.x, flight.end.z, nowSec);
+          flight.active = false;
+          flight.group.visible = false;
+          continue;
+        }
+        const eased = t * t;
+        const arc = Math.sin(t * Math.PI) * flight.arc;
+        flight.group.position.set(
+          flight.start.x + (flight.end.x - flight.start.x) * eased + arc,
+          flight.start.y + (flight.end.y - flight.start.y) * eased,
+          flight.start.z + (flight.end.z - flight.start.z) * eased,
+        );
+        const fade = Math.min(1, t / 0.07) * Math.min(1, (1 - t) / 0.1);
+        flight.headMat.opacity = Math.max(0.1, fade);
+        flight.outerMat.opacity = 0.62 * fade;
+        flight.innerMat.opacity = 0.92 * fade;
+        flight.glowMat.opacity = 0.82 * fade;
+        const pulse = 1 + Math.sin(nowSec * 22 + flight.size * 10) * 0.18;
+        flight.glow.scale.setScalar(14 * flight.size * pulse);
+      }
+
+      for (const fx of meteorImpacts) {
+        if (!fx.active) continue;
+        const age = nowSec - fx.startedAt;
+        if (age > 44) {
+          fx.active = false;
+          fx.group.visible = false;
+          continue;
+        }
+        if (age < 0.32) {
+          fx.flashMat.opacity = 1 - age / 0.32;
+          fx.flash.scale.setScalar(4 + age * 36);
+          fx.light.intensity = 55 * (1 - age / 0.32);
+        } else {
+          fx.flashMat.opacity = 0;
+          fx.light.intensity = 0;
+        }
+        fx.ring.scale.setScalar(0.9 + age * 11);
+        fx.ringMat.opacity = Math.max(0, 0.9 - age * 1.7);
+        if (age < 1.1) {
+          for (let i = 0; i < impactSparkCount; i++) {
+            fx.sparkPositions[i * 3] += fx.sparkVelocities[i * 3] * dt;
+            fx.sparkPositions[i * 3 + 1] += fx.sparkVelocities[i * 3 + 1] * dt;
+            fx.sparkPositions[i * 3 + 2] += fx.sparkVelocities[i * 3 + 2] * dt;
+            fx.sparkVelocities[i * 3 + 1] -= 12 * dt;
+          }
+          (fx.sparks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+          fx.sparkMat.opacity = 1 - age / 1.1;
+        } else {
+          fx.sparkMat.opacity = 0;
+        }
+        const rockT = Math.min(1, age / 0.28);
+        fx.rockGroup.scale.setScalar(0.08 + 0.92 * rockT);
+        fx.rockGroup.rotation.y += dt * 0.16;
+        const rockFade = Math.max(0, Math.min(1, (44 - age) / 6));
+        fx.glowMat.opacity =
+          0.65 * rockFade * (0.65 + 0.35 * Math.sin(nowSec * 2.6));
+        fx.craterMat.opacity = 0.48 * Math.max(0, Math.min(1, (44 - age) / 10));
+        for (const mat of fx.rockMats) mat.emissiveIntensity = 0.65 * rockFade;
       }
     };
 
@@ -4210,6 +4718,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
       }
 
+      // Meteor strays, showers, and lingering impact glow.
+      updateMeteorFalls(elapsedSec, dt);
+
       // Animate Weather Particles & Rain Puddle Ripples centered around camera focus
       const focusX = controls.target.x;
       const focusZ = controls.target.z;
@@ -5228,6 +5739,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     return () => {
       disposed = true;
       clearPendingHold();
+      if (meteorNoticeHideTimer) window.clearTimeout(meteorNoticeHideTimer);
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       ro.disconnect();
@@ -5276,6 +5788,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
               ? 'cursor-move'
               : 'cursor-grab active:cursor-grabbing'
         }`}
+      />
+
+      {/* Brief sky event notice: meteors are intentionally visible from any camera angle. */}
+      <div
+        ref={meteorNoticeRef}
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none absolute left-1/2 top-28 z-10 -translate-x-1/2 rounded-full border-2 border-[#FFE45E] bg-[#072B52]/90 px-3.5 py-1.5 text-center text-xs font-extrabold text-white opacity-0 shadow-[0_3px_0_rgba(0,21,46,0.35)] transition-opacity duration-500 sm:text-sm"
       />
 
       {/* Projected 3D-to-Screen Play Mode Badges & Special Human Chat Bubbles */}
