@@ -6,6 +6,16 @@ interface ChangelogModalProps {
   onClose: () => void;
 }
 
+function formatReleaseDate(date: string): string {
+  const parsed = new Date(`${date}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return parsed.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -39,7 +49,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
             type="button"
             onClick={onClose}
             aria-label="Close changelog"
-            className="cp-btn-ice shrink-0 cursor-pointer rounded-full p-1.5"
+            className="cp-btn-ice flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full p-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -59,7 +69,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                       {entry.title}
                     </span>
                     <span className="mt-0.5 block text-[10px] font-bold text-[#0b5a86]/75">
-                      {entry.date}
+                      {formatReleaseDate(entry.date)}
                     </span>
                   </span>
                   <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-70 transition-transform group-open:rotate-180" />
