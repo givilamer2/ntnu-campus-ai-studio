@@ -242,7 +242,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         {/* Play Mode Compact Student Badge, Needs & Indoor Floor Switcher */}
         {playModeActive && localPlayer && (
           <div className="flex items-center gap-2 flex-wrap border-t-2 border-[#004A94]/15 pt-1.5 w-full">
-            <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <span
                 className="w-6 h-6 rounded-full border-2 border-[#003E7E] flex items-center justify-center shrink-0 relative overflow-hidden shadow-sm"
                 style={{ backgroundColor: localPlayer.appearance.jacketColor }}
