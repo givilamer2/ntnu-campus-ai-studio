@@ -23,6 +23,8 @@ import { VendingTycoonModal } from '../components/VendingTycoonModal';
 import { VersionBadge } from '../components/VersionBadge';
 import { WardrobeTentModal } from '../components/WardrobeTentModal';
 import { useCampusBackendSync } from './useCampusBackendSync';
+import { useGameplayState } from './useGameplayState';
+import { useLiveAlesundClock } from './useLiveAlesundClock';
 import { useNpcRoutineDirector } from './useNpcRoutineDirector';
 import {
   fetchGemmaHealth,
@@ -30,7 +32,7 @@ import {
   type GemmaModelId,
 } from '../services/gemmaNpcService';
 import { soundFx } from '../services/soundFx';
-import { getAlesundDateLabel, getAlesundMinuteOfDay, getSkyState } from '../services/astronomy';
+import { getAlesundMinuteOfDay, getSkyState } from '../services/astronomy';
 import { fetchAlesundWeather } from '../services/weatherService';
 import {
   applyGemmaConversation,
@@ -154,11 +156,7 @@ export function CampusGame() {
   const [isPlaying, setIsPlaying] = useState(
     autostart || Boolean(initialSavedSessionRef.current),
   );
-  const [liveSkyLabel, setLiveSkyLabel] = useState(() => formatSimTime(getAlesundMinuteOfDay()));
-  const [liveDateLabel, setLiveDateLabel] = useState(() => getAlesundDateLabel());
-  const [liveSkyIsNight, setLiveSkyIsNight] = useState(
-    () => getSkyState(new Date()).sun.altitude < -2,
-  );
+  const { liveSkyLabel, liveDateLabel, liveSkyIsNight } = useLiveAlesundClock(simRef);
   const [zenMode, setZenMode] = useState(false);
   const [storiesOpen, setStoriesOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -182,7 +180,8 @@ export function CampusGame() {
   const greetNpcHandlerRef = useRef<((npcId: string) => void) | null>(null);
 
   // Expanded Campus Gameplay State (Vending Tycoon, Pimp My Car, Freight, Romance, Arcade)
-  const [gameplay, setGameplay] = useState<CampusGameplayState>(() => loadGameplayState('default'));
+  const { gameplay, setGameplay, carTuningRef, drivingTelemetryRef, gtaStateRef, waypointTargetRef, datePartnerNpcIdRef } =
+    useGameplayState();
   const [chatNpcId, setChatNpcId] = useState<string | null>(null);
   const [vendingModalOpen, setVendingModalOpen] = useState(false);
   const [vendingFocusId, setVendingFocusId] = useState<string | null>(null);
@@ -198,50 +197,6 @@ export function CampusGame() {
     arriveDist: number;
     onArrive: () => void;
   } | null>(null);
-
-  const carTuningRef = useRef<CarTuningConfig>(gameplay.carTuning);
-  carTuningRef.current = gameplay.carTuning;
-  const drivingTelemetryRef = useRef<DrivingTelemetry>(createInitialDrivingTelemetry('automatic'));
-  const gtaStateRef = useRef<GtaState>(createInitialGtaState());
-  const waypointTargetRef = useRef<{ x: number; z: number; color: number } | null>(null);
-  const datePartnerNpcIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    saveGameplayState('default', gameplay);
-  }, [gameplay]);
-
-  // Keep 3D waypoint beacon & active date partner ref synced
-  useEffect(() => {
-    datePartnerNpcIdRef.current = gameplay.activeDate?.npcId ?? null;
-    if (gameplay.activeDelivery) {
-      const d = gameplay.activeDelivery;
-      waypointTargetRef.current =
-        d.phase === 'to_pickup'
-          ? { x: d.route.pickupX, z: d.route.pickupZ, color: 0xfacc15 }
-          : { x: d.route.dropoffX, z: d.route.dropoffZ, color: 0x34d399 };
-    } else if (gameplay.activeDate) {
-      const venue = DATE_VENUES.find((v) => v.id === gameplay.activeDate?.venueId);
-      waypointTargetRef.current = venue ? { x: venue.x, z: venue.z, color: 0xf472b6 } : null;
-    } else {
-      waypointTargetRef.current = null;
-    }
-  }, [gameplay.activeDelivery, gameplay.activeDate]);
-
-  useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      const liveMinute = getAlesundMinuteOfDay();
-      // Keep NPC routines and the planner clock aligned with the real HUD clock
-      // even after the tab has been backgrounded.
-      simRef.current.simMinuteOfDay = liveMinute;
-      setLiveSkyLabel(formatSimTime(liveMinute));
-      setLiveDateLabel(getAlesundDateLabel());
-      setLiveSkyIsNight(getSkyState(now).sun.altitude < -2);
-    };
-    update();
-    const timer = window.setInterval(update, 30000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   // Real Ålesund live weather sync state (default ON)
   const [alesundLiveWeather, setAlesundLiveWeather] = useState(true);
