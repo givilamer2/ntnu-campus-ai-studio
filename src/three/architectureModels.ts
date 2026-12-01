@@ -1719,16 +1719,14 @@ export function buildStreetDetailsGroup(): THREE.Group {
   lampHaloCtx.fillRect(0, 0, 64, 64);
   const lampHaloTex = new THREE.CanvasTexture(lampHaloCanvas);
   lampHaloTex.colorSpace = THREE.SRGBColorSpace;
-  const lampHaloMat = new THREE.SpriteMaterial({
-    map: lampHaloTex,
-    color: 0xffc46b,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
+  // One instanced draw call for all ground pools instead of 12 separate meshes.
   const lampPoolGeo = new THREE.CircleGeometry(2.35, 20);
-  lampSpots.forEach(([lx, lz], i) => {
+  const lampPoolInst = new THREE.InstancedMesh(lampPoolGeo, lampGlowMat, lampSpots.length);
+  const poolQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+  const haloScale = new THREE.Vector3(2.4, 2.4, 1);
+  const haloPositions = new Float32Array(lampSpots.length * 3);
+  for (let i = 0; i < lampSpots.length; i++) {
+    const [lx, lz] = lampSpots[i];
     pos.set(lx, 2.2, lz);
     mat4.compose(pos, quat, scale);
     lampPoleInst.setMatrixAt(i, mat4);
@@ -1736,22 +1734,69 @@ export function buildStreetDetailsGroup(): THREE.Group {
     mat4.compose(pos, quat, scale);
     lampBulbInst.setMatrixAt(i, mat4);
 
-    const pool = new THREE.Mesh(lampPoolGeo, lampGlowMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(lx, 0.055, lz);
-    group.add(pool);
+    pos.set(lx, 0.055, lz);
+    mat4.compose(pos, poolQuat, scale);
+    lampPoolInst.setMatrixAt(i, mat4);
 
-    const halo = new THREE.Sprite(lampHaloMat);
-    halo.position.set(lx, 4.45, lz);
-    halo.scale.set(2.4, 2.4, 1);
-    group.add(halo);
-  });
+    haloPositions[i * 3] = lx;
+    haloPositions[i * 3 + 1] = 4.45;
+    haloPositions[i * 3 + 2] = lz;
+  }
   lampPoleInst.instanceMatrix.needsUpdate = true;
   lampBulbInst.instanceMatrix.needsUpdate = true;
-  group.add(lampPoleInst, lampBulbInst);
+  lampPoolInst.instanceMatrix.needsUpdate = true;
+  lampPoolInst.visible = false;
+  lampPoolInst.frustumCulled = false;
+
+  // One instanced, camera-facing quad for all 12 halos instead of 12 sprites.
+  const lampHaloInst = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1),
+    // SpriteMaterial cannot be instanced; a camera-billboarded basic material
+    // reproduces the old sprite look in a single draw call.
+    new THREE.MeshBasicMaterial({
+      map: lampHaloTex,
+      color: 0xffc46b,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }),
+    lampSpots.length,
+  );
+  lampHaloInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  lampHaloInst.visible = false;
+  lampHaloInst.frustumCulled = false;
+  const haloQuatCache = new THREE.Quaternion(0, 0, 0, 2);
+  const haloPos = new THREE.Vector3();
+  const updateLampHaloBillboards = (cameraQuat: THREE.Quaternion) => {
+    // Halos are static in the world; only the billboard rotation tracks the camera.
+    if (
+      cameraQuat.x === haloQuatCache.x &&
+      cameraQuat.y === haloQuatCache.y &&
+      cameraQuat.z === haloQuatCache.z &&
+      cameraQuat.w === haloQuatCache.w
+    ) {
+      return;
+    }
+    haloQuatCache.copy(cameraQuat);
+    for (let i = 0; i < lampSpots.length; i++) {
+      haloPos.set(haloPositions[i * 3], haloPositions[i * 3 + 1], haloPositions[i * 3 + 2]);
+      mat4.compose(haloPos, cameraQuat, haloScale);
+      lampHaloInst.setMatrixAt(i, mat4);
+    }
+    lampHaloInst.instanceMatrix.needsUpdate = true;
+  };
+  lampHaloInst.onBeforeRender = (_renderer, _scene, camera) => {
+    updateLampHaloBillboards(camera.quaternion);
+  };
+
+  group.add(lampPoleInst, lampBulbInst, lampPoolInst, lampHaloInst);
   group.userData.lampGlowMaterial = lampGlowMat;
-  group.userData.lampHaloMaterial = lampHaloMat;
+  group.userData.lampHaloMaterial = lampHaloInst.material;
   group.userData.lampBulbMaterial = lampBulbMat;
+  group.userData.lampGlowMesh = lampPoolInst;
+  group.userData.lampHaloMesh = lampHaloInst;
 
   // 2. Ankeret Plaza Bistro Tables + Coffee Mugs
   const tableSpots: [number, number][] = [
