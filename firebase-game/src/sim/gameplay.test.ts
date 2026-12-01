@@ -29,6 +29,7 @@ import {
 } from './gameplayStore';
 import { MBTI_VOICE_HINTS, NPC_LORE_BY_INDEX, getNpcLore } from './npcBackstories';
 import {
+  applyRemoteWorldSummary,
   createInitialSimulation,
   executePlayerInteraction,
   exitIndoorBuilding,
@@ -41,12 +42,81 @@ import {
   BIKE_ROUTE_POINTS,
   BUS_LANE_POINTS,
   CAR_EAST_LANE_POINTS,
+  CAMPUS_HALF_SIZE,
   CAMPUS_NAV_NODES,
   buildCampusHitboxes,
   isPointOnRoad,
 } from './campusData';
 import { isWaterPoint, resolveWalkerAtPoint } from './collision';
 import { buildInteriorCatalog } from './interiorCatalog';
+
+test('world summary rejects malformed and out-of-range rows without poisoning the sim', () => {
+  const sim = createInitialSimulation(778);
+  const before = {
+    tickCount: sim.tickCount,
+    buses: sim.buses.map((bus) => ({ x: bus.x, z: bus.z })),
+    cars: sim.cars.map((car) => ({ x: car.x, z: car.z })),
+    bikes: sim.bikes.map((bike) => ({ x: bike.x, z: bike.z })),
+    npcs: sim.npcs.map((npc) => ({ x: npc.x, z: npc.z })),
+    moved: JSON.stringify(sim.movedEntities),
+    deleted: [...sim.deletedEntityIds],
+  };
+
+  const malformed = JSON.stringify({
+    v: 2,
+    t: 'NaN',
+    et: 'NaN',
+    b: [['NaN', 0, 0, 0, 0, 0, []]],
+    c: [[0, 'NaN', 0, 0, -1]],
+    k: [[0, 0, 'NaN', 0, -1]],
+    n: [['NaN', 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, '', '']],
+    m: { bench_plaza_1: ['NaN', 0] },
+    d: [123],
+  });
+  applyRemoteWorldSummary(sim, { npcSummary: malformed });
+
+  assert.equal(sim.tickCount, before.tickCount);
+  assert.deepEqual(sim.buses.map((bus) => ({ x: bus.x, z: bus.z })), before.buses);
+  assert.deepEqual(sim.cars.map((car) => ({ x: car.x, z: car.z })), before.cars);
+  assert.deepEqual(sim.bikes.map((bike) => ({ x: bike.x, z: bike.z })), before.bikes);
+  assert.deepEqual(sim.npcs.map((npc) => ({ x: npc.x, z: npc.z })), before.npcs);
+  assert.equal(JSON.stringify(sim.movedEntities), before.moved);
+  assert.deepEqual(sim.deletedEntityIds, before.deleted);
+
+  const outOfRange = JSON.stringify({
+    v: 2,
+    b: [[10_000, 0, 0, 0, 0, 0, []]],
+    c: [[0, -10_000, 0, 0, -1]],
+    k: [[0, 0, 10_000, 0, -1]],
+    n: [[10_000, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, '', '']],
+    m: { bench_plaza_1: [10_000, 0] },
+  });
+  applyRemoteWorldSummary(sim, { npcSummary: outOfRange });
+
+  for (const entity of [...sim.buses, ...sim.cars, ...sim.bikes, ...sim.npcs]) {
+    assert.ok(Number.isFinite(entity.x) && Number.isFinite(entity.z), 'entity coordinates stay finite');
+    assert.ok(
+      Math.abs(entity.x) <= CAMPUS_HALF_SIZE && Math.abs(entity.z) <= CAMPUS_HALF_SIZE,
+      'entity coordinates stay inside campus bounds',
+    );
+  }
+  assert.equal(JSON.stringify(sim.movedEntities), before.moved);
+});
+
+test('world summary clears moved entities only for a valid empty map', () => {
+  const sim = createInitialSimulation(779);
+  sim.movedEntities = { bench_plaza_1: { x: 14, z: 39 } };
+
+  applyRemoteWorldSummary(sim, { npcSummary: JSON.stringify({ v: 2, m: {} }) });
+  assert.deepEqual(sim.movedEntities, {});
+
+  const moved = { bench_plaza_1: { x: 14, z: 39 } };
+  sim.movedEntities = { ...moved };
+  applyRemoteWorldSummary(sim, {
+    npcSummary: JSON.stringify({ v: 2, m: { bench_plaza_1: ['NaN', 0] } }),
+  });
+  assert.deepEqual(sim.movedEntities, moved);
+});
 
 test('drivingPhysics: automatic shifts up through gears under throttle and reverses under brake', () => {
   const tel = createInitialDrivingTelemetry('automatic');

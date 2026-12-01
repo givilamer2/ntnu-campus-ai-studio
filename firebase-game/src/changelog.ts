@@ -32,6 +32,44 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'world-summary-hardening',
+    date: '2026-12-01',
+    title: 'Reject poisoned world summaries',
+    source: 'mission',
+    request:
+      'Harden the remote world-summary parser so a malicious or corrupt public `campus_worlds` payload cannot poison every client.',
+    groups: [
+      {
+        heading: 'Input validation',
+        items: [
+          'Clock, day, weather, and campus event are accepted only when valid; unknown weather/event strings are ignored.',
+          'Every NPC, bus, car, bike, and moved-entity row must be the expected array shape with finite, in-bounds coordinates; otherwise that row is skipped.',
+          'Velocities, state timers, mood/state indexes, route indexes, seats, and passenger ids are clamped or wrapped; thought and speech text is length-capped.',
+          'Deleted ids are validated and capped at 160; moved-entity maps at 120 entries; legacy NPC rows at 100 and passenger lists at 30.',
+        ],
+      },
+      {
+        heading: 'Failure handling',
+        items: [
+          'A malformed row no longer aborts or corrupts the rest of an otherwise valid summary — the other rows still apply.',
+          'An empty moved-entity map is still the routine “nothing moved” payload and clears state; a map whose entries are all invalid keeps the previous placements.',
+          'The local AI narrative is still restored after a remote snapshot, so snapshot sync does not overwrite the director’s will/thought.',
+        ],
+      },
+      {
+        heading: 'Tests',
+        items: [
+          'New regression feeds NaN strings and 10,000-unit coordinates through buses, cars, bikes, NPCs, moved entities, and deleted ids: the sim stays finite, in bounds, and unchanged where rows are rejected.',
+          'Second regression covers empty-map clearing versus malformed-map preservation; Firebase sim + gameplay now 48/48.',
+          'Integrated from feat/backend (`251c944`, `3858025`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Harden remote world-summary parsing' },
+    ],
+  },
+  {
     id: 'defect-hardening',
     date: '2026-12-01',
     title: 'Session, control, and offline defect hardening',
@@ -134,7 +172,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     ],
     commits: [
       { sha: 'f6a1d16', subject: 'Cap NPC AI sessions at two' },
-      { sha: 'HEAD', subject: 'Align NPC concurrency defaults with the two-slot cap' },
+      { sha: 'aadcd6c', subject: 'Align NPC concurrency defaults with the two-slot cap' },
     ],
   },
   {

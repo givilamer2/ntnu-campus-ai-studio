@@ -4788,6 +4788,49 @@ export function serializeWorldSummary(state: SimulationState): string {
   return JSON.stringify(frame).slice(0, 24000);
 }
 
+const REMOTE_WEATHERS = new Set<WeatherType>([
+  'sun',
+  'breeze',
+  'overcast',
+  'golden',
+  'rain',
+  'snow',
+  'aurora',
+]);
+const REMOTE_EVENTS = new Set<CampusEventType>([
+  'normal',
+  'coffee_rush',
+  'lecture_bell',
+  'regatta',
+  'bus_arrival',
+]);
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isRemoteCoord = (value: unknown): value is number =>
+  isFiniteNumber(value) && Math.abs(value) <= CAMPUS_HALF_SIZE;
+const clampRemoteCoord = (value: number): number =>
+  Math.max(-CAMPUS_HALF_SIZE, Math.min(CAMPUS_HALF_SIZE, value));
+
+function remoteInt(value: unknown, fallback: number, min: number, max: number): number {
+  if (!isFiniteNumber(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function remoteOptionalInt(value: unknown, max: number): number | null {
+  if (!isFiniteNumber(value) || value < 0) return null;
+  return Math.min(max, Math.floor(value));
+}
+
+function remoteText(value: unknown, fallback: string, maxLength: number): string {
+  return typeof value === 'string' ? value.slice(0, maxLength) : fallback;
+}
+
+function remoteRouteIndex(value: unknown, length: number): number {
+  if (!isFiniteNumber(value)) return 0;
+  return ((Math.floor(value) % length) + length) % length;
+}
+
 export function applyRemoteWorldSummary(
   state: SimulationState,
   payload: {
@@ -4799,16 +4842,16 @@ export function applyRemoteWorldSummary(
   },
   smoothBlend = true,
 ): void {
-  if (typeof payload.simMinuteOfDay === 'number') {
-    state.simMinuteOfDay = payload.simMinuteOfDay;
+  if (isFiniteNumber(payload.simMinuteOfDay)) {
+    state.simMinuteOfDay = Math.max(0, Math.min(1439, Math.round(payload.simMinuteOfDay)));
   }
-  if (typeof payload.dayCount === 'number') {
-    state.dayCount = payload.dayCount;
+  if (isFiniteNumber(payload.dayCount)) {
+    state.dayCount = Math.max(0, Math.min(1_000_000, Math.floor(payload.dayCount)));
   }
-  if (payload.weather) {
+  if (payload.weather && REMOTE_WEATHERS.has(payload.weather)) {
     state.weather = payload.weather;
   }
-  if (payload.activeEvent) {
+  if (payload.activeEvent && REMOTE_EVENTS.has(payload.activeEvent)) {
     state.activeEvent = payload.activeEvent;
   }
   if (!payload.npcSummary) return;
@@ -4829,41 +4872,67 @@ export function applyRemoteWorldSummary(
       | Array<{ i: string; x: number; z: number; m: MoodType }>;
 
     if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        const npc = state.npcs.find((n) => n.id === item.i);
+      for (const item of parsed.slice(0, 100)) {
+        if (!item || typeof item !== 'object') continue;
+        const id = remoteText(item.i, '', 80);
+        if (!id || !isRemoteCoord(item.x) || !isRemoteCoord(item.z)) continue;
+        const npc = state.npcs.find((n) => n.id === id);
         if (npc && isOutdoorWalker(npc)) {
           npc.x = item.x;
           npc.z = item.z;
-          if (item.m) npc.mood = item.m;
+          if (typeof item.m === 'string' && (MOODS_ORDER as string[]).includes(item.m)) {
+            npc.mood = item.m as MoodType;
+          }
         }
       }
       return;
     }
 
-    if (typeof parsed.t === 'number') state.tickCount = parsed.t;
-    if (typeof parsed.et === 'number') state.eventTimer = parsed.et;
-    if (Array.isArray(parsed.d)) {
-      applyDeletedEntitiesToState(
-        state,
-        parsed.d.filter((x): x is string => typeof x === 'string'),
-      );
+    if (isFiniteNumber(parsed.t)) {
+      state.tickCount = Math.max(0, Math.min(2_147_483_647, Math.floor(parsed.t)));
     }
-    if (parsed.m && typeof parsed.m === 'object') {
+    if (isFiniteNumber(parsed.et)) {
+      state.eventTimer = Math.max(0, Math.min(3_600, parsed.et));
+    }
+    if (Array.isArray(parsed.d)) {
+      const ids = parsed.d
+        .filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 80)
+        .slice(0, 160);
+      if (ids.length > 0) applyDeletedEntitiesToState(state, ids);
+    }
+    if (parsed.m && typeof parsed.m === 'object' && !Array.isArray(parsed.m)) {
+      const entries = Object.entries(parsed.m);
       const nextMoved: Record<string, { x: number; z: number }> = {};
-      for (const [id, coords] of Object.entries(parsed.m)) {
-        if (Array.isArray(coords) && coords.length >= 2) {
-          nextMoved[id] = { x: Number(coords[0]), z: Number(coords[1]) };
-        }
+      for (const [id, coords] of entries.slice(0, 120)) {
+        if (!id || id.length > 80 || !Array.isArray(coords) || coords.length < 2) continue;
+        if (!isRemoteCoord(coords[0]) || !isRemoteCoord(coords[1])) continue;
+        nextMoved[id] = { x: coords[0], z: coords[1] };
       }
-      state.movedEntities = nextMoved;
-      applyMovedOffsetsToHitboxes(state);
+      // An empty map is the routine "nothing moved" payload and must clear.
+      // If entries were present but none validated, treat the map as malformed
+      // and keep the previous state rather than wiping it.
+      if (entries.length === 0 || Object.keys(nextMoved).length > 0) {
+        state.movedEntities = nextMoved;
+        applyMovedOffsetsToHitboxes(state);
+      }
     }
 
     if (Array.isArray(parsed.b)) {
       for (let i = 0; i < Math.min(parsed.b.length, state.buses.length); i++) {
         const row = parsed.b[i];
-        const bus = state.buses[i];
+        if (!Array.isArray(row) || row.length < 7) continue;
         const [bx, bz, ba, routeIdx, waitT, doors, pIdNums] = row;
+        if (
+          !isRemoteCoord(bx) ||
+          !isRemoteCoord(bz) ||
+          !isFiniteNumber(ba) ||
+          !isFiniteNumber(routeIdx) ||
+          !isFiniteNumber(waitT) ||
+          !Array.isArray(pIdNums)
+        ) {
+          continue;
+        }
+        const bus = state.buses[i];
         const dist = Math.hypot(bx - bus.x, bz - bus.z);
         if (!smoothBlend || dist > 6) {
           bus.x = bx;
@@ -4877,18 +4946,25 @@ export function applyRemoteWorldSummary(
           while (da < -Math.PI) da += Math.PI * 2;
           bus.angle += da * 0.35;
         }
-        bus.routeIndex = routeIdx % BUS_LANE_POINTS.length;
-        bus.stopWaitTimer = waitT;
+        bus.routeIndex = remoteRouteIndex(routeIdx, BUS_LANE_POINTS.length);
+        bus.stopWaitTimer = Math.max(0, Math.min(120, waitT));
         bus.doorsOpen = doors === 1;
-        if (Array.isArray(pIdNums)) {
-          bus.passengerIds = pIdNums.map((num) => `npc_${num}`);
-        }
+        bus.passengerIds = pIdNums
+          .filter(isFiniteNumber)
+          .slice(0, 30)
+          .map((num) => `npc_${Math.max(0, Math.min(9999, Math.floor(num)))}`);
       }
     }
 
     if (Array.isArray(parsed.c)) {
       for (let i = 0; i < Math.min(parsed.c.length, state.cars.length); i++) {
-        const [cx, cz, ca, routeIdx, driverNum] = parsed.c[i];
+        const row = parsed.c[i];
+        if (!Array.isArray(row) || row.length < 4) continue;
+        const [cx, cz, ca, routeIdx, driverNum] = row;
+        if (!isRemoteCoord(cx) || !isRemoteCoord(cz) || !isFiniteNumber(ca) || !isFiniteNumber(routeIdx)) {
+          continue;
+        }
+        if (driverNum !== undefined && (!isFiniteNumber(driverNum) || driverNum < 0)) continue;
         const car = state.cars[i];
         if (car.drivenByPlayerId) continue;
         const dist = Math.hypot(cx - car.x, cz - car.z);
@@ -4904,14 +4980,21 @@ export function applyRemoteWorldSummary(
           while (da < -Math.PI) da += Math.PI * 2;
           car.angle += da * 0.35;
         }
-        car.routeIndex = routeIdx;
-        car.driverId = typeof driverNum === 'number' && driverNum >= 0 ? `npc_${driverNum}` : null;
+        car.routeIndex = Math.max(0, Math.floor(routeIdx));
+        const driver = remoteOptionalInt(driverNum, 9999);
+        car.driverId = driver === null ? null : `npc_${driver}`;
       }
     }
 
     if (Array.isArray(parsed.k)) {
       for (let i = 0; i < Math.min(parsed.k.length, state.bikes.length); i++) {
-        const [bx, bz, ba, routeIdx, riderNum] = parsed.k[i];
+        const row = parsed.k[i];
+        if (!Array.isArray(row) || row.length < 4) continue;
+        const [bx, bz, ba, routeIdx, riderNum] = row;
+        if (!isRemoteCoord(bx) || !isRemoteCoord(bz) || !isFiniteNumber(ba) || !isFiniteNumber(routeIdx)) {
+          continue;
+        }
+        if (riderNum !== undefined && (!isFiniteNumber(riderNum) || riderNum < 0)) continue;
         const bike = state.bikes[i];
         if (bike.riddenByPlayerId) continue;
         const dist = Math.hypot(bx - bike.x, bz - bike.z);
@@ -4927,29 +5010,52 @@ export function applyRemoteWorldSummary(
           while (da < -Math.PI) da += Math.PI * 2;
           bike.angle += da * 0.35;
         }
-        bike.routeIndex = routeIdx;
-        bike.riderId = typeof riderNum === 'number' && riderNum >= 0 ? `npc_${riderNum}` : null;
+        bike.routeIndex = remoteRouteIndex(routeIdx, BIKE_ROUTE_POINTS.length);
+        const rider = remoteOptionalInt(riderNum, 9999);
+        bike.riderId = rider === null ? null : `npc_${rider}`;
       }
     }
 
     if (Array.isArray(parsed.n)) {
       for (let i = 0; i < Math.min(parsed.n.length, state.npcs.length); i++) {
         const row = parsed.n[i];
+        if (!Array.isArray(row) || row.length < 14) continue;
+        const nx = row[0];
+        const nz = row[1];
+        const nvxRaw = row[2];
+        const nvzRaw = row[3];
+        const nf = row[4];
+        const stRaw = row[6];
+        const txRaw = row[7];
+        const tzRaw = row[8];
+        if (
+          !isRemoteCoord(nx) ||
+          !isRemoteCoord(nz) ||
+          !isFiniteNumber(nvxRaw) ||
+          !isFiniteNumber(nvzRaw) ||
+          !isFiniteNumber(nf) ||
+          !isFiniteNumber(row[5]) ||
+          !isFiniteNumber(stRaw) ||
+          !isFiniteNumber(txRaw) ||
+          !isFiniteNumber(tzRaw) ||
+          !isFiniteNumber(row[9]) ||
+          !isFiniteNumber(row[10]) ||
+          !isFiniteNumber(row[11])
+        ) {
+          continue;
+        }
         const npc = state.npcs[i];
-        const nx = Number(row[0] ?? npc.x);
-        const nz = Number(row[1] ?? npc.z);
-        const nvx = Number(row[2] ?? 0);
-        const nvz = Number(row[3] ?? 0);
-        const nf = Number(row[4] ?? npc.facing);
-        const sIdx = Number(row[5] ?? 0);
-        const st = Number(row[6] ?? 0);
-        const tx = Number(row[7] ?? nx);
-        const tz = Number(row[8] ?? nz);
-        const mIdx = Number(row[9] ?? 0);
-        const busIdx = Number(row[10] ?? -1);
-        const seatIdx = Number(row[11] ?? -1);
-        const thNo = typeof row[12] === 'string' ? row[12] : npc.thoughtNo;
-        const thEn = typeof row[13] === 'string' ? row[13] : npc.thoughtEn;
+        const nvx = Math.max(-50, Math.min(50, nvxRaw));
+        const nvz = Math.max(-50, Math.min(50, nvzRaw));
+        const sIdx = remoteInt(row[5], NPC_STATES_ORDER.indexOf(npc.state), 0, NPC_STATES_ORDER.length - 1);
+        const st = Math.max(0, Math.min(3_600, stRaw));
+        const tx = clampRemoteCoord(txRaw);
+        const tz = clampRemoteCoord(tzRaw);
+        const mIdx = remoteInt(row[9], MOODS_ORDER.indexOf(npc.mood), 0, MOODS_ORDER.length - 1);
+        const busIdx = remoteInt(row[10], -1, -1, state.buses.length - 1);
+        const seatIdx = remoteInt(row[11], -1, -1, 30);
+        const thNo = remoteText(row[12], npc.thoughtNo, 95);
+        const thEn = remoteText(row[13], npc.thoughtEn, 95);
 
         const nextState = NPC_STATES_ORDER[sIdx] || 'walking';
         const dist = Math.hypot(nx - npc.x, nz - npc.z);
@@ -4986,9 +5092,11 @@ export function applyRemoteWorldSummary(
         restoreAiNarrative(npc);
 
         if (typeof row[14] === 'string' && typeof row[15] === 'string') {
-          npc.speechNo = row[14];
-          npc.speechEn = row[15];
-          npc.speechTimer = Number(row[16] ?? 2);
+          npc.speechNo = row[14].slice(0, 64);
+          npc.speechEn = row[15].slice(0, 64);
+          npc.speechTimer = isFiniteNumber(row[16])
+            ? Math.max(0, Math.min(30, row[16]))
+            : 2;
         } else {
           npc.speechNo = null;
           npc.speechEn = null;
