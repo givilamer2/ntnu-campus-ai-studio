@@ -11,22 +11,25 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 
 ### Repository and CI/CD
 
-- [x] Moved to `givilamer2/ntnu-campus-ai-studio`; AI Studio is the sole active GitHub repo
-- [x] `t3` is the working/deployment branch; `main` is the verified mirror
-- [x] CI/CD, API, custom game, infra, and the AI Studio frontend consolidated in AI Studio
+- [x] Moved to `givilamer2/ntnu-campus-ai-studio`; AI Studio is the active game repo
+- [x] `t3` is the working branch; `main` is the verified mirror
+- [x] Game code, image builds, and the AI Studio frontend consolidated in AI Studio
 - [x] Production backend switched to custom (`config/game-backend.json`)
-- [x] Deployment secrets moved to Google Secret Manager with Workload Identity Federation
-- [x] Verified green: audit, backup upload, and full production deploy from the new repo
+- [x] Oracle VM deployment extracted to `givilamer2/oracle-vm` (k3s + Argo CD, pull-based)
+- [x] This repository publishes API/game images to GHCR only; no Terraform/SSH deploy
+- [x] Verified green: image publish workflow and `oracle-vm` validation/audit/plan
 
 ### Deployment
 
 - [x] Game live at https://ntnucampus.duckdns.org — HTTP 200, valid TLS
 - [x] Oracle VM provisioned (2 OCPU / 12 GB A1, eu-amsterdam-1, `158.101.204.31`)
-- [x] CI/CD: ARM64 API + game builds → GHCR → Terraform → DuckDNS → SSH deploy → HTTPS verify
-- [x] API and game are separate Docker images behind Caddy
-      (`/api/*` + `/ws*` → API :3001, everything else → game :3000)
-- [x] Split deployment verified in production: run `46485448113`
-- [x] Game-only deploy workflow for replacing only the frontend image — run `46486679208`
+- [x] ARM64 API + game builds → GHCR (`.github/workflows/publish.yml`)
+- [x] API and game are separate images; the runtime routes `/api/*` + `/ws*`
+      to the API and everything else to the game
+- [x] Pull-based runtime design: game tag is the release marker, API tag is
+      derived from the same SHA
+- [x] Legacy Docker deployment verified in production: run `46485448113` (historical; moved to `oracle-vm`)
+- [x] Legacy game-only deploy workflow verified: run `46486679208` (historical; replaced by image tags)
 - [x] Single config switch for custom vs Firebase game: `config/game-backend.json`
       (custom path verified in runs `46487924432`/`46488833909`)
 - [x] Vendored AI Studio Firebase game + `Dockerfile.game.firebase`
@@ -38,9 +41,9 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 - [x] Public HTTPS unblocked (VM iptables was rejecting 80/443)
 - [x] Always Free audit job — within limits (2/4 OCPU, 50/200 GB storage)
 - [x] Persistent 50 GB data volume, verified to survive redeploys
-- [x] Automatic rollback to the previous image on failed health check
-- [x] Push-triggered deploys verified working (run 46485448113 and earlier)
-- [x] Scheduled + on-demand off-site SQLite backup job (`deploy.yml`) — verified upload to OCI Object Storage
+- [x] Runtime rollback by reverting `release.tag` in `oracle-vm`
+- [x] Push-triggered image publishing; runtime rollout is pulled by Argo CD
+- [x] Scheduled + on-demand off-site SQLite backup — now in `oracle-vm` (`backup.yml`)
 - [x] Lightweight Beszel hub + agent monitor at `https://<domain>:9443/`, built-in login
 - [x] Admin-panel **VM Monitor** button in both game builds
 - [x] Monitor verified: login page 200, first-user login 200, agent `up`, CPU/MEM/disk/load/network visible
@@ -130,13 +133,13 @@ These are not code gaps. They only need credentials or provider setup.
 - [ ] **Email delivery** — set `RESEND_API_KEY` or `SMTP_URL`/`SMTP_*` plus
       `MAIL_FROM` for real verification and reset emails. Without it, links are
       logged server-side (and returned as `devLink` outside production).
-- [ ] **Off-site backups** — set the `OCI_BACKUP_BUCKET` repository variable if
-      you want a dedicated bucket; otherwise the workflow uses `OCI_STATE_BUCKET`
-      under the `ntnu-campus-backups/` prefix.
+- [ ] **Off-site backups** — set `OCI_BACKUP_BUCKET` in `givilamer2/oracle-vm`
+      if you want a dedicated bucket; otherwise its backup workflow uses
+      `OCI_STATE_BUCKET` under the `ntnu-campus-backups/` prefix.
 
 ## Open decisions
 
-- [ ] **Nakama.** `infra/nakama/` remains an optional local, unit-tested prototype.
+- [ ] **Nakama.** `nakama/` remains an optional local, unit-tested prototype.
       It is not required now: the native relay implements authoritative movement,
       AOI snapshots, and correction without a second datastore. Deploying Nakama
       remains an option if the game outgrows a single process.

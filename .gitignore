@@ -6,16 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfvars
-!*.tfvars.example
 
 data/
-
-
-secrets/
-ntnu-secrets/
-
-.monitor-credentials

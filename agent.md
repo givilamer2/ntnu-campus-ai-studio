@@ -9,33 +9,30 @@ Everything an agent needs before touching this repository. Read this first, then
 
 These come from the repository owner and are not negotiable.
 
-1. **`t3` is the working and deployment branch.** All development happens on
-   `t3`; do not commit directly to `main`. `main` mirrors the verified `t3`
-   state. Do not recreate the old `deploy` or `feature-branch` branches.
+1. **`t3` is the working branch.** All development happens on `t3`; do not
+   commit directly to `main`. `main` mirrors the verified `t3` state. Do not
+   recreate the old `deploy` or `feature-branch` branches.
 2. **Never ask for secrets in chat.** No API keys, tokens, private keys, or
-   passwords pasted into a conversation. Configure deployment credentials in
-   Google Secret Manager (see `docs/GCP_SECRET_MANAGER.md`) and other optional
-   values in the provider's own console or GitHub Actions secrets UI.
+   passwords pasted into a conversation. Runtime credentials live in Google
+   Secret Manager and Kubernetes, managed by `givilamer2/oracle-vm`. Optional
+   local values belong in `.env`, never in source.
 3. **Never commit secrets.** No `.env`, no PEM files, no tokens in source.
-4. **Never put firewall or volume setup in `cloud-init.yaml.tftpl`.** Changing
-   `user_data` forces instance replacement, which `lifecycle.prevent_destroy`
-   correctly blocks. This already caused a failed run (`46279389798`). Both live
-   in the deploy step instead.
-5. **Never destroy the data volume or the instance.** Both have
-   `prevent_destroy`. If a plan wants to replace them, stop and report instead of
-   working around it.
+4. **This repository builds images; it does not deploy.** Oracle VM, Terraform,
+   cloud-init, Caddy, Beszel, Argo CD, firewall, and data-volume management live
+   in `givilamer2/oracle-vm`. Do not add deployment workflows, SSH steps, or
+   infrastructure back here.
+5. **Keep the API and game images separate.** The API container must not serve
+   the game in production (`SERVE_GAME=0`). The runtime routes `/api/*` and
+   `/ws*` to the API, and everything else to the game. An AI Studio/Firebase
+   frontend must be replaceable without changing or rebuilding the API image.
 6. **Do not claim something works without verifying it.** Run the checks in
    "Verification" below. If you could not verify something, say so explicitly.
-7. **Keep the API and game images separate.** The API container must not serve
-   the game in production (`SERVE_GAME=0`). Caddy routes `/api/*` to the API;
-   `/ws*` goes to the API only in custom mode, and everything else goes to the
-   game. An AI Studio/Firebase frontend must be replaceable without changing or
-   rebuilding the API image. Never expose the Beszel hub port 8090 publicly; it
-   is reachable only through Caddy on 9443, using Beszel’s built-in login.
+7. **Publish immutable ARM64 tags.** The publish workflow pushes the API image
+   first, then `<sha>-game`. The game tag is the release marker for
+   `oracle-vm`; never publish a mutable `latest` tag or reorder those pushes.
 8. **Backend selection lives in `config/game-backend.json`.** Change that file,
    not game source, to switch `custom` vs `firebase`. Do not hardcode the
-   selected backend into either image. In Firebase mode Caddy must not proxy
-   `/ws` to the custom API.
+   selected backend into either image.
 
 ---
 
@@ -46,27 +43,30 @@ deployed to a single Oracle Cloud Always Free ARM VM.
 
 - **Repository:** `givilamer2/ntnu-campus-ai-studio`
 - **Live:** https://ntnucampus.duckdns.org
-- **Branch:** `t3` (working/deployment) · `main` (verified mirror)
-- **VM:** OCI `VM.Standard.A1.Flex`, 2 OCPU / 12 GB, `158.101.204.31`,
-  eu-amsterdam-1
+- **Branch:** `t3` (working) · `main` (verified mirror)
+- **Runtime:** `givilamer2/oracle-vm` on OCI `VM.Standard.A1.Flex`, 2 OCPU /
+  12 GB, `158.101.204.31`, eu-amsterdam-1
 
 ---
 
 ## Architecture (as deployed)
 
+The runtime is pull-based: this repository publishes images to GHCR, and the
+`oracle-vm` cluster runs them. The image split is still the contract.
+
 ```
 Browser
   │  HTTPS + WSS
   ▼
-Caddy (:443, automatic TLS)
-  ├── /api/* ──────────►  API container (:3001)  ──►  SQLite
-  │                         │                       /var/lib/ntnu-campus/db/campus.sqlite
-  │                         ├── /api/auth/*        scrypt + session tokens
-  │                         ├── /api/docs/*        document CRUD
-  │                         └── /api/admin/*       admin-only
-  ├── /ws* (custom mode) ►  API :3001  (doc:change + player relay)
+Caddy Service (k3s, automatic TLS)
+  ├── /api/* ──────────►  API pod (:3000)  ──►  SQLite
+  │                         │                  /var/lib/ntnu-campus/db/campus.sqlite
+  │                         ├── /api/auth/*   scrypt + session tokens
+  │                         ├── /api/docs/*   document CRUD
+  │                         └── /api/admin/*  admin-only
+  ├── /ws* (custom mode) ►  API :3000  (doc:change + player relay)
   │   /ws* (firebase)   ►  no proxy; game returns 404
-  ├── everything else ──►  game container (:3000, nginx)
+  ├── everything else ──►  game pod (:80, nginx)
   │                           ├── custom: Vite build in src/
   │                           └── firebase: AI Studio snapshot in firebase-game/
   └── https://<domain>:9443 ─►  Beszel hub (:8090, built-in login) ─► agent
@@ -82,14 +82,13 @@ Caddy (:443, automatic TLS)
 | Rate limits | `server/rate-limit.ts` |
 | Email | `server/mailer.ts` — Resend/SMTP, dev links outside production |
 | Backups | `server/backups.ts`, `server/backup-cli.ts` |
-| Deployment secrets | Google Secret Manager project `mobile-app-dev-515016`, fetched via GitHub OIDC Workload Identity Federation |
+| Runtime secrets | Google Secret Manager project `mobile-app-dev-515016` and Kubernetes Secrets, managed by `oracle-vm` |
 | Optional Google OAuth | `server/google-oauth.ts` |
 | Optional Apple OAuth | `server/apple-oauth.ts` |
 | OIDC verification | `server/oidc.ts` |
-| Local NPC fallback | `server/local-npc.ts` |
 | Client SDK | `src/services/localBackend.ts` |
 | Sync hook | `src/hooks/useCampusFirebaseSync.ts` (name is historical; it is not Firebase) |
-| VM monitor | Beszel `0.21.2` hub + agent, Caddy port 9443, admin-panel button |
+| VM monitor | Beszel `0.21.2` hub + agent on the runtime, Caddy port 9443, admin-panel button |
 
 Runs on `node:sqlite` in dev and `bun:sqlite` in the production image.
 
@@ -119,58 +118,35 @@ Agents repeatedly get these wrong because old docs and file names are misleading
 
 ## Deployment
 
-Push-triggered deploys work again; `gh workflow run deploy.yml --ref main` is
-also supported. Read-only Always Free audit:
+This repository only publishes images. `.github/workflows/publish.yml` runs on
+pushes to `t3`/`main` (except docs-only pushes) and on manual dispatch:
+
+1. type-check, Nakama tests, server/simulation tests, production build;
+2. push `<sha>-api` to GHCR;
+3. push `<sha>-game` (custom or Firebase build; a configured prebuilt image is
+   retagged as `<sha>-game` so it shares the API release SHA).
+
+The API image is pushed first. The `-game` tag is the release marker for
+`givilamer2/oracle-vm`, which derives the API tag from the same SHA and rolls
+both pods together. This repository never SSHes to the VM.
+
+To publish manually:
 
 ```bash
-gh workflow run deploy.yml --ref main -f audit_only=true
+gh workflow run publish.yml --ref t3
 ```
 
-The workflow builds the ARM64 API image and the selected game image (current
-custom, vendored AI Studio Firebase, or a configured prebuilt Firebase image),
-pushes the applicable image(s) to GHCR,
-applies Terraform, updates DuckDNS, deploys over SSH, and verifies public HTTPS.
-A failed health check rolls the pair back automatically. `Dockerfile.api`
-contains no game bundle; `Dockerfile.game` contains no server code or database.
-
-To replace only the game with a prebuilt image:
-
-```bash
-gh workflow run deploy-game.yml --ref main \
-  -f game_image=ghcr.io/OWNER/REPOSITORY:<full-commit-sha>-game
-```
-
-The game-only workflow leaves the API container, Caddy routes, and data volume
-untouched and restores the previous game if the new one fails its health check.
-
-SSH key management:
-
-```bash
-gh workflow run add-ssh-key.yml --ref main \
-  -f public_key='ssh-ed25519 AAAA... user@example.com'
-```
-
-The workflow uses the deployment key to append idempotently to `ubuntu`'s
-`authorized_keys`. It does not touch Terraform or cloud-init.
-
-Backups:
-
-```bash
-gh workflow run deploy.yml --ref main -f backup_only=true
-```
-
-The `backup` job also runs on the daily schedule (02:17 UTC), creates a SQLite
-snapshot, copies it off the VM, and uploads it to OCI Object Storage. The
-repository default branch is `main`, so GitHub schedules this workflow from
-the correct branch. The server's own daily local snapshots remain active too.
+The runtime repository owns backups, the monitor, Caddy, Terraform, and the
+data volume. Its `backup.yml`, `terraform.yml`, `audit.yml`, and `add-ssh-key.yml`
+workflows replace the old combined deploy workflow.
 
 ### Data safety
 
-`infra/deploy-stack.sh` formats the data volume **only** when `blkid` reports no
-filesystem, then mounts it at `/var/lib/ntnu-campus` and passes it to the API
-container as `DATA_DIR=/data`. The game container never mounts it. An existing
-database is never wiped. This was verified by creating an account, redeploying,
-and confirming it still existed.
+The API expects its database at `/data/campus.sqlite` and `DATA_DIR=/data`.
+Production mounts the persistent OCI block volume there through the
+`oracle-vm` Helm chart. Do not add database writes to the game image; it is
+stateless and replaceable on its own. The volume is preserved across image
+rolls by `oracle-vm`; never initialize or delete it from this repository.
 
 ---
 
@@ -182,9 +158,8 @@ Run these before claiming a change works:
 bun run lint                              # tsc --noEmit
 bun run test                              # 41 tests
 bun run build                             # vite build
-cd infra/terraform && terraform validate
-# If Docker is available:
-docker compose -f compose.stack.yaml config
+docker compose -f compose.stack.yaml config   # if Docker is available
+# The Helm chart and cluster manifests are validated in oracle-vm.
 ```
 
 `bun test` alone is not the harness; use the `test` script.
@@ -238,19 +213,19 @@ curl -s https://ntnucampus.duckdns.org/api/health
 
 | Trap | Why |
 |---|---|
-| Editing `cloud-init.yaml.tftpl` | Forces instance replacement; blocked by `prevent_destroy` |
+| Adding Terraform/cloud-init/SSH deploy steps here | The runtime lives in `givilamer2/oracle-vm` |
 | `bun install --frozen-lockfile` after changing deps | Fails; regenerate `bun.lock` with `bun install` |
 | Adding a file under `server/` | Must also be copied in the `Dockerfile.api` runtime stage |
 | Recombining API and game into one image | Breaks the explicit split and the AI Studio replacement path |
 | Changing the game contract | The game image must listen on 80 and serve the SPA at `/`; `/healthz` is optional |
-| Hardcoding the backend choice | Use `config/game-backend.json`; the deploy workflow selects the image from it |
-| Assuming push-to-deploy is broken | Pushes to `main` deploy; manual dispatch is also available |
-| Trusting `DEPLOYMENT.md` history | It described Firebase long after the migration; keep docs current |
+| Hardcoding the backend choice | Use `config/game-backend.json`; the publish workflow selects the image from it |
+| Assuming a push here deploys the VM | Pushes publish images; Argo CD pulls them from `oracle-vm` |
+| Publishing a mutable `latest` tag | `oracle-vm` requires an immutable `<sha>-game` release marker |
 | Running `bun test` | Use `bun run test` (tsx test harness) |
 | Editing server code while `bun run dev` is running | `tsx server.ts` does not watch; restart the dev server |
 | Auto-requesting pointer lock on Play Mode start | It routes every click to the canvas and makes HUD buttons, including Sign In, unreachable. Lock on the first canvas click instead. |
-| Exposing the Beszel hub on 8090 | Keep it on host loopback; public access is Caddy `:9443` with Beszel login. |
-| Forgetting port 9443 in Terraform or iptables | The monitor will time out even though Caddy is running. |
+| Exposing the Beszel hub on 8090 | Public access is Caddy `:9443` with Beszel login; the hub is cluster-internal. |
+| Forgetting port 9443 in the OCI/runtime firewall | The monitor times out even though Caddy is running. |
 
 ---
 

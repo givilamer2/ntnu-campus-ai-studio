@@ -29,7 +29,7 @@
   },
   "exclude": [
     "dist",
-    "infra/nakama/**",
+    "nakama/**",
     "firebase-game"
   ]
 }

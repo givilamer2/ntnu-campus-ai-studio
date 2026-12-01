@@ -33,7 +33,7 @@ services:
     ports:
       - "8080:80"
     volumes:
-      - ./infra/game/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - ./docker/Caddyfile.local:/etc/caddy/Caddyfile:ro
 
 volumes:
   campus-data:
