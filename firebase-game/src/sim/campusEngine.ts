@@ -3,6 +3,7 @@ import {
   BIKE_ROUTE_POINTS,
   BUS_LANE_POINTS,
   CAR_EAST_LANE_POINTS,
+  CAMPUS_HALF_SIZE,
   buildCampusHitboxes,
   findCampusPath,
 } from './campusData';
@@ -2851,9 +2852,10 @@ function findSafeExitSpot(
     { x: originX - Math.cos(angle) * (offsetDist + 1.0), z: originZ - Math.sin(angle) * (offsetDist + 1.0) },
     { x: originX + Math.cos(angle) * (offsetDist + 1.0), z: originZ + Math.sin(angle) * (offsetDist + 1.0) },
   ];
+  const limit = CAMPUS_HALF_SIZE - 5;
   for (const cand of candidates) {
-    const cx = Math.min(122, Math.max(-92, cand.x));
-    const cz = Math.min(122, Math.max(-122, cand.z));
+    const cx = Math.min(limit, Math.max(-limit, cand.x));
+    const cz = Math.min(limit, Math.max(-limit, cand.z));
     if (isWaterPoint(cx, cz)) continue;
     const resolved = resolveWalkerAtPoint(
       cx,
@@ -2893,7 +2895,7 @@ export function summonPlayerPersonalCar(
     roadCandidates.push({
       x: p.x,
       z: p.z,
-      angle: Math.atan2(next.x - p.x, next.z - p.z),
+      angle: Math.atan2(next.z - p.z, next.x - p.x),
     });
   }
   for (let i = 0; i < CAR_EAST_LANE_POINTS.length; i++) {
@@ -2902,7 +2904,7 @@ export function summonPlayerPersonalCar(
     roadCandidates.push({
       x: p.x,
       z: p.z,
-      angle: Math.atan2(next.x - p.x, next.z - p.z),
+      angle: Math.atan2(next.z - p.z, next.x - p.x),
     });
   }
   let safeSpawn = { x: -1, z: 26, angle: 0 };
