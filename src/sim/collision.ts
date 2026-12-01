@@ -669,4 +669,3 @@ export function isBusClearToMove(
     players,
   );
 }
-

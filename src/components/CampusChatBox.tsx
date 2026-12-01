@@ -6,6 +6,7 @@ import {
   Pause,
   Play,
   Send,
+  Smile,
   Square,
 } from 'lucide-react';
 import type { HumanChatEntry } from '../sim/types';
@@ -13,18 +14,21 @@ import type { CampusThemeTokens } from '../theme';
 
 interface CampusChatBoxProps {
   chats: HumanChatEntry[];
+  localPlayerId?: string | null;
   onSendChat: (msg: string, audioDataUrl?: string | null, audioDurationMs?: number) => void;
+  onFocusChange?: (focused: boolean) => void;
   disabled?: boolean;
   modalBlocking?: boolean;
   canQuickEmote?: boolean;
   placeholder?: string;
   docked?: boolean;
+  alwaysShowInput?: boolean;
   onVisibilityChange?: (visible: boolean) => void;
   themeTokens: CampusThemeTokens;
 }
 
-const QUICK_EMOTES = ['Hei hei! 👋', 'Kaffe? ☕', 'Bli med! ✨'];
-const AUTO_HIDE_MS = 9000;
+const QUICK_EMOTES = ['Hei hei! 👋', 'Kaffe? ☕', 'Wanna hang out? ✨', 'You look cute! 💖'];
+const AUTO_HIDE_MS = 11000;
 const WAVE_BAR_HEIGHTS = [38, 62, 85, 50, 92, 68, 42, 78, 96, 56, 72, 88, 46, 80, 64, 90, 52, 40];
 
 function formatChatTime(ms: number): string {
@@ -45,21 +49,26 @@ function formatAudioSeconds(ms?: number): string {
 
 export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
   chats,
+  localPlayerId,
   onSendChat,
+  onFocusChange,
   disabled = false,
   modalBlocking = false,
   canQuickEmote = true,
-  placeholder = 'Press Enter to chat with campus...',
+  placeholder = 'Press Enter to chat...',
   docked = false,
+  alwaysShowInput = false,
   onVisibilityChange,
   themeTokens,
 }) => {
   const [chatText, setChatText] = useState('');
   const [visible, setVisible] = useState(() => {
+    if (alwaysShowInput) return true;
     const latestMs = chats[0]?.createdMs ?? 0;
     return latestMs > 0 && Date.now() - latestMs < AUTO_HIDE_MS;
   });
-  const [historyOpen, setHistoryOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [emotesOpen, setEmotesOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recError, setRecError] = useState<string | null>(null);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
@@ -71,6 +80,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
   const isHoveredRef = useRef(false);
   const isFocusedRef = useRef(false);
   const lastTopChatIdRef = useRef<string | null>(chats[0]?.chatId ?? null);
+  const suppressAutoOpenRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recTimerRef = useRef<number | null>(null);
   const recStartMsRef = useRef<number>(0);
@@ -88,14 +98,20 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
     if (isHoveredRef.current || isFocusedRef.current || recording) return;
     hideTimerRef.current = window.setTimeout(() => {
       if (!isHoveredRef.current && !isFocusedRef.current && !recording) {
-        setVisible(false);
+        if (alwaysShowInput) {
+          setHistoryOpen(false);
+          setEmotesOpen(false);
+        } else {
+          setVisible(false);
+        }
       }
     }, AUTO_HIDE_MS);
-  }, [clearHideTimer, recording]);
+  }, [alwaysShowInput, clearHideTimer, recording]);
 
   const revealChat = useCallback(
-    (focusInput = false) => {
+    (focusInput = false, showHistory = true) => {
       setVisible(true);
+      if (showHistory && chats.length > 0) setHistoryOpen(true);
       scheduleAutoHide();
       if (focusInput) {
         window.requestAnimationFrame(() => {
@@ -103,33 +119,40 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         });
       }
     },
-    [scheduleAutoHide],
+    [chats.length, scheduleAutoHide],
   );
 
-  // Notify parent when visibility changes so overlapping docks can clear space cleanly
   useEffect(() => {
     onVisibilityChange?.(visible);
   }, [onVisibilityChange, visible]);
 
-  // Schedule auto-hide on mount & whenever recording stops
   useEffect(() => {
     scheduleAutoHide();
     return clearHideTimer;
   }, [clearHideTimer, scheduleAutoHide]);
 
-  // Reveal automatically when a new message arrives
+  // Reveal the log for other players' messages. Never for NPC replies or for
+  // the local player's own send (the send handler explicitly exits the box).
   useEffect(() => {
-    const topId = chats[0]?.chatId ?? null;
-    if (topId && topId !== lastTopChatIdRef.current) {
-      lastTopChatIdRef.current = topId;
-      revealChat(false);
-      window.requestAnimationFrame(() => {
-        historyEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-      });
-    }
-  }, [chats, revealChat]);
+    const topChat = chats[0];
+    const topId = topChat?.chatId ?? null;
+    if (!topId || topId === lastTopChatIdRef.current) return;
+    lastTopChatIdRef.current = topId;
+    const isNpcReply = topChat.playerId.startsWith('npc_');
+    const chatPlayerId = localPlayerId
+      ? localPlayerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80)
+      : null;
+    const isOwnMessage = Boolean(chatPlayerId && topChat.playerId === chatPlayerId);
+    if (isNpcReply || isOwnMessage || suppressAutoOpenRef.current) return;
+    setVisible(true);
+    setHistoryOpen(true);
+    scheduleAutoHide();
+    window.requestAnimationFrame(() => {
+      historyEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+  }, [chats, localPlayerId, scheduleAutoHide]);
 
-  // Global Enter key shortcut to open & focus chat input (and Esc to close)
+  // Global Enter key shortcut to open & focus chat input (and Esc to close/blur)
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
       if (disabled || modalBlocking) return;
@@ -145,19 +168,21 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
 
       if (e.key === 'Enter' && document.activeElement !== inputRef.current) {
         e.preventDefault();
-        revealChat(true);
+        revealChat(true, true);
       } else if (e.key === 'Escape' && document.activeElement === inputRef.current) {
         inputRef.current?.blur();
         isFocusedRef.current = false;
-        setVisible(false);
+        onFocusChange?.(false);
+        setHistoryOpen(false);
+        setEmotesOpen(false);
+        if (!alwaysShowInput) setVisible(false);
       }
     };
 
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [disabled, modalBlocking, revealChat]);
+  }, [alwaysShowInput, disabled, modalBlocking, onFocusChange, revealChat]);
 
-  // Audio + recorder cleanup on unmount
   useEffect(() => {
     return () => {
       if (recTimerRef.current !== null) window.clearTimeout(recTimerRef.current);
@@ -171,7 +196,13 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
     };
   }, []);
 
-  const orderedChats = useMemo(() => chats.slice(0, 25).reverse(), [chats]);
+  // MapleStory-style log: only the local player's recent lines, never NPC
+  // replies, and only the last handful so the box stays compact.
+  const playerChats = useMemo(
+    () => chats.filter((c) => !c.playerId.startsWith('npc_')),
+    [chats],
+  );
+  const orderedChats = useMemo(() => playerChats.slice(0, 5).reverse(), [playerChats]);
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,13 +210,24 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
     if (!trimmed) {
       inputRef.current?.blur();
       isFocusedRef.current = false;
-      setVisible(false);
+      onFocusChange?.(false);
+      if (!alwaysShowInput) setVisible(false);
       return;
     }
     if (disabled) return;
+    suppressAutoOpenRef.current = true;
     onSendChat(trimmed);
     setChatText('');
-    revealChat(false);
+    setEmotesOpen(false);
+    setHistoryOpen(false);
+    inputRef.current?.blur();
+    isFocusedRef.current = false;
+    onFocusChange?.(false);
+    if (!alwaysShowInput) setVisible(false);
+    scheduleAutoHide();
+    window.setTimeout(() => {
+      suppressAutoOpenRef.current = false;
+    }, 250);
   };
 
   const stopRecording = () => {
@@ -202,7 +244,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
   const toggleVoiceRecord = async () => {
     if (disabled) return;
     setRecError(null);
-    revealChat(false);
+    revealChat(false, true);
     if (recording) {
       stopRecording();
       return;
@@ -300,27 +342,27 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
   };
 
   const wrapperClass = docked
-    ? 'pointer-events-auto relative flex flex-col items-stretch'
-    : 'fixed bottom-1.5 left-1/2 -translate-x-1/2 z-20 pointer-events-auto';
+    ? 'pointer-events-auto relative flex items-center'
+    : 'fixed bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-auto';
 
-  if (!visible) {
+  if (!visible && !alwaysShowInput) {
     return (
       <div
-        onMouseEnter={() => revealChat(false)}
+        onMouseEnter={() => revealChat(false, false)}
         className={wrapperClass}
       >
         <button
           type="button"
           data-testid="chat-collapsed-trigger"
-          onClick={() => revealChat(true)}
+          onClick={() => revealChat(true, true)}
           aria-label="Open campus chatbox (or press Enter)"
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.ink} ${themeTokens.surfaceHover} text-[11px] font-extrabold cursor-pointer transition-all whitespace-nowrap`}
+          className="cp-btn-ice flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold cursor-pointer whitespace-nowrap"
         >
-          <MessageCircle className="w-3.5 h-3.5 text-cyan-700" />
+          <MessageCircle className="w-3.5 h-3.5 text-[#0074D9]" />
           <span>Chat [Enter]</span>
-          {chats.length > 0 && (
-            <span className={`px-1.5 py-0.2 rounded-full ${themeTokens.surface} text-[10px] font-mono-tabular`}>
-              {chats.length}
+          {playerChats.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-[#FFE45E] border border-[#7A4A00] text-[#072B52] text-[10px] font-mono-tabular font-black">
+              {playerChats.length}
             </span>
           )}
         </button>
@@ -341,31 +383,44 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
       }}
       className={
         docked
-          ? 'pointer-events-auto w-[calc(100vw-24px)] sm:w-[400px] max-w-full flex flex-col gap-1 transition-all'
-          : 'fixed bottom-1.5 left-1/2 -translate-x-1/2 z-20 pointer-events-auto w-[calc(100vw-16px)] sm:w-[420px] max-w-[96vw] flex flex-col gap-1 transition-all'
+          ? 'pointer-events-auto relative flex items-center gap-1.5'
+          : 'fixed bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-auto relative flex items-center gap-1.5'
       }
     >
+      {/* Floating Club Penguin Chat Log Popup above the bar */}
       {historyOpen && orderedChats.length > 0 && (
         <div
           data-testid="campus-chat-scroll"
           aria-label="Campus chat history"
-          className={`rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-2.5 py-1.5 space-y-1.5 max-h-20 sm:max-h-28 overflow-y-scroll [scrollbar-width:thin]`}
+          className="absolute bottom-full left-0 mb-2.5 w-[min(92vw,400px)] rounded-2xl border border-white/50 bg-[#071a2f]/55 px-3 py-2 space-y-1 max-h-28 overflow-y-auto text-white shadow-lg backdrop-blur-md z-30"
         >
+          <div className="flex items-center justify-between border-b border-white/20 pb-1">
+            <span className="font-display text-[11px] font-bold text-[#bfe8ff]">
+              💬 Campus Chat Log
+            </span>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(false)}
+              aria-label="Hide chat history"
+              className="rounded-full p-0.5 hover:bg-white/15 text-white/80 cursor-pointer"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
           {orderedChats.map((c) => {
             const isPlayingThis = playingAudioId === c.chatId;
             const progress = isPlayingThis ? playbackProgress : 0;
             const timeLabel = formatChatTime(c.createdMs);
             const seedOffset = c.chatId.charCodeAt(c.chatId.length - 1) || 0;
-
             if (c.audioDataUrl) {
               return (
                 <div
                   key={c.chatId}
-                  className="flex flex-col gap-0.5 rounded-2xl bg-[#D9FDD3]/85 border border-emerald-600/25 px-2.5 py-1.5 text-slate-900"
+                  className="flex flex-col gap-0.5 rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-2.5 py-1.5 text-white"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-900">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-100">
                     <span className="truncate">{c.senderName}</span>
-                    <span className="font-mono-tabular text-[9px] text-emerald-900/70 shrink-0">
+                    <span className="font-mono-tabular text-[9px] text-emerald-100/60 shrink-0">
                       {timeLabel}
                     </span>
                   </div>
@@ -391,14 +446,14 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
                           <span
                             key={idx}
                             className={`flex-1 rounded-full transition-colors ${
-                              active ? 'bg-emerald-700' : 'bg-emerald-950/30'
+                              active ? 'bg-emerald-300' : 'bg-white/20'
                             }`}
                             style={{ height: `${Math.max(22, h)}%` }}
                           />
                         );
                       })}
                     </div>
-                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-950/80 shrink-0">
+                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-100/70 shrink-0">
                       {formatAudioSeconds(c.audioDurationMs)}
                     </span>
                   </div>
@@ -409,13 +464,17 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
             return (
               <div
                 key={c.chatId}
-                className="flex items-baseline justify-between gap-2 text-[11px] leading-snug"
+                className="flex items-baseline justify-between gap-2 rounded-xl bg-white/10 px-2 py-1 text-[11px] leading-snug text-white"
               >
                 <div className="min-w-0 break-words">
-                  <span className="font-extrabold text-cyan-800">{c.senderName.split(' ')[0]}: </span>
-                  <span className="font-semibold">{c.message}</span>
+                  <span
+                    className="font-extrabold text-[#9be7ff]"
+                  >
+                    {c.senderName.split(' ')[0]}:{' '}
+                  </span>
+                  <span className="font-bold">{c.message}</span>
                 </div>
-                <span className={`font-mono-tabular text-[9px] font-bold ${themeTokens.inkMuted} shrink-0`}>
+                <span className="font-mono-tabular text-[9px] font-bold text-white/55 shrink-0">
                   {timeLabel}
                 </span>
               </div>
@@ -425,113 +484,136 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         </div>
       )}
 
+      {/* Quick Emote Popover */}
+      {canQuickEmote && emotesOpen && (
+        <div className="cp-card absolute bottom-full left-0 mb-2.5 rounded-3xl p-2 flex items-center gap-1.5 flex-wrap max-w-[340px] z-30">
+          {QUICK_EMOTES.map((emote) => (
+            <button
+              key={emote}
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                onSendChat(emote);
+                setEmotesOpen(false);
+              }}
+              className="cp-btn-ice px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              {emote}
+            </button>
+          ))}
+        </div>
+      )}
+
       {recError && (
         <div
           role="status"
-          className={`self-center rounded-xl ${themeTokens.surface} ${themeTokens.border} px-2.5 py-0.5 text-[10px] font-extrabold text-rose-700`}
+          className="cp-card absolute bottom-full left-1/2 -translate-x-1/2 mb-2 rounded-full px-3 py-0.5 text-[10px] font-extrabold text-rose-700 whitespace-nowrap z-30"
         >
           {recError}
         </div>
       )}
 
-      <form
-        onSubmit={handleChatSubmit}
-        className={`rounded-2xl ${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.ink} p-1.5 space-y-1`}
-      >
-        <div className="flex items-center justify-between gap-1 px-0.5">
-          <div className="flex items-center gap-1 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setHistoryOpen((v) => !v)}
-              aria-label={historyOpen ? 'Hide chat history' : 'Show chat history'}
-              className={`p-1 rounded-lg ${themeTokens.surface} ${themeTokens.border} ${themeTokens.surfaceHover} cursor-pointer`}
-            >
-              <MessageCircle className="w-3 h-3" />
-            </button>
-            {canQuickEmote &&
-              QUICK_EMOTES.map((emote) => (
-                <button
-                  key={emote}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onSendChat(emote)}
-                  className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${themeTokens.surface} ${themeTokens.border} ${themeTokens.surfaceHover} cursor-pointer whitespace-nowrap disabled:opacity-50`}
-                >
-                  {emote}
-                </button>
-              ))}
-          </div>
+      {/* Classic Club Penguin White Rounded Input Bar inside the Blue Dock */}
+      <form onSubmit={handleChatSubmit} className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setHistoryOpen((v) => !v)}
+          aria-label={historyOpen ? 'Hide chat history' : 'Show chat history'}
+          title="Chat log"
+          className={`p-2 rounded-full cursor-pointer shrink-0 transition-all ${
+            historyOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
+          }`}
+        >
+          <MessageCircle className="w-3.5 h-3.5" />
+        </button>
 
+        {canQuickEmote && (
+          <button
+            type="button"
+            onClick={() => setEmotesOpen((v) => !v)}
+            aria-label="Quick emotes"
+            title="Quick phrases & emotes"
+            className={`p-2 rounded-full cursor-pointer shrink-0 transition-all ${
+              emotesOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
+            }`}
+          >
+            <Smile className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        <input
+          ref={inputRef}
+          type="text"
+          maxLength={140}
+          disabled={disabled}
+          value={chatText}
+          onFocus={() => {
+            isFocusedRef.current = true;
+            onFocusChange?.(true);
+            clearHideTimer();
+          }}
+          onBlur={() => {
+            isFocusedRef.current = false;
+            onFocusChange?.(false);
+            scheduleAutoHide();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && chatText.trim() === '') {
+              e.preventDefault();
+              e.stopPropagation();
+              inputRef.current?.blur();
+              isFocusedRef.current = false;
+              onFocusChange?.(false);
+              if (!alwaysShowInput) setVisible(false);
+            }
+          }}
+          onChange={(e) => {
+            setChatText(e.target.value);
+            clearHideTimer();
+          }}
+          placeholder={placeholder}
+          aria-label="Say something to campus"
+          className="w-[150px] min-[380px]:w-[180px] sm:w-[270px] md:w-[320px] px-3.5 py-1.5 rounded-full bg-white border-2 border-[#003E7E] text-[#072B52] placeholder:text-[#3F6D9C] text-xs font-extrabold shadow-[inset_0_2px_4px_rgba(0,62,126,0.14)] focus:outline-none focus:ring-2 focus:ring-[#FFE45E]"
+        />
+
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => void toggleVoiceRecord()}
+          aria-label={recording ? 'Stop and send voice clip' : 'Record short voice message'}
+          title={recording ? 'Tap to stop & send' : 'Record 4s voice message'}
+          className={`p-2 rounded-full cursor-pointer shrink-0 transition-all ${
+            recording ? 'cp-btn-red' : 'cp-btn-ice'
+          }`}
+        >
+          {recording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-3.5 h-3.5" />}
+        </button>
+
+        <button
+          type="submit"
+          disabled={disabled}
+          aria-label="Send chat message"
+          className="cp-btn-yellow p-2 rounded-full cursor-pointer shrink-0 disabled:opacity-50"
+        >
+          <Send className="w-3.5 h-3.5" />
+        </button>
+
+        {!alwaysShowInput && (
           <button
             type="button"
             onClick={() => {
               inputRef.current?.blur();
               isFocusedRef.current = false;
+              onFocusChange?.(false);
               setVisible(false);
             }}
             aria-label="Minimize chatbox"
-            title="Hide chatbox (or press Enter while empty)"
-            className={`p-1 rounded-lg ${themeTokens.inkMuted} ${themeTokens.surfaceHover} cursor-pointer shrink-0`}
+            title="Minimize chat"
+            className="cp-btn-ice p-1.5 rounded-full cursor-pointer shrink-0"
           >
             <ChevronDown className="w-3 h-3" />
           </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <input
-            ref={inputRef}
-            type="text"
-            maxLength={140}
-            disabled={disabled}
-            value={chatText}
-            onFocus={() => {
-              isFocusedRef.current = true;
-              clearHideTimer();
-            }}
-            onBlur={() => {
-              isFocusedRef.current = false;
-              scheduleAutoHide();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && chatText.trim() === '') {
-                e.preventDefault();
-                e.stopPropagation();
-                inputRef.current?.blur();
-                isFocusedRef.current = false;
-                setVisible(false);
-              }
-            }}
-            onChange={(e) => {
-              setChatText(e.target.value);
-              clearHideTimer();
-            }}
-            placeholder={placeholder}
-            aria-label="Say something to campus"
-            className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-xl ${themeTokens.surface} ${themeTokens.border} text-xs font-bold focus:outline-none focus:ring-2 focus:ring-cyan-500/40`}
-          />
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => void toggleVoiceRecord()}
-            aria-label={recording ? 'Stop and send voice clip' : 'Record short voice message'}
-            title={recording ? 'Tap to stop & send' : 'Record 4s voice message'}
-            className={`p-2 rounded-xl cursor-pointer shrink-0 transition-all ${
-              recording
-                ? 'bg-rose-500 text-white'
-                : `${themeTokens.surface} ${themeTokens.border} ${themeTokens.surfaceHover}`
-            }`}
-          >
-            {recording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-3.5 h-3.5" />}
-          </button>
-          <button
-            type="submit"
-            disabled={disabled}
-            aria-label="Send chat message"
-            className={`p-2 rounded-xl ${themeTokens.accentSecondary} cursor-pointer hover:brightness-105 shrink-0 disabled:opacity-50`}
-          >
-            <Send className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        )}
       </form>
     </div>
   );

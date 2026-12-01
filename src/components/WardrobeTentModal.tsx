@@ -76,7 +76,7 @@ export const WardrobeTentModal: React.FC<WardrobeTentModalProps> = ({
               <Shirt className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 id="wardrobe-tent-title" className="font-display text-lg font-bold leading-tight truncate">
+              <h2 id="wardrobe-tent-title" className="font-display text-base sm:text-lg font-bold leading-tight">
                 Klesteltet · Campus Wardrobe ({WARDROBE_OUTFIT_CATALOG.length} Outfits)
               </h2>
               <p className={`text-xs font-semibold ${themeTokens.inkMuted}`}>
@@ -164,7 +164,7 @@ export const WardrobeTentModal: React.FC<WardrobeTentModalProps> = ({
           </div>
 
           {/* Outfits Grid */}
-          <div className="flex-1 overflow-y-auto p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
+          <div className="flex-1 overflow-y-auto p-3.5 grid grid-cols-2 sm:grid-cols-3 auto-rows-max gap-2.5 content-start">
             {filtered.map((preset) => {
               const isEquipped =
                 player.outfitId === preset.id ||
@@ -270,4 +270,3 @@ export const WardrobeTentModal: React.FC<WardrobeTentModalProps> = ({
     </div>
   );
 };
-

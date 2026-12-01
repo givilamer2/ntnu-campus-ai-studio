@@ -552,4 +552,3 @@ export function generateGroupChimeIn(
   }
   return base;
 }
-

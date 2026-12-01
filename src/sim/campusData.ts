@@ -108,16 +108,17 @@ export const BUS_ROUTE_POINTS: { x: number; z: number; stopId?: string }[] = [
   { x: -87, z: -28 },
   { x: -79, z: 16, stopId: 'stop_fjord' }, // Bus Stop 1: Fjord / NMK West
   { x: -76, z: 62 },
-  { x: -69, z: 85 },
-  { x: -53, z: 92 },
+  { x: -70, z: 84 },
+  { x: -53, z: 89 },
   { x: -12, z: 88 },
   { x: -4, z: 58 },
   { x: -1, z: 26, stopId: 'stop_ankeret' }, // Bus Stop 2: Ankeret / Fogdegården
   { x: 4, z: -12 },
   { x: 10, z: -50 },
   { x: 11, z: -86 },
-  { x: -18, z: -112, stopId: 'stop_nmk_north' }, // Bus Stop 3: NMK North / Forest Trail
-  { x: -68, z: -112 },
+  { x: 14, z: -105 }, // Pass east of NMK North before the north bus stop
+  { x: -18, z: -107, stopId: 'stop_nmk_north' }, // Bus Stop 3: NMK North / Forest Trail
+  { x: -58, z: -112 },
   { x: -108, z: -100 },
 ];
 
@@ -141,9 +142,9 @@ export const CAR_EAST_LOOP_POINTS: { x: number; z: number }[] = [
   { x: 34, z: 99 },
   { x: -12, z: 97 },
   { x: -49, z: 91 },
-  { x: -64, z: 86 },
-  { x: -74, z: 96 },
-  { x: -64, z: 106 },
+  { x: -68, z: 84 },
+  { x: -76, z: 96 },
+  { x: -68, z: 108 },
 ];
 
 export const CAR_EAST_LANE_POINTS = CAR_EAST_LOOP_POINTS;
@@ -170,8 +171,13 @@ export const ARRIVAL_DROP_OFF_ROUTE: { x: number; z: number }[] = computeRightHa
 export const BIKE_ROUTE_POINTS: { x: number; z: number }[] = [
   { x: -86, z: 10 },
   { x: -86, z: 44 },
-  { x: -56, z: 66 },
-  { x: -12, z: 72 },
+  { x: -82, z: 58 },
+  { x: -68, z: 76 },
+  { x: -46, z: 84 },
+  { x: -22, z: 84 },
+  { x: -12, z: 75 },
+  { x: 30, z: 78 },
+  { x: 34, z: 52 },
   { x: 28, z: 48 },
   { x: 74, z: 40 },
   { x: 84, z: -18 },
@@ -214,7 +220,7 @@ export const CAMPUS_NAV_NODES: NavNode[] = [
   { x: -70, z: 16, neighbors: [0, 2, 3, 5] }, // 1: Stop Fjord
   { x: -64, z: 44, neighbors: [0, 1, 3, 4, 9] }, // 2: Fogde West Path
   { x: -34, z: 32, neighbors: [1, 2, 4, 6, 7, 23] }, // 3: NMK South Plaza East
-  { x: -30, z: 65, neighbors: [2, 3, 8, 9] }, // 4: Fogdegården Lawn
+  { x: -30, z: 68, neighbors: [2, 3, 8, 9] }, // 4: Fogdegården Lawn
   { x: -64, z: -22, neighbors: [1, 6, 17, 23] }, // 5: NMK South Apron West
   { x: -4, z: -20, neighbors: [3, 5, 10, 11, 18, 23, 24] }, // 6: Central Boulevard Mid-North
   { x: -2, z: 36, neighbors: [3, 8, 12] }, // 7: Stop Ankeret East Side
@@ -524,6 +530,8 @@ function buildCampusTrees(): TreeSpec[] {
       const tx = gx + jx;
       const tz = gz + jz;
       if (Math.hypot(tx - 20, tz - -116) < 8.5) continue;
+      if (Math.hypot(tx - -18, tz - -104) < 7.5) continue; // Keep the north bus stop clear
+      if (isPointOnRoad(tx, tz, 1.0)) continue;
       trees.push({
         id: `tree_ridge_${idx++}`,
         x: tx,
@@ -547,7 +555,7 @@ function buildCampusTrees(): TreeSpec[] {
     // Fogdegården historic cottage grove
     [-54, 48, 1.1, '#3d6f36', false],
     [-52, 66, 0.95, '#55873e', false],
-    [-30, 56, 1.0, '#4c803b', false],
+    [-28, 68, 1.0, '#4c803b', false],
     [-12, 66, 1.15, '#3b6a34', false],
     [-22, 88, 0.85, '#4e833d', false],
     // Roundabout & front-right trees
@@ -570,6 +578,8 @@ function buildCampusTrees(): TreeSpec[] {
   ];
 
   for (const [x, z, scale, tint, isPine] of accentSpots) {
+    if (isPointOnRoad(x, z, 1.0)) continue;
+    if (PARKED_CARS.some((pc) => Math.hypot(pc.x - x, pc.z - z) < 3.5)) continue;
     trees.push({
       id: `tree_campus_${idx++}`,
       x,
@@ -903,7 +913,7 @@ export function buildCampusHitboxes(): EntityHitbox[] {
       id: 'naust_3',
       kind: 'boathouse',
       shape: 'obb',
-      x: -99,
+      x: -97,
       z: 42,
       halfW: 4.5,
       halfD: 3.2,
@@ -915,9 +925,9 @@ export function buildCampusHitboxes(): EntityHitbox[] {
       labelNo: 'Sørnaustet',
       description: 'Weathered coastal shed with wooden jetty.',
       interactable: true,
-      interactionSpotX: -92.2,
+      interactionSpotX: -90.2,
       interactionSpotZ: 42.3,
-      entrances: [{ x: -94.4, z: 42.3, angle: Math.PI / 2, label: 'South Boathouse Door' }],
+      entrances: [{ x: -92.4, z: 42.3, angle: Math.PI / 2, label: 'South Boathouse Door' }],
     },
     {
       id: 'boat_1',
@@ -935,8 +945,8 @@ export function buildCampusHitboxes(): EntityHitbox[] {
       labelNo: 'Seilbåten Sunnmøringen',
       description: 'Student sailing club sloop moored by the timber pier.',
       interactable: true,
-      interactionSpotX: -102,
-      interactionSpotZ: 10,
+      interactionSpotX: -93.0,
+      interactionSpotZ: 8,
     },
     {
       id: 'boat_2',
@@ -954,7 +964,7 @@ export function buildCampusHitboxes(): EntityHitbox[] {
       labelNo: 'Seilbåten Borgund',
       description: 'White keelboat gently bobbing on the fjord swell.',
       interactable: true,
-      interactionSpotX: -102,
+      interactionSpotX: -93.5,
       interactionSpotZ: 23,
     },
     {
@@ -973,8 +983,8 @@ export function buildCampusHitboxes(): EntityHitbox[] {
       labelNo: 'Seilbåten Havbris',
       description: 'Compact regatta sailboat ready for afternoon winds.',
       interactable: true,
-      interactionSpotX: -104,
-      interactionSpotZ: 39,
+      interactionSpotX: -92.5,
+      interactionSpotZ: 38,
     },
 
     // --- BUS STOPS ---
@@ -1093,6 +1103,46 @@ export function buildCampusHitboxes(): EntityHitbox[] {
       interactable: true,
       interactionSpotX: 34,
       interactionSpotZ: 66,
+    },
+
+    // --- REAL-WORLD CAMPUS ACTIVITY KIOSKS (Arcade & Auto Works Garage) ---
+    {
+      id: 'arcade_kiosk_ankeret',
+      kind: 'build_prop',
+      shape: 'obb',
+      x: 14.4,
+      z: 37.0,
+      halfW: 0.8,
+      halfD: 0.65,
+      angle: 0,
+      radius: 0.95,
+      height: 2.25,
+      solidForWalkers: true,
+      label: 'NTNU Club Arcade Cabinet',
+      labelNo: 'NTNU Arkademaskin',
+      description: 'Retro glowing arcade cabinet on Ankeret Plaza featuring 4 Club Penguin-inspired campus mini-games.',
+      interactable: true,
+      interactionSpotX: 14.4,
+      interactionSpotZ: 39.2,
+    },
+    {
+      id: 'garage_kiosk_lot',
+      kind: 'build_prop',
+      shape: 'obb',
+      x: -16.5,
+      z: 42.5,
+      halfW: 1.25,
+      halfD: 0.85,
+      angle: 0,
+      radius: 1.4,
+      height: 2.5,
+      solidForWalkers: true,
+      label: 'Ålesund Auto Works & Freight Desk',
+      labelNo: 'Ålesund Bilverksted & Frakt',
+      description: 'Customize your 3D ride (spoilers, neon, rims, turbo), summon your car, or accept Euro Truck campus freight runs.',
+      interactable: true,
+      interactionSpotX: -16.5,
+      interactionSpotZ: 45.0,
     },
 
     // --- OUTDOOR BENCHES & PLAZAS ---
@@ -1268,9 +1318,17 @@ export function buildCampusHitboxes(): EntityHitbox[] {
       labelNo: 'Parkert bil',
       description: 'Student or staff vehicle parked in the campus lot.',
       interactable: true,
-      interactionSpotX: pc.x,
-      interactionSpotZ: pc.z + 2.2,
+      interactionSpotX: pc.x - Math.sin(pc.angle) * 2.2,
+      interactionSpotZ: pc.z + Math.cos(pc.angle) * 2.2,
     });
+  }
+
+  // Push doorway markers just outside their wall so entering/exiting never spawns inside the footprint.
+  for (const hb of list) {
+    for (const entrance of hb.entrances || []) {
+      entrance.x += Math.sin(entrance.angle) * 0.85;
+      entrance.z += Math.cos(entrance.angle) * 0.85;
+    }
   }
 
   // Add trunk collision hitboxes for campus trees

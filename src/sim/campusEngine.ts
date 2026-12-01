@@ -3,6 +3,7 @@ import {
   BIKE_ROUTE_POINTS,
   BUS_LANE_POINTS,
   CAR_EAST_LANE_POINTS,
+  CAMPUS_HALF_SIZE,
   buildCampusHitboxes,
   findCampusPath,
 } from './campusData';
@@ -19,7 +20,6 @@ import {
 import {
   LIFE_GOALS,
   ROLES,
-  generateConversation,
   pickRoutineAwareThought,
   pickThoughtForNpc,
   reactionForEntity,
@@ -39,6 +39,11 @@ import {
   resolveIndoorPlayerPosition,
   type BuildingInteriorSpec,
 } from './interiorCatalog';
+import {
+  stepDrivingPhysics,
+  type CarTuningConfig,
+  type DrivingTelemetry,
+} from './drivingPhysics';
 import type {
   AmbientCar,
   BuiltItemType,
@@ -55,6 +60,8 @@ import type {
   MbtiType,
   MoodType,
   NpcActivityState,
+  NpcAiIntent,
+  NpcAiPlan,
   NpcAgent,
   NpcAppearance,
   PersonalityTraits,
@@ -96,9 +103,13 @@ export const DEFAULT_PLAYER_NEEDS: PlayerNeeds = {
 export interface PlayerControlInput {
   moveX: number;
   moveZ: number;
+  rawMoveX?: number;
+  rawMoveZ?: number;
   sprint: boolean;
   jump?: boolean;
   descend?: boolean;
+  handbrake?: boolean;
+  boost?: boolean;
   cameraYaw?: number;
 }
 
@@ -823,6 +834,118 @@ function setWalkingTarget(
   npc.lastCheckZ = npc.z;
 }
 
+
+const AI_PLAN_KINDS: Record<NpcAiIntent, EntityHitbox['kind'][]> = {
+  coffee: ['plaza', 'vending'],
+  vending: ['vending'],
+  study: ['building', 'house'],
+  social: [],
+  fjord: ['boathouse', 'boat', 'terrace', 'bench'],
+  bus: ['bus_stop'],
+  bench: ['bench'],
+  explore: ['building', 'house', 'tree', 'boat', 'boathouse', 'bench', 'terrace', 'build_prop', 'vending', 'plaza', 'bus_stop'],
+};
+
+function planOffset(seed: string): { x: number; z: number } {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const a = Math.abs(hash);
+  return {
+    x: (((a % 5) - 2) * 0.55),
+    z: (((Math.floor(a / 5) % 5) - 2) * 0.55),
+  };
+}
+
+function restoreAiNarrative(npc: NpcAgent): boolean {
+  const plan = npc.aiPlan;
+  if (!plan || plan.expiresAt <= Date.now()) return false;
+  if ((npc.pauseForPlayerTimer ?? 0) > 0 || (npc.aiInteractionUntil ?? 0) > Date.now()) return false;
+  npc.currentWillNo = plan.willNo.slice(0, 95);
+  npc.currentWillEn = plan.willEn.slice(0, 95);
+  npc.thoughtNo = plan.thoughtNo.slice(0, 95);
+  npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+  npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
+  if (plan.mood && MOODS_ORDER.includes(plan.mood)) npc.mood = plan.mood;
+  npc.willSource = 'gemma4';
+  return true;
+}
+
+function tryApplyAiPlan(
+  npc: NpcAgent,
+  plan: NpcAiPlan,
+  hitboxes: EntityHitbox[],
+  allNpcs: NpcAgent[],
+  rng: () => number,
+): boolean {
+  if (!plan.willNo || !plan.willEn) return false;
+  const allowedKinds = AI_PLAN_KINDS[plan.intent] || [];
+  let targetHb: EntityHitbox | null = null;
+  let socialTarget: NpcAgent | null = null;
+
+  if (plan.intent === 'social') {
+    if (plan.targetNpcId) {
+      socialTarget = allNpcs.find((n) => n.id === plan.targetNpcId && n.id !== npc.id && isOutdoorWalker(n)) || null;
+    }
+    if (!socialTarget) {
+      const candidates = allNpcs.filter(
+        (n) => n.id !== npc.id && isOutdoorWalker(n) && n.state !== 'socializing',
+      );
+      if (candidates.length > 0) {
+        socialTarget = candidates[Math.floor(rng() * candidates.length)];
+      }
+    }
+    if (!socialTarget) return false;
+  } else {
+    if (plan.targetEntityId) {
+      const candidate = hitboxes.find((h) => h.id === plan.targetEntityId);
+      if (candidate && candidate.interactable && allowedKinds.includes(candidate.kind)) {
+        targetHb = candidate;
+      }
+    }
+    if (!targetHb) {
+      targetHb = pickInteractableByKind(hitboxes, allowedKinds, rng);
+    }
+    if (!targetHb && plan.intent === 'coffee') {
+      targetHb = hitboxes.find((h) => h.id === 'plaza_ankeret_coffee') || null;
+    }
+    if (!targetHb) return false;
+  }
+
+  const offset = planOffset(`${npc.id}:${targetHb?.id || socialTarget?.id || plan.intent}`);
+  let tx = socialTarget ? socialTarget.x + offset.x : (targetHb?.interactionSpotX || npc.x) + offset.x;
+  let tz = socialTarget ? socialTarget.z + offset.z : (targetHb?.interactionSpotZ || npc.z) + offset.z;
+  if (isSpotBlocked(tx, tz, hitboxes, 0.45)) {
+    if (socialTarget && !isSpotBlocked(socialTarget.x, socialTarget.z, hitboxes, 0.45)) {
+      tx = socialTarget.x;
+      tz = socialTarget.z;
+    } else if (targetHb && !isSpotBlocked(targetHb.interactionSpotX, targetHb.interactionSpotZ, hitboxes, 0.4)) {
+      tx = targetHb.interactionSpotX;
+      tz = targetHb.interactionSpotZ;
+    } else {
+      const safe = getSafeWalkPoint(rng, hitboxes);
+      tx = safe.x;
+      tz = safe.z;
+    }
+  }
+
+  npc.targetEntityId = socialTarget ? socialTarget.id : targetHb?.id || null;
+  npc.state = 'walking';
+  npc.stateTimer = 0;
+  setWalkingTarget(npc, tx, tz, hitboxes);
+  npc.currentWillNo = plan.willNo.slice(0, 95);
+  npc.currentWillEn = plan.willEn.slice(0, 95);
+  npc.thoughtNo = plan.thoughtNo.slice(0, 95);
+  npc.thoughtEn = plan.thoughtEn.slice(0, 95);
+  npc.thoughtTimer = Math.max(npc.thoughtTimer, 120);
+  if (plan.mood && MOODS_ORDER.includes(plan.mood)) npc.mood = plan.mood;
+  npc.willSource = 'gemma4';
+  npc.aiBrainUpdatedMs = Date.now();
+  return true;
+}
+
 export function chooseNextGoal(
   npc: NpcAgent,
   hitboxes: EntityHitbox[],
@@ -834,6 +957,13 @@ export function chooseNextGoal(
   cars?: AmbientCar[],
   simMinuteOfDay = 620,
 ): void {
+  const liveInteraction =
+    (npc.pauseForPlayerTimer ?? 0) > 0 || (npc.aiInteractionUntil ?? 0) > Date.now();
+  const plan = npc.aiPlan;
+  if (!liveInteraction && plan && plan.expiresAt > Date.now() && tryApplyAiPlan(npc, plan, hitboxes, allNpcs, rng)) {
+    return;
+  }
+
   let coffeeScore = (100 - npc.needs.caffeine) * 1.1 + (100 - npc.needs.hunger) * 0.45;
   let vendingScore = (100 - npc.needs.hunger) * 1.05 + (100 - npc.needs.caffeine) * 0.7;
   let studyScore = (100 - npc.needs.knowledge) * (0.65 + npc.personality.conscientiousness * 0.7);
@@ -1177,6 +1307,7 @@ function stepVehicles(state: SimulationState, simDt: number, rng: () => number):
               npc.thoughtNo = th.no;
               npc.thoughtEn = th.en;
               bus.passengerIds.push(npc.id);
+              restoreAiNarrative(npc);
             }
           }
         }
@@ -1349,7 +1480,8 @@ export function stepSimulation(
   state.tickCount += 1;
   const rng = mulberry32(1337 + state.tickCount * 7919);
 
-  state.simMinuteOfDay += simDt * 0.4;
+  // Real time: one real second advances one real minute of campus time.
+  state.simMinuteOfDay += simDt / 60;
   if (state.simMinuteOfDay >= 1440) {
     state.simMinuteOfDay -= 1440;
     state.dayCount += 1;
@@ -1428,7 +1560,42 @@ export function stepSimulation(
       continue;
     }
 
-    // Pause briefly only when explicitly greeted by a player ("Hi", "Hei", etc.)
+    // Decrement proximity pause cooldown
+    if ((npc.playerPauseCooldown ?? 0) > 0) {
+      npc.playerPauseCooldown = Math.max(0, (npc.playerPauseCooldown ?? 0) - simDt);
+    }
+
+    // Auto-pause nearby outdoor NPCs briefly when a human player approaches so they have time to type!
+    if ((npc.pauseForPlayerTimer ?? 0) <= 0 && (npc.playerPauseCooldown ?? 0) <= 0 && isOutdoorWalker(npc)) {
+      let nearestHuman: HumanPlayerState | null = null;
+      let nearestDist = 5.5;
+      for (let pi = 0; pi < state.players.length; pi++) {
+        const pl = state.players[pi];
+        if (
+          !pl.isHumanControlled ||
+          pl.activity === 'driving_car' ||
+          pl.activity === 'riding_bus' ||
+          pl.activity === 'arriving_car' ||
+          pl.activity === 'inside_building'
+        ) {
+          continue;
+        }
+        const d = Math.hypot(pl.x - npc.x, pl.z - npc.z);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestHuman = pl;
+        }
+      }
+      if (nearestHuman) {
+        npc.pauseForPlayerTimer = 18.0;
+        npc.pauseTargetPlayerId = nearestHuman.playerId;
+        npc.vx = 0;
+        npc.vz = 0;
+        npc.facing = Math.atan2(nearestHuman.x - npc.x, nearestHuman.z - npc.z);
+      }
+    }
+
+    // Hold paused NPC facing the player until player walks away or timer expires
     if ((npc.pauseForPlayerTimer ?? 0) > 0) {
       npc.pauseForPlayerTimer = (npc.pauseForPlayerTimer ?? 0) - simDt;
       const targetP = state.players.find(
@@ -1436,12 +1603,12 @@ export function stepSimulation(
       );
       if (
         !targetP ||
-        Math.hypot(targetP.x - npc.x, targetP.z - npc.z) > 12.0 ||
+        Math.hypot(targetP.x - npc.x, targetP.z - npc.z) > 9.5 ||
         npc.pauseForPlayerTimer <= 0
       ) {
         npc.pauseForPlayerTimer = 0;
         npc.pauseTargetPlayerId = null;
-        npc.playerPauseCooldown = 4;
+        npc.playerPauseCooldown = 14;
       } else {
         npc.vx = 0;
         npc.vz = 0;
@@ -1502,7 +1669,7 @@ export function stepSimulation(
       if (npc.targetEntityId && npc.targetEntityId.startsWith('npc_')) {
         const partner = state.npcs.find((n) => n.id === npc.targetEntityId);
         if (partner && isOutdoorWalker(partner) && partner.state !== 'socializing') {
-          startSocialInteraction(state, npc, partner, rng);
+          startSocialInteraction(state, npc, partner);
           continue;
         }
       }
@@ -1586,6 +1753,8 @@ export function stepSimulation(
           npc.thoughtEn = react.en;
           npc.thoughtTimer = 11;
         }
+        // Keep the AI-authored narrative; the arrival animation still runs.
+        restoreAiNarrative(npc);
         npc.vx = 0;
         npc.vz = 0;
         continue;
@@ -1663,26 +1832,24 @@ export function stepSimulation(
     if (
       resolved.collidedWithId &&
       resolved.collidedWithId.startsWith('npc_') &&
-      rng() < 0.04 &&
+      rng() < Math.min(0.15, 0.04 * (simDt / 0.05)) &&
       npc.speechTimer <= 0
     ) {
       const other = state.npcs.find((n) => n.id === resolved.collidedWithId);
       if (other && other.state === 'walking' && other.speechTimer <= 0) {
-        startSocialInteraction(state, npc, other, rng);
+        startSocialInteraction(state, npc, other);
       }
     }
   }
 }
 
-function startSocialInteraction(
-  state: SimulationState,
-  a: NpcAgent,
-  b: NpcAgent,
-  rng: () => number,
-): void {
-  const existingRel = a.relationships[b.id];
-  const affinity = existingRel ? existingRel.affinity : 15;
-  const script = generateConversation(a, b, affinity, state.tickCount + Math.floor(rng() * 100));
+function startSocialInteraction(state: SimulationState, a: NpcAgent, b: NpcAgent): void {
+  // Do not stop NPCs for a conversation directly around the player; their
+  // AI-authored will/thought already carries the personality of the moment.
+  const humanNearby = state.players.some(
+    (p) => p.isHumanControlled && Math.hypot(p.x - a.x, p.z - a.z) < 14,
+  );
+  if (humanNearby) return;
 
   a.state = 'socializing';
   b.state = 'socializing';
@@ -1692,91 +1859,60 @@ function startSocialInteraction(
   a.vz = 0;
   b.vx = 0;
   b.vz = 0;
-
   a.facing = Math.atan2(b.x - a.x, b.z - a.z);
   b.facing = Math.atan2(a.x - b.x, a.z - b.z);
 
-  a.speechNo = script.a.no;
-  a.speechEn = script.a.en;
-  a.speechPartnerId = b.id;
-  a.speechTimer = 8.5;
-
-  b.speechNo = script.b.no;
-  b.speechEn = script.b.en;
-  b.speechPartnerId = a.id;
-  b.speechTimer = 8.5;
-
-  const timeLabel = formatSimTime(state.simMinuteOfDay);
-  a.recentChatLog.unshift({
-    speaker: a.name.split(' ')[0],
-    no: script.a.no,
-    en: script.a.en,
-    timeLabel,
-  });
-  a.recentChatLog.unshift({
-    speaker: b.name.split(' ')[0],
-    no: script.b.no,
-    en: script.b.en,
-    timeLabel,
-  });
-  if (a.recentChatLog.length > 8) a.recentChatLog.length = 8;
-
-  b.recentChatLog.unshift({
-    speaker: a.name.split(' ')[0],
-    no: script.a.no,
-    en: script.a.en,
-    timeLabel,
-  });
-  b.recentChatLog.unshift({
-    speaker: b.name.split(' ')[0],
-    no: script.b.no,
-    en: script.b.en,
-    timeLabel,
-  });
-  if (b.recentChatLog.length > 8) b.recentChatLog.length = 8;
-
-  const nextAff = Math.max(-100, Math.min(100, affinity + script.deltaAffinity));
-  const isPartner = a.partnerId === b.id;
-  const nextLabel: RelationshipEntry['label'] = isPartner
-    ? 'Partner'
-    : nextAff > 65
-      ? 'Crush'
-      : nextAff < -15
-        ? 'Rival'
-        : nextAff > 25
-          ? 'Friend'
-          : 'Acquaintance';
-
+  // A short, quiet shared pause. No scripted chatter: their AI-authored
+  // wills and thoughts remain the only narrative source.
+  const existingRel = a.relationships[b.id];
+  const nextAff = Math.max(-100, Math.min(100, (existingRel?.affinity ?? 15) + 1));
+  const nextLabel: RelationshipEntry['label'] =
+    a.partnerId === b.id
+      ? 'Partner'
+      : nextAff > 65
+        ? 'Crush'
+        : nextAff < -15
+          ? 'Rival'
+          : nextAff > 25
+            ? 'Friend'
+            : 'Acquaintance';
   a.relationships[b.id] = {
     targetId: b.id,
     targetName: b.name,
     affinity: nextAff,
-    trust: Math.max(0, Math.min(100, (existingRel?.trust ?? 50) + Math.round(script.deltaAffinity * 0.5))),
+    trust: Math.max(0, Math.min(100, (existingRel?.trust ?? 50) + 1)),
     label: nextLabel,
   };
   b.relationships[a.id] = {
     targetId: a.id,
     targetName: a.name,
     affinity: nextAff,
-    trust: Math.max(0, Math.min(100, (b.relationships[a.id]?.trust ?? 50) + Math.round(script.deltaAffinity * 0.5))),
+    trust: Math.max(0, Math.min(100, (b.relationships[a.id]?.trust ?? 50) + 1)),
     label: nextLabel,
   };
+  // If the bulk director wrote a social line, use it; otherwise the meeting
+  // stays silent rather than falling back to a canned conversation.
+  const aPlan = a.aiPlan && a.aiPlan.expiresAt > Date.now() ? a.aiPlan : null;
+  const bPlan = b.aiPlan && b.aiPlan.expiresAt > Date.now() ? b.aiPlan : null;
+  const aSayNo = aPlan?.intent === 'social' ? aPlan.sayNo : undefined;
+  const aSayEn = aPlan?.intent === 'social' ? aPlan.sayEn : undefined;
+  const bSayNo = bPlan?.intent === 'social' ? bPlan.sayNo : undefined;
+  const bSayEn = bPlan?.intent === 'social' ? bPlan.sayEn : undefined;
+  if (aSayNo && aSayEn) {
+    a.speechNo = aSayNo.slice(0, 95);
+    a.speechEn = aSayEn.slice(0, 95);
+    a.speechPartnerId = b.id;
+    a.speechTimer = 8.5;
+  }
+  if (bSayNo && bSayEn) {
+    b.speechNo = bSayNo.slice(0, 95);
+    b.speechEn = bSayEn.slice(0, 95);
+    b.speechPartnerId = a.id;
+    b.speechTimer = 8.5;
+  }
 
   a.mood = evaluateMood(a);
   b.mood = evaluateMood(b);
-
-  addStory(state, {
-    id: `story_${state.tickCount}_${a.id}_${b.id}`,
-    category: script.category,
-    npcIds: [a.id, b.id],
-    npcNames: `${a.name} & ${b.name}`,
-    textNo: script.storyNo(a.name.split(' ')[0], b.name.split(' ')[0]),
-    textEn: script.storyEn(a.name.split(' ')[0], b.name.split(' ')[0]),
-    simTimeLabel: timeLabel,
-    worldX: (a.x + b.x) * 0.5,
-    worldZ: (a.z + b.z) * 0.5,
-    createdMs: Date.now(),
-  });
 }
 
 export function triggerCampusEvent(state: SimulationState, event: CampusEventType): void {
@@ -1854,9 +1990,11 @@ export function setCampusWeather(state: SimulationState, weather: WeatherType): 
     const npc = state.npcs[i];
     if (i % 2 === 0) {
       const th = pickThoughtForNpc(npc, state.tickCount + i * 3, weather);
-      npc.thoughtNo = th.no;
-      npc.thoughtEn = th.en;
-      npc.thoughtTimer = 12 + (i % 6);
+      if (!restoreAiNarrative(npc)) {
+        npc.thoughtNo = th.no;
+        npc.thoughtEn = th.en;
+        npc.thoughtTimer = 12 + (i % 6);
+      }
     }
   }
 }
@@ -2079,6 +2217,9 @@ export function sparkNpcThought(
   const cleanEn = (thoughtEnInput.trim() || thoughtNoInput.trim()).slice(0, 80);
   if (!cleanNo) return false;
 
+  // A direct player action wins over the background director for a short window.
+  npc.aiPlan = null;
+  npc.aiInteractionUntil = Math.max(npc.aiInteractionUntil ?? 0, Date.now() + 30_000);
   npc.thoughtNo = cleanNo;
   npc.thoughtEn = cleanEn;
   npc.thoughtTimer = 22;
@@ -2703,26 +2844,220 @@ export function leaveMortalBody(state: SimulationState, playerId: string): Human
   return setPlayerHumanControl(state, playerId, false);
 }
 
+function findSafeExitSpot(
+  state: SimulationState,
+  player: HumanPlayerState,
+  originX: number,
+  originZ: number,
+  angle: number,
+  offsetDist: number,
+): { x: number; z: number } {
+  const candidates = [
+    { x: originX - Math.sin(angle) * offsetDist, z: originZ + Math.cos(angle) * offsetDist },
+    { x: originX + Math.sin(angle) * offsetDist, z: originZ - Math.cos(angle) * offsetDist },
+    { x: originX - Math.cos(angle) * (offsetDist + 1.0), z: originZ - Math.sin(angle) * (offsetDist + 1.0) },
+    { x: originX + Math.cos(angle) * (offsetDist + 1.0), z: originZ + Math.sin(angle) * (offsetDist + 1.0) },
+  ];
+  const limit = CAMPUS_HALF_SIZE - 5;
+  for (const cand of candidates) {
+    const cx = Math.min(limit, Math.max(-limit, cand.x));
+    const cz = Math.min(limit, Math.max(-limit, cand.z));
+    if (isWaterPoint(cx, cz)) continue;
+    const resolved = resolveWalkerAtPoint(
+      cx,
+      cz,
+      0.42,
+      player.playerId,
+      state.hitboxes,
+      state.npcs,
+      state.buses,
+      state.cars,
+      state.bikes,
+      state.players,
+    );
+    if (!isWaterPoint(resolved.x, resolved.z)) {
+      return resolved;
+    }
+  }
+  return { x: 4.2, z: 34.0 };
+}
+
+export function summonPlayerPersonalCar(
+  state: SimulationState,
+  player: HumanPlayerState,
+  paintColor: string,
+): AmbientCar | null {
+  if (player.activity === 'inside_building') {
+    exitPlayerCurrentActivity(state, player);
+  }
+  const personalId = `player_car_${player.playerId}`;
+  let car = state.cars.find((c) => c.id === personalId);
+
+  // Snap summoned car to the closest paved campus road lane so it never clips porches or buildings
+  const roadCandidates: Array<{ x: number; z: number; angle: number }> = [];
+  for (let i = 0; i < BUS_LANE_POINTS.length; i++) {
+    const p = BUS_LANE_POINTS[i];
+    const next = BUS_LANE_POINTS[(i + 1) % BUS_LANE_POINTS.length];
+    roadCandidates.push({
+      x: p.x,
+      z: p.z,
+      angle: Math.atan2(next.z - p.z, next.x - p.x),
+    });
+  }
+  for (let i = 0; i < CAR_EAST_LANE_POINTS.length; i++) {
+    const p = CAR_EAST_LANE_POINTS[i];
+    const next = CAR_EAST_LANE_POINTS[(i + 1) % CAR_EAST_LANE_POINTS.length];
+    roadCandidates.push({
+      x: p.x,
+      z: p.z,
+      angle: Math.atan2(next.z - p.z, next.x - p.x),
+    });
+  }
+  let safeSpawn = { x: -1, z: 26, angle: 0 };
+  let bestDistSq = Infinity;
+  for (const pt of roadCandidates) {
+    if (isWaterPoint(pt.x, pt.z)) continue;
+    const dx = pt.x - player.x;
+    const dz = pt.z - player.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      safeSpawn = pt;
+    }
+  }
+
+  if (!car) {
+    car = {
+      id: personalId,
+      color: paintColor,
+      x: safeSpawn.x,
+      z: safeSpawn.z,
+      angle: safeSpawn.angle,
+      speed: 14,
+      length: 4.5,
+      width: 1.95,
+      routeIndex: 0,
+      loopType: 'campus',
+      driverId: null,
+      drivenByPlayerId: player.playerId,
+    };
+    state.cars.push(car);
+  } else {
+    car.color = paintColor;
+    car.x = safeSpawn.x;
+    car.z = safeSpawn.z;
+    car.angle = safeSpawn.angle;
+    car.drivenByPlayerId = player.playerId;
+    car.driverId = null;
+  }
+
+  // Release any previous vehicle
+  for (const other of state.cars) {
+    if (other.id !== personalId && other.drivenByPlayerId === player.playerId) {
+      other.drivenByPlayerId = null;
+    }
+  }
+
+  player.activity = 'driving_car';
+  player.activityTargetId = car.id;
+  player.carSpeed = 0;
+  player.x = car.x;
+  player.z = car.z;
+  player.thoughtNo = 'Klar for å cruise Ålesund i min egen trimma bil!';
+  player.thoughtEn = 'Ready to cruise Ålesund in my custom-tuned ride!';
+  player.updatedMs = Date.now();
+  return car;
+}
+
+export function skipArrivalCar(player: HumanPlayerState): void {
+  if (player.activity !== 'arriving_car') return;
+  player.arrivalProgress = 0.56;
+  const carPose = sampleArrivalRoute(0.56);
+  player.arrivalCarX = carPose.x;
+  player.arrivalCarZ = carPose.z;
+  player.arrivalCarAngle = carPose.angle;
+  player.activity = 'walking';
+  player.x = Math.min(120, Math.max(-90, carPose.x - Math.sin(carPose.angle) * 2.4));
+  player.z = Math.min(120, Math.max(-120, carPose.z + Math.cos(carPose.angle) * 2.4));
+  player.facing = Math.PI * 0.5;
+  player.thoughtNo = 'Fremme på Ankeret-torget!';
+  player.thoughtEn = 'Arrived at Ankeret Plaza!';
+  player.updatedMs = Date.now();
+}
+
+/**
+ * Sims-style click/tap-to-move command: computes an obstacle-avoiding campus path
+ * (or indoor floor path) and moves the character smoothly to the clicked destination.
+ */
+export function commandPlayerWalkTo(
+  state: SimulationState,
+  player: HumanPlayerState,
+  targetX: number,
+  targetZ: number,
+  run = false,
+): void {
+  if (player.activity === 'arriving_car') {
+    skipArrivalCar(player);
+  }
+  if (
+    player.activity === 'sitting' ||
+    player.activity === 'playing_ping_pong' ||
+    player.activity === 'using_vending' ||
+    player.activity === 'drinking_coffee'
+  ) {
+    player.activity = 'walking';
+    player.activityTargetId = null;
+    player.activityTimer = 0;
+  }
+  if (player.activity === 'driving_car' || player.activity === 'riding_bus' || player.activity === 'riding_bike') {
+    exitPlayerCurrentActivity(state, player);
+  }
+
+  const clampedX = Math.max(-122, Math.min(122, targetX));
+  const clampedZ = Math.max(-122, Math.min(122, targetZ));
+  player.walkRun = run;
+  player.walkStuckTimer = 0;
+  player.targetX = clampedX;
+  player.targetZ = clampedZ;
+
+  if (player.activity === 'inside_building') {
+    player.indoorAction = null;
+    player.activityTimer = 0;
+    player.waypoints = [{ x: clampedX, z: clampedZ }];
+    return;
+  }
+
+  if (isWaterPoint(clampedX, clampedZ)) {
+    return;
+  }
+  const route = findCampusPath(player.x, player.z, clampedX, clampedZ, state.hitboxes);
+  player.waypoints = route.length > 0 ? route : [{ x: clampedX, z: clampedZ }];
+  player.updatedMs = Date.now();
+}
+
 function exitPlayerCurrentActivity(state: SimulationState, player: HumanPlayerState): void {
   if (player.activity === 'driving_car' && player.activityTargetId) {
     const car = state.cars.find((c) => c.id === player.activityTargetId);
     if (car) {
       car.drivenByPlayerId = null;
-      player.x = Math.min(122, Math.max(-92, car.x - Math.sin(car.angle) * 2.2));
-      player.z = Math.min(122, Math.max(-122, car.z + Math.cos(car.angle) * 2.2));
+      const safe = findSafeExitSpot(state, player, car.x, car.z, car.angle, 2.35);
+      player.x = safe.x;
+      player.z = safe.z;
     }
   } else if (player.activity === 'riding_bike' && player.activityTargetId) {
     const bike = state.bikes.find((b) => b.id === player.activityTargetId);
     if (bike) {
       bike.riddenByPlayerId = null;
-      player.x = bike.x + 1.1;
-      player.z = bike.z;
+      const safe = findSafeExitSpot(state, player, bike.x, bike.z, bike.angle, 1.35);
+      player.x = safe.x;
+      player.z = safe.z;
     }
   } else if (player.activity === 'riding_bus' && player.activityTargetId) {
     const bus = state.buses.find((b) => b.id === player.activityTargetId);
     if (bus) {
-      player.x = Math.min(122, Math.max(-92, bus.x - Math.sin(bus.angle) * 2.6));
-      player.z = Math.min(122, Math.max(-122, bus.z + Math.cos(bus.angle) * 2.6));
+      const safe = findSafeExitSpot(state, player, bus.x, bus.z, bus.angle, 2.8);
+      player.x = safe.x;
+      player.z = safe.z;
     }
   } else if (player.activity === 'inside_building' && player.activityTargetId) {
     const hb = state.hitboxes.find((h) => h.id === player.activityTargetId);
@@ -3021,7 +3356,7 @@ export function greetNpcFromPlayer(
   state: SimulationState,
   npcId: string,
   targetPlayer?: { playerId?: string; x?: number; z?: number },
-  _greeterName = 'Campus Visitor',
+  greeterName = 'Campus Visitor',
 ): boolean {
   const npc = state.npcs.find((n) => n.id === npcId);
   if (!npc) return false;
@@ -3047,8 +3382,7 @@ export function greetNpcFromPlayer(
   if (typeof px === 'number' && typeof pz === 'number') {
     npc.facing = Math.atan2(px - npc.x, pz - npc.z);
   }
-  // No scripted reply here. NPCs only speak when the AI answers a direct
-  // message from a player, so clear any stale line while they turn to listen.
+  // No scripted greeting speech: the AI reply is requested by the caller.
   npc.speechNo = null;
   npc.speechEn = null;
   npc.speechTimer = 0;
@@ -3072,9 +3406,62 @@ export function sendPlayerChat(
   player.needs.social = Math.min(100, player.needs.social + 10);
   player.needs.fun = Math.min(100, player.needs.fun + 5);
 
-  // Campus chat is player-to-player only. NPCs never reply to it; direct NPC
-  // conversations go through /api/npc/converse/stream (AI) from the inspector.
+  const nearby = state.npcs
+    .filter((n) => isOutdoorWalker(n))
+    .map((n) => ({ npc: n, d: Math.hypot(n.x - player.x, n.z - player.z) }))
+    .filter((item) => item.d < 12)
+    .sort((a, b) => a.d - b.d);
+  if (nearby.length > 0) {
+    const closest = nearby[0].npc;
+    // Keep the nearest NPC attentive, but do not generate scripted speech.
+    closest.pauseForPlayerTimer = 22;
+    closest.pauseTargetPlayerId = player.playerId;
+    closest.playerPauseCooldown = 0;
+    closest.vx = 0;
+    closest.vz = 0;
+    closest.facing = Math.atan2(player.x - closest.x, player.z - closest.z);
+    closest.speechNo = null;
+    closest.speechEn = null;
+    closest.speechTimer = 0;
+  }
   return msg;
+}
+
+/**
+ * Keeps the nearest NPC within 10m paused & facing the player while the player is typing in chat.
+ */
+export function holdNearbyNpcForChat(
+  state: SimulationState,
+  playerId: string,
+  durationSec = 20.0,
+): NpcAgent | null {
+  const player = state.players.find((p) => p.playerId === playerId);
+  if (!player) return null;
+  let closest: NpcAgent | null = null;
+  let bestDist = 10.0;
+  for (let i = 0; i < state.npcs.length; i++) {
+    const n = state.npcs[i];
+    if (n.state === 'riding_bus' || n.state === 'driving_car' || n.state === 'riding_bike') continue;
+    if (player.activity === 'inside_building') {
+      if (n.state !== 'inside_building' || n.insideBuildingId !== player.activityTargetId) continue;
+    } else if (n.state === 'inside_building') {
+      continue;
+    }
+    const d = Math.hypot(n.x - player.x, n.z - player.z);
+    if (d < bestDist) {
+      bestDist = d;
+      closest = n;
+    }
+  }
+  if (closest) {
+    closest.pauseForPlayerTimer = Math.max(closest.pauseForPlayerTimer ?? 0, durationSec);
+    closest.pauseTargetPlayerId = player.playerId;
+    closest.playerPauseCooldown = 0;
+    closest.vx = 0;
+    closest.vz = 0;
+    closest.facing = Math.atan2(player.x - closest.x, player.z - closest.z);
+  }
+  return closest;
 }
 
 export function findNearestPlayerInteractable(
@@ -3288,12 +3675,12 @@ export function findNearestPlayerInteractable(
         x: hb.x,
         z: hb.z,
       });
-    } else if (hb.kind === 'vending' && d < 3.4) {
+    } else if (hb.kind === 'vending' && d < 3.6) {
       options.push({
         id: hb.id,
         kind: 'use_vending',
         label: hb.label,
-        actionLabel: 'Buy Kvikk Lunsj & Soda',
+        actionLabel: 'Vending Tycoon & Snacks',
         dist: d,
         x: hb.x,
         z: hb.z,
@@ -3303,7 +3690,7 @@ export function findNearestPlayerInteractable(
         id: hb.id,
         kind: 'drink_coffee',
         label: hb.label,
-        actionLabel: 'Grab Coffee & Bun',
+        actionLabel: 'Coffee & Barista Arcade',
         dist: d,
         x: hb.x,
         z: hb.z,
@@ -3340,7 +3727,7 @@ export function findNearestPlayerInteractable(
       });
     } else if (hb.kind === 'build_prop' && d < 3.8) {
       if (hb.id.includes('vending_kiosk')) {
-        options.push({ id: hb.id, kind: 'use_vending', label: hb.label, actionLabel: 'Use Vending Kiosk', dist: d, x: hb.x, z: hb.z });
+        options.push({ id: hb.id, kind: 'use_vending', label: hb.label, actionLabel: 'Manage Vending Kiosk', dist: d, x: hb.x, z: hb.z });
       } else if (hb.id.includes('coffee_stand') || hb.id.includes('food_truck')) {
         options.push({ id: hb.id, kind: 'drink_coffee', label: hb.label, actionLabel: 'Order Coffee / Waffle', dist: d, x: hb.x, z: hb.z });
       } else if (hb.id.includes('ping_pong')) {
@@ -3359,13 +3746,13 @@ export function findNearestPlayerInteractable(
   for (const npc of state.npcs) {
     if (!isOutdoorWalker(npc)) continue;
     const d = Math.hypot(npc.x - player.x, npc.z - player.z);
-    if (d < 2.9) {
+    if (d < 3.3) {
       options.push({
         id: npc.id,
         kind: 'greet_npc',
         label: npc.name,
-        actionLabel: `Say Hei to ${npc.name.split(' ')[0]}`,
-        dist: d + 0.6,
+        actionLabel: `Chat / Date ${npc.name.split(' ')[0]} (${npc.personality.mbti})`,
+        dist: d + 0.5,
         x: npc.x,
         z: npc.z,
       });
@@ -3380,7 +3767,7 @@ export function findNearestPlayerInteractable(
 export function executePlayerInteraction(
   state: SimulationState,
   player: HumanPlayerState,
-): { performed: boolean; message: string | null; action?: string; npcId?: string } {
+): { performed: boolean; message: string | null; action?: string; entityId?: string } {
   const target = findNearestPlayerInteractable(state, player);
   if (!target) return { performed: false, message: null };
   if (!player.needs) player.needs = { ...DEFAULT_PLAYER_NEEDS };
@@ -3441,13 +3828,18 @@ export function executePlayerInteraction(
   if (target.kind === 'drive_car') {
     const car = state.cars.find((c) => c.id === target.id);
     if (!car) return { performed: false, message: null };
+    let stoleFromNpc = false;
     if (car.driverId) {
       const npc = state.npcs.find((n) => n.id === car.driverId);
       if (npc) {
+        stoleFromNpc = true;
         npc.state = 'walking';
         npc.drivingCarId = null;
         npc.x = car.x - Math.sin(car.angle) * 2.2;
         npc.z = car.z + Math.cos(car.angle) * 2.2;
+        npc.speechNo = 'Hei! Det er bilen min! Campus-vakt!!';
+        npc.speechEn = 'Hey! That is my car! Campus Security!!';
+        npc.speechTimer = 7;
       }
       car.driverId = null;
     }
@@ -3459,7 +3851,14 @@ export function executePlayerInteraction(
     player.z = car.z;
     player.thoughtNo = 'Kjører rundt NTNU Ålesund!';
     player.thoughtEn = 'Cruising around NTNU Ålesund!';
-    return { performed: true, message: 'Driving car — use movement keys to steer!' };
+    return {
+      performed: true,
+      action: stoleFromNpc ? 'stole_car' : 'drive_car',
+      entityId: car.id,
+      message: stoleFromNpc
+        ? 'Commandeered campus ride! Watch out for Campus Security!'
+        : 'Driving car — W/S throttle, A/D steer, Space drift, Q/E shift!',
+    };
   }
 
   if (target.kind === 'drive_parked_car') {
@@ -3654,13 +4053,18 @@ export function executePlayerInteraction(
   if (target.kind === 'use_vending') {
     player.activity = 'using_vending';
     player.activityTargetId = target.id;
-    player.activityTimer = 3.2;
+    player.activityTimer = 2.6;
     player.needs.hunger = Math.min(100, player.needs.hunger + 24);
     player.needs.caffeine = Math.min(100, player.needs.caffeine + 12);
     player.needs.fun = Math.min(100, player.needs.fun + 8);
-    player.thoughtNo = 'Kjøpte Kvikk Lunsj & Solo!';
-    player.thoughtEn = 'Grabbed a Kvikk Lunsj & Solo!';
-    return { performed: true, message: 'Bought Kvikk Lunsj & Solo from vending machine!' };
+    player.thoughtNo = 'Sjekker brusautomaten og inntektene!';
+    player.thoughtEn = 'Checking the vending machine & tycoon revenue!';
+    return {
+      performed: true,
+      action: 'open_vending',
+      entityId: target.id,
+      message: 'Opened Vending Machine Tycoon & Snacks!',
+    };
   }
 
   if (target.kind === 'drink_coffee') {
@@ -3672,7 +4076,12 @@ export function executePlayerInteraction(
     player.needs.energy = Math.min(100, player.needs.energy + 12);
     player.thoughtNo = 'Varm kaffe & fersk kanelbolle!';
     player.thoughtEn = 'Hot coffee & fresh cinnamon bun!';
-    return { performed: true, message: 'Enjoying fresh coffee & kanelbolle!' };
+    return {
+      performed: true,
+      action: 'drink_coffee',
+      entityId: target.id,
+      message: 'Enjoying fresh coffee & kanelbolle!',
+    };
   }
 
   if (target.kind === 'sit') {
@@ -3698,15 +4107,30 @@ export function executePlayerInteraction(
   if (target.kind === 'greet_npc') {
     const npc = state.npcs.find((n) => n.id === target.id);
     if (npc) {
-      greetNpcFromPlayer(state, npc.id, { playerId: player.playerId, x: player.x, z: player.z }, player.name);
-      player.needs.social = Math.min(100, player.needs.social + 14);
-      player.needs.fun = Math.min(100, player.needs.fun + 8);
-      // The AI reply is requested by the app after this interaction returns.
-      return { performed: true, message: `Greeted ${npc.name}`, action: 'greet_npc', npcId: npc.id };
+      npc.pauseForPlayerTimer = 20.0;
+      npc.pauseTargetPlayerId = player.playerId;
+      npc.vx = 0;
+      npc.vz = 0;
+      npc.facing = Math.atan2(player.x - npc.x, player.z - npc.z);
+      player.facing = Math.atan2(npc.x - player.x, npc.z - player.z);
+      player.needs.social = Math.min(100, player.needs.social + 10);
+      return {
+        performed: true,
+        action: 'open_npc_chat',
+        entityId: npc.id,
+        message: `Chatting with ${npc.name} (${npc.personality.mbti})`,
+      };
     }
   }
 
   return { performed: false, message: null };
+}
+
+export interface StepHumanDrivingOpts {
+  telemetry?: DrivingTelemetry;
+  tuning?: CarTuningConfig;
+  onCarCollision?: (speedKmh: number) => void;
+  datePartnerNpcId?: string | null;
 }
 
 export function stepHumanPlayers(
@@ -3714,6 +4138,7 @@ export function stepHumanPlayers(
   simDt: number,
   localPlayerId: string | null,
   input: PlayerControlInput,
+  drivingOpts?: StepHumanDrivingOpts,
 ): void {
   const nowMs = Date.now();
   const rng = mulberry32(state.tickCount + 733);
@@ -3742,9 +4167,9 @@ export function stepHumanPlayers(
       player.placeSwingTimer = Math.max(0, (player.placeSwingTimer ?? 0) - simDt);
     }
 
-    // 1. Scenic Arrival Drop-Off Sequence (fetches from Cabin in the Woods -> Ankeret Plaza drop-off, then drives off)
+    // 1. Snappy Arrival Drop-Off Sequence (Cabin in the Woods -> Ankeret Plaza in ~3.2s)
     if (player.activity === 'arriving_car') {
-      player.arrivalProgress = Math.min(1, player.arrivalProgress + simDt * 0.048);
+      player.arrivalProgress = Math.min(1, player.arrivalProgress + simDt * 0.175);
       const carPose = sampleArrivalRoute(player.arrivalProgress);
       player.arrivalCarX = carPose.x;
       player.arrivalCarZ = carPose.z;
@@ -3767,7 +4192,7 @@ export function stepHumanPlayers(
 
     // Continue animating drop-off car driving off north cleanly after drop-off
     if (player.arrivalProgress > 0 && player.arrivalProgress < 1) {
-      player.arrivalProgress = Math.min(1, player.arrivalProgress + simDt * 0.055);
+      player.arrivalProgress = Math.min(1, player.arrivalProgress + simDt * 0.22);
       const carPose = sampleArrivalRoute(player.arrivalProgress);
       player.arrivalCarX = carPose.x;
       player.arrivalCarZ = carPose.z;
@@ -3787,7 +4212,7 @@ export function stepHumanPlayers(
           player.z = player.netZ;
           player.facing = player.netFacing ?? player.facing;
         } else {
-          const alpha = Math.min(1, simDt * 14);
+          const alpha = 1 - Math.exp(-14 * simDt);
           player.x += dxNet * alpha;
           player.z += dzNet * alpha;
           const moveStep = dNet * alpha;
@@ -3875,8 +4300,7 @@ export function stepHumanPlayers(
       continue;
     }
 
-    // 3. Active Local Human-Controlled Needs, Jump Physics & Movement (AI behavior frozen!)
-    player.waypoints = [];
+    // 3. Active Local Human-Controlled Needs, Jump Physics & Movement (AI behavior frozen; Sims click-to-move preserved!)
     player.needs.hunger = Math.max(4, player.needs.hunger - simDt * 0.22);
     player.needs.energy = Math.max(6, player.needs.energy - simDt * (input.sprint ? 0.34 : 0.16));
     player.needs.caffeine = Math.max(4, player.needs.caffeine - simDt * 0.26);
@@ -3901,6 +4325,42 @@ export function stepHumanPlayers(
       player.needs.social = Math.min(100, player.needs.social + simDt * 6);
     }
     player.mood = evaluateMood(player);
+
+    // If the player is on an active scenic date, keep their date companion strolling happily beside them!
+    if (drivingOpts?.datePartnerNpcId && player.playerId === localPlayerId && player.activity === 'walking') {
+      const dateNpc = state.npcs.find((n) => n.id === drivingOpts.datePartnerNpcId);
+      if (dateNpc && isOutdoorWalker(dateNpc)) {
+        const dxD = player.x - dateNpc.x;
+        const dzD = player.z - dateNpc.z;
+        const distD = Math.hypot(dxD, dzD);
+        dateNpc.mood = 'Forelsket';
+        dateNpc.pauseForPlayerTimer = 2.5;
+        if (distD > 2.4 && distD < 45) {
+          const followSpd = Math.min(5.2, 2.3 + (distD - 2.4) * 0.45);
+          dateNpc.vx = (dxD / distD) * followSpd;
+          dateNpc.vz = (dzD / distD) * followSpd;
+          dateNpc.x += dateNpc.vx * simDt;
+          dateNpc.z += dateNpc.vz * simDt;
+          dateNpc.walkDist += followSpd * simDt;
+          dateNpc.facing = Math.atan2(dateNpc.vx, dateNpc.vz);
+          const res = resolveNpcCollisions(
+            dateNpc,
+            state.hitboxes,
+            state.npcs,
+            state.buses,
+            state.cars,
+            state.bikes,
+            state.players,
+          );
+          dateNpc.x = res.x;
+          dateNpc.z = res.z;
+        } else {
+          dateNpc.vx = 0;
+          dateNpc.vz = 0;
+          dateNpc.facing = Math.atan2(dxD, dzD);
+        }
+      }
+    }
 
     const canJump =
       player.activity === 'walking' ||
@@ -3983,33 +4443,77 @@ export function stepHumanPlayers(
         player.activityTargetId = null;
         continue;
       }
-      const maxSpd = input.sprint ? 16.0 : 11.8;
-      if (hasInput) {
-        const targetAng = Math.atan2(inZ, inX);
-        let diff = targetAng - car.angle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        car.angle += diff * Math.min(1, simDt * 4.8);
-        player.carSpeed = Math.min(maxSpd, player.carSpeed + simDt * 14.0);
+
+      if (drivingOpts?.telemetry && drivingOpts?.tuning && player.playerId === localPlayerId) {
+        // Realistic Manual/Automatic transmission + drift + turbo physics!
+        const rawFwd = input.rawMoveZ ?? 0; // +1 = W (forward), -1 = S (brake/reverse)
+        const rawStr = input.rawMoveX ?? 0; // -1 = A (left), +1 = D (right)
+        const step = stepDrivingPhysics(
+          drivingOpts.telemetry,
+          drivingOpts.tuning,
+          {
+            throttle: Math.max(0, rawFwd),
+            brake: Math.max(0, -rawFwd),
+            steer: rawStr,
+            handbrake: Boolean(input.handbrake || input.jump),
+            boost: Boolean(input.boost || input.sprint),
+          },
+          car.angle,
+          simDt,
+        );
+        car.angle = step.nextAngle;
+        const nextX = car.x + step.dx;
+        const nextZ = car.z + step.dz;
+        const col = resolveCarCollisions(
+          nextX,
+          nextZ,
+          car.length * 0.5,
+          car.width * 0.5,
+          car.angle,
+          car.id,
+          state.hitboxes,
+          state.buses,
+          state.cars,
+        );
+        car.x = col.x;
+        car.z = col.z;
+        if (col.collided) {
+          if (step.collisionSpeedKmh > 22) {
+            drivingOpts.onCarCollision?.(step.collisionSpeedKmh);
+          }
+          drivingOpts.telemetry.speedMps *= 0.25;
+        }
+        player.carSpeed = drivingOpts.telemetry.speedMps;
       } else {
-        player.carSpeed = Math.max(0, player.carSpeed - simDt * 18.0);
+        const maxSpd = input.sprint ? 16.0 : 11.8;
+        if (hasInput) {
+          const targetAng = Math.atan2(inZ, inX);
+          let diff = targetAng - car.angle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          car.angle += diff * (1 - Math.exp(-4.8 * simDt));
+          player.carSpeed = Math.min(maxSpd, player.carSpeed + simDt * 14.0);
+        } else {
+          player.carSpeed = Math.max(0, player.carSpeed - simDt * 18.0);
+        }
+        const nextX = car.x + Math.cos(car.angle) * player.carSpeed * simDt;
+        const nextZ = car.z + Math.sin(car.angle) * player.carSpeed * simDt;
+        const col = resolveCarCollisions(
+          nextX,
+          nextZ,
+          car.length * 0.5,
+          car.width * 0.5,
+          car.angle,
+          car.id,
+          state.hitboxes,
+          state.buses,
+          state.cars,
+        );
+        car.x = col.x;
+        car.z = col.z;
+        if (col.collided) player.carSpeed *= 0.35;
       }
-      const nextX = car.x + Math.cos(car.angle) * player.carSpeed * simDt;
-      const nextZ = car.z + Math.sin(car.angle) * player.carSpeed * simDt;
-      const col = resolveCarCollisions(
-        nextX,
-        nextZ,
-        car.length * 0.5,
-        car.width * 0.5,
-        car.angle,
-        car.id,
-        state.hitboxes,
-        state.buses,
-        state.cars,
-      );
-      car.x = col.x;
-      car.z = col.z;
-      if (col.collided) player.carSpeed *= 0.35;
+
       player.x = car.x;
       player.z = car.z;
       player.facing = Math.atan2(Math.cos(car.angle), Math.sin(car.angle));
@@ -4029,7 +4533,7 @@ export function stepHumanPlayers(
         let diff = targetAng - bike.angle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        bike.angle += diff * Math.min(1, simDt * 7.0);
+        bike.angle += diff * (1 - Math.exp(-7.0 * simDt));
         player.carSpeed = Math.min(maxSpd, player.carSpeed + simDt * 12.0);
       } else {
         player.carSpeed = Math.max(0, player.carSpeed - simDt * 14.0);
@@ -4078,6 +4582,7 @@ export function stepHumanPlayers(
         }
       }
       if (hasInput) {
+        player.waypoints = [];
         const speed = input.sprint ? 5.2 : 3.2;
         player.vx = inX * speed;
         player.vz = inZ * speed;
@@ -4095,6 +4600,49 @@ export function stepHumanPlayers(
         );
         player.x = resolved.x;
         player.z = resolved.z;
+      } else if (player.waypoints.length > 0) {
+        const wp = player.waypoints[0];
+        const dx = wp.x - player.x;
+        const dz = wp.z - player.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 0.48) {
+          player.waypoints.shift();
+          player.vx = 0;
+          player.vz = 0;
+        } else {
+          const speed = player.walkRun ? 5.0 : 3.2;
+          const step = Math.min(dist, speed * simDt);
+          const dirX = dx / dist;
+          const dirZ = dz / dist;
+          const prevX = player.x;
+          const prevZ = player.z;
+          player.vx = dirX * speed;
+          player.vz = dirZ * speed;
+          player.x += dirX * step;
+          player.z += dirZ * step;
+          player.facing = Math.atan2(dirX, dirZ);
+          const resolved = resolveIndoorPlayerPosition(
+            bldg,
+            spec,
+            player.x,
+            player.z,
+            0.38,
+            player.insideFloor ?? 0,
+          );
+          player.x = resolved.x;
+          player.z = resolved.z;
+          const moved = Math.hypot(player.x - prevX, player.z - prevZ);
+          player.walkDist += moved;
+          if (moved < 0.015 * simDt * 60) {
+            player.walkStuckTimer = (player.walkStuckTimer ?? 0) + simDt;
+            if (player.walkStuckTimer > 0.75) {
+              player.waypoints.shift();
+              player.walkStuckTimer = 0;
+            }
+          } else {
+            player.walkStuckTimer = 0;
+          }
+        }
       } else {
         player.vx = 0;
         player.vz = 0;
@@ -4108,15 +4656,15 @@ export function stepHumanPlayers(
       player.activity === 'eating_dumpling'
     ) {
       player.activityTimer -= simDt;
-      if (player.activityTimer <= 0 || hasInput) {
+      if (player.activityTimer <= 0 || hasInput || player.waypoints.length > 0) {
         player.activity = 'walking';
         player.activityTimer = 0;
       }
-      if (!hasInput) continue;
+      if (!hasInput && player.waypoints.length === 0) continue;
     }
 
     if (player.activity === 'sitting' || player.activity === 'playing_ping_pong') {
-      if (hasInput) {
+      if (hasInput || player.waypoints.length > 0) {
         player.activity = 'walking';
         player.activityTargetId = null;
       } else {
@@ -4124,8 +4672,9 @@ export function stepHumanPlayers(
       }
     }
 
-    // Standard Walking Movement (or Free Aerial Flight when God Mode flying above rooftops!)
+    // Standard Walking Movement (manual WASD/Arrows OR Sims click-to-move waypoints OR God Mode flight)
     if (hasInput) {
+      player.waypoints = [];
       const flyingHigh = Boolean(player.godModeActive && player.isFlying && (player.jumpY ?? 0) > 2.4);
       const speed = flyingHigh ? (input.sprint ? 16.0 : 9.8) : input.sprint ? 5.6 : 3.3;
       player.vx = inX * speed;
@@ -4152,6 +4701,53 @@ export function stepHumanPlayers(
         );
         player.x = res.x;
         player.z = res.z;
+      }
+    } else if (player.waypoints.length > 0) {
+      const wp = player.waypoints[0];
+      const dx = wp.x - player.x;
+      const dz = wp.z - player.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 0.65) {
+        player.waypoints.shift();
+        player.vx = 0;
+        player.vz = 0;
+      } else {
+        const speed = player.walkRun ? 5.6 : 3.5;
+        const step = Math.min(dist, speed * simDt);
+        const dirX = dx / dist;
+        const dirZ = dz / dist;
+        const prevX = player.x;
+        const prevZ = player.z;
+        player.vx = dirX * speed;
+        player.vz = dirZ * speed;
+        player.x += dirX * step;
+        player.z += dirZ * step;
+        player.facing = Math.atan2(dirX, dirZ);
+        const res = resolveWalkerAtPoint(
+          player.x,
+          player.z,
+          0.38,
+          player.playerId,
+          state.hitboxes,
+          state.npcs,
+          state.buses,
+          state.cars,
+          state.bikes,
+          state.players,
+        );
+        player.x = res.x;
+        player.z = res.z;
+        const moved = Math.hypot(player.x - prevX, player.z - prevZ);
+        player.walkDist += moved;
+        if (moved < 0.015 * simDt * 60) {
+          player.walkStuckTimer = (player.walkStuckTimer ?? 0) + simDt;
+          if (player.walkStuckTimer > 1.1) {
+            player.waypoints.shift();
+            player.walkStuckTimer = 0;
+          }
+        } else {
+          player.walkStuckTimer = 0;
+        }
       }
     } else {
       player.vx = 0;
@@ -4281,6 +4877,49 @@ export function serializeWorldSummary(state: SimulationState): string {
   return JSON.stringify(frame).slice(0, 24000);
 }
 
+const REMOTE_WEATHERS = new Set<WeatherType>([
+  'sun',
+  'breeze',
+  'overcast',
+  'golden',
+  'rain',
+  'snow',
+  'aurora',
+]);
+const REMOTE_EVENTS = new Set<CampusEventType>([
+  'normal',
+  'coffee_rush',
+  'lecture_bell',
+  'regatta',
+  'bus_arrival',
+]);
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isRemoteCoord = (value: unknown): value is number =>
+  isFiniteNumber(value) && Math.abs(value) <= CAMPUS_HALF_SIZE;
+const clampRemoteCoord = (value: number): number =>
+  Math.max(-CAMPUS_HALF_SIZE, Math.min(CAMPUS_HALF_SIZE, value));
+
+function remoteInt(value: unknown, fallback: number, min: number, max: number): number {
+  if (!isFiniteNumber(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function remoteOptionalInt(value: unknown, max: number): number | null {
+  if (!isFiniteNumber(value) || value < 0) return null;
+  return Math.min(max, Math.floor(value));
+}
+
+function remoteText(value: unknown, fallback: string, maxLength: number): string {
+  return typeof value === 'string' ? value.slice(0, maxLength) : fallback;
+}
+
+function remoteRouteIndex(value: unknown, length: number): number {
+  if (!isFiniteNumber(value)) return 0;
+  return ((Math.floor(value) % length) + length) % length;
+}
+
 export function applyRemoteWorldSummary(
   state: SimulationState,
   payload: {
@@ -4292,16 +4931,16 @@ export function applyRemoteWorldSummary(
   },
   smoothBlend = true,
 ): void {
-  if (typeof payload.simMinuteOfDay === 'number') {
-    state.simMinuteOfDay = payload.simMinuteOfDay;
+  if (isFiniteNumber(payload.simMinuteOfDay)) {
+    state.simMinuteOfDay = Math.max(0, Math.min(1439, Math.round(payload.simMinuteOfDay)));
   }
-  if (typeof payload.dayCount === 'number') {
-    state.dayCount = payload.dayCount;
+  if (isFiniteNumber(payload.dayCount)) {
+    state.dayCount = Math.max(0, Math.min(1_000_000, Math.floor(payload.dayCount)));
   }
-  if (payload.weather) {
+  if (payload.weather && REMOTE_WEATHERS.has(payload.weather)) {
     state.weather = payload.weather;
   }
-  if (payload.activeEvent) {
+  if (payload.activeEvent && REMOTE_EVENTS.has(payload.activeEvent)) {
     state.activeEvent = payload.activeEvent;
   }
   if (!payload.npcSummary) return;
@@ -4322,116 +4961,190 @@ export function applyRemoteWorldSummary(
       | Array<{ i: string; x: number; z: number; m: MoodType }>;
 
     if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        const npc = state.npcs.find((n) => n.id === item.i);
+      for (const item of parsed.slice(0, 100)) {
+        if (!item || typeof item !== 'object') continue;
+        const id = remoteText(item.i, '', 80);
+        if (!id || !isRemoteCoord(item.x) || !isRemoteCoord(item.z)) continue;
+        const npc = state.npcs.find((n) => n.id === id);
         if (npc && isOutdoorWalker(npc)) {
           npc.x = item.x;
           npc.z = item.z;
-          if (item.m) npc.mood = item.m;
+          if (typeof item.m === 'string' && (MOODS_ORDER as string[]).includes(item.m)) {
+            npc.mood = item.m as MoodType;
+          }
         }
       }
       return;
     }
 
-    if (typeof parsed.t === 'number') state.tickCount = parsed.t;
-    if (typeof parsed.et === 'number') state.eventTimer = parsed.et;
-    if (Array.isArray(parsed.d)) {
-      applyDeletedEntitiesToState(
-        state,
-        parsed.d.filter((x): x is string => typeof x === 'string'),
-      );
+    if (isFiniteNumber(parsed.t)) {
+      state.tickCount = Math.max(0, Math.min(2_147_483_647, Math.floor(parsed.t)));
     }
-    if (parsed.m && typeof parsed.m === 'object') {
+    if (isFiniteNumber(parsed.et)) {
+      state.eventTimer = Math.max(0, Math.min(3_600, parsed.et));
+    }
+    if (Array.isArray(parsed.d)) {
+      const ids = parsed.d
+        .filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 80)
+        .slice(0, 160);
+      if (ids.length > 0) applyDeletedEntitiesToState(state, ids);
+    }
+    if (parsed.m && typeof parsed.m === 'object' && !Array.isArray(parsed.m)) {
+      const entries = Object.entries(parsed.m);
       const nextMoved: Record<string, { x: number; z: number }> = {};
-      for (const [id, coords] of Object.entries(parsed.m)) {
-        if (Array.isArray(coords) && coords.length >= 2) {
-          nextMoved[id] = { x: Number(coords[0]), z: Number(coords[1]) };
-        }
+      for (const [id, coords] of entries.slice(0, 120)) {
+        if (!id || id.length > 80 || !Array.isArray(coords) || coords.length < 2) continue;
+        if (!isRemoteCoord(coords[0]) || !isRemoteCoord(coords[1])) continue;
+        nextMoved[id] = { x: coords[0], z: coords[1] };
       }
-      state.movedEntities = nextMoved;
-      applyMovedOffsetsToHitboxes(state);
+      // An empty map is the routine "nothing moved" payload and must clear.
+      // If entries were present but none validated, treat the map as malformed
+      // and keep the previous state rather than wiping it.
+      if (entries.length === 0 || Object.keys(nextMoved).length > 0) {
+        state.movedEntities = nextMoved;
+        applyMovedOffsetsToHitboxes(state);
+      }
     }
 
     if (Array.isArray(parsed.b)) {
       for (let i = 0; i < Math.min(parsed.b.length, state.buses.length); i++) {
         const row = parsed.b[i];
-        const bus = state.buses[i];
+        if (!Array.isArray(row) || row.length < 7) continue;
         const [bx, bz, ba, routeIdx, waitT, doors, pIdNums] = row;
+        if (
+          !isRemoteCoord(bx) ||
+          !isRemoteCoord(bz) ||
+          !isFiniteNumber(ba) ||
+          !isFiniteNumber(routeIdx) ||
+          !isFiniteNumber(waitT) ||
+          !Array.isArray(pIdNums)
+        ) {
+          continue;
+        }
+        const bus = state.buses[i];
         const dist = Math.hypot(bx - bus.x, bz - bus.z);
         if (!smoothBlend || dist > 6) {
           bus.x = bx;
           bus.z = bz;
           bus.angle = ba;
         } else {
-          bus.x += (bx - bus.x) * 0.55;
-          bus.z += (bz - bus.z) * 0.55;
-          bus.angle = ba;
+          bus.x += (bx - bus.x) * 0.25;
+          bus.z += (bz - bus.z) * 0.25;
+          let da = ba - bus.angle;
+          while (da > Math.PI) da -= Math.PI * 2;
+          while (da < -Math.PI) da += Math.PI * 2;
+          bus.angle += da * 0.35;
         }
-        bus.routeIndex = routeIdx % BUS_LANE_POINTS.length;
-        bus.stopWaitTimer = waitT;
+        bus.routeIndex = remoteRouteIndex(routeIdx, BUS_LANE_POINTS.length);
+        bus.stopWaitTimer = Math.max(0, Math.min(120, waitT));
         bus.doorsOpen = doors === 1;
-        if (Array.isArray(pIdNums)) {
-          bus.passengerIds = pIdNums.map((num) => `npc_${num}`);
-        }
+        bus.passengerIds = pIdNums
+          .filter(isFiniteNumber)
+          .slice(0, 30)
+          .map((num) => `npc_${Math.max(0, Math.min(9999, Math.floor(num)))}`);
       }
     }
 
     if (Array.isArray(parsed.c)) {
       for (let i = 0; i < Math.min(parsed.c.length, state.cars.length); i++) {
-        const [cx, cz, ca, routeIdx, driverNum] = parsed.c[i];
+        const row = parsed.c[i];
+        if (!Array.isArray(row) || row.length < 4) continue;
+        const [cx, cz, ca, routeIdx, driverNum] = row;
+        if (!isRemoteCoord(cx) || !isRemoteCoord(cz) || !isFiniteNumber(ca) || !isFiniteNumber(routeIdx)) {
+          continue;
+        }
+        if (driverNum !== undefined && (!isFiniteNumber(driverNum) || driverNum < 0)) continue;
         const car = state.cars[i];
         if (car.drivenByPlayerId) continue;
         const dist = Math.hypot(cx - car.x, cz - car.z);
         if (!smoothBlend || dist > 6) {
           car.x = cx;
           car.z = cz;
+          car.angle = ca;
         } else {
-          car.x += (cx - car.x) * 0.55;
-          car.z += (cz - car.z) * 0.55;
+          car.x += (cx - car.x) * 0.25;
+          car.z += (cz - car.z) * 0.25;
+          let da = ca - car.angle;
+          while (da > Math.PI) da -= Math.PI * 2;
+          while (da < -Math.PI) da += Math.PI * 2;
+          car.angle += da * 0.35;
         }
-        car.angle = ca;
-        car.routeIndex = routeIdx;
-        car.driverId = typeof driverNum === 'number' && driverNum >= 0 ? `npc_${driverNum}` : null;
+        car.routeIndex = Math.max(0, Math.floor(routeIdx));
+        const driver = remoteOptionalInt(driverNum, 9999);
+        car.driverId = driver === null ? null : `npc_${driver}`;
       }
     }
 
     if (Array.isArray(parsed.k)) {
       for (let i = 0; i < Math.min(parsed.k.length, state.bikes.length); i++) {
-        const [bx, bz, ba, routeIdx, riderNum] = parsed.k[i];
+        const row = parsed.k[i];
+        if (!Array.isArray(row) || row.length < 4) continue;
+        const [bx, bz, ba, routeIdx, riderNum] = row;
+        if (!isRemoteCoord(bx) || !isRemoteCoord(bz) || !isFiniteNumber(ba) || !isFiniteNumber(routeIdx)) {
+          continue;
+        }
+        if (riderNum !== undefined && (!isFiniteNumber(riderNum) || riderNum < 0)) continue;
         const bike = state.bikes[i];
         if (bike.riddenByPlayerId) continue;
         const dist = Math.hypot(bx - bike.x, bz - bike.z);
         if (!smoothBlend || dist > 6) {
           bike.x = bx;
           bike.z = bz;
+          bike.angle = ba;
         } else {
-          bike.x += (bx - bike.x) * 0.55;
-          bike.z += (bz - bike.z) * 0.55;
+          bike.x += (bx - bike.x) * 0.25;
+          bike.z += (bz - bike.z) * 0.25;
+          let da = ba - bike.angle;
+          while (da > Math.PI) da -= Math.PI * 2;
+          while (da < -Math.PI) da += Math.PI * 2;
+          bike.angle += da * 0.35;
         }
-        bike.angle = ba;
-        bike.routeIndex = routeIdx;
-        bike.riderId = typeof riderNum === 'number' && riderNum >= 0 ? `npc_${riderNum}` : null;
+        bike.routeIndex = remoteRouteIndex(routeIdx, BIKE_ROUTE_POINTS.length);
+        const rider = remoteOptionalInt(riderNum, 9999);
+        bike.riderId = rider === null ? null : `npc_${rider}`;
       }
     }
 
     if (Array.isArray(parsed.n)) {
       for (let i = 0; i < Math.min(parsed.n.length, state.npcs.length); i++) {
         const row = parsed.n[i];
+        if (!Array.isArray(row) || row.length < 14) continue;
+        const nx = row[0];
+        const nz = row[1];
+        const nvxRaw = row[2];
+        const nvzRaw = row[3];
+        const nf = row[4];
+        const stRaw = row[6];
+        const txRaw = row[7];
+        const tzRaw = row[8];
+        if (
+          !isRemoteCoord(nx) ||
+          !isRemoteCoord(nz) ||
+          !isFiniteNumber(nvxRaw) ||
+          !isFiniteNumber(nvzRaw) ||
+          !isFiniteNumber(nf) ||
+          !isFiniteNumber(row[5]) ||
+          !isFiniteNumber(stRaw) ||
+          !isFiniteNumber(txRaw) ||
+          !isFiniteNumber(tzRaw) ||
+          !isFiniteNumber(row[9]) ||
+          !isFiniteNumber(row[10]) ||
+          !isFiniteNumber(row[11])
+        ) {
+          continue;
+        }
         const npc = state.npcs[i];
-        const nx = Number(row[0] ?? npc.x);
-        const nz = Number(row[1] ?? npc.z);
-        const nvx = Number(row[2] ?? 0);
-        const nvz = Number(row[3] ?? 0);
-        const nf = Number(row[4] ?? npc.facing);
-        const sIdx = Number(row[5] ?? 0);
-        const st = Number(row[6] ?? 0);
-        const tx = Number(row[7] ?? nx);
-        const tz = Number(row[8] ?? nz);
-        const mIdx = Number(row[9] ?? 0);
-        const busIdx = Number(row[10] ?? -1);
-        const seatIdx = Number(row[11] ?? -1);
-        const thNo = typeof row[12] === 'string' ? row[12] : npc.thoughtNo;
-        const thEn = typeof row[13] === 'string' ? row[13] : npc.thoughtEn;
+        const nvx = Math.max(-50, Math.min(50, nvxRaw));
+        const nvz = Math.max(-50, Math.min(50, nvzRaw));
+        const sIdx = remoteInt(row[5], NPC_STATES_ORDER.indexOf(npc.state), 0, NPC_STATES_ORDER.length - 1);
+        const st = Math.max(0, Math.min(3_600, stRaw));
+        const tx = clampRemoteCoord(txRaw);
+        const tz = clampRemoteCoord(tzRaw);
+        const mIdx = remoteInt(row[9], MOODS_ORDER.indexOf(npc.mood), 0, MOODS_ORDER.length - 1);
+        const busIdx = remoteInt(row[10], -1, -1, state.buses.length - 1);
+        const seatIdx = remoteInt(row[11], -1, -1, 30);
+        const thNo = remoteText(row[12], npc.thoughtNo, 95);
+        const thEn = remoteText(row[13], npc.thoughtEn, 95);
 
         const nextState = NPC_STATES_ORDER[sIdx] || 'walking';
         const dist = Math.hypot(nx - npc.x, nz - npc.z);
@@ -4439,8 +5152,8 @@ export function applyRemoteWorldSummary(
           npc.x = nx;
           npc.z = nz;
         } else {
-          npc.x += (nx - npc.x) * 0.5;
-          npc.z += (nz - npc.z) * 0.5;
+          npc.x += (nx - npc.x) * 0.22;
+          npc.z += (nz - npc.z) * 0.22;
         }
         npc.vx = nvx;
         npc.vz = nvz;
@@ -4464,11 +5177,15 @@ export function applyRemoteWorldSummary(
         }
         npc.thoughtNo = thNo;
         npc.thoughtEn = thEn;
+        // Keep the local AI-authored narrative through world snapshots.
+        restoreAiNarrative(npc);
 
         if (typeof row[14] === 'string' && typeof row[15] === 'string') {
-          npc.speechNo = row[14];
-          npc.speechEn = row[15];
-          npc.speechTimer = Number(row[16] ?? 2);
+          npc.speechNo = row[14].slice(0, 64);
+          npc.speechEn = row[15].slice(0, 64);
+          npc.speechTimer = isFiniteNumber(row[16])
+            ? Math.max(0, Math.min(30, row[16]))
+            : 2;
         } else {
           npc.speechNo = null;
           npc.speechEn = null;
@@ -4491,23 +5208,7 @@ export interface GemmaConverseInput {
   deltaAffinity: number;
 }
 
-/** Shows a typing placeholder while the server streams a direct NPC reply. */
-export function beginNpcConversation(state: SimulationState, npcId: string): boolean {
-  const npc = state.npcs.find((n) => n.id === npcId);
-  if (!npc) return false;
-  npc.speechNo = '…';
-  npc.speechEn = '';
-  npc.speechTimer = 30;
-  npc.willSource = 'gemma4';
-  npc.aiBrainUpdatedMs = Date.now();
-  return true;
-}
-
-/**
- * Records mood, memory, chat log, and story for a direct NPC conversation.
- * The caller owns the speech text, so streaming can reveal it gradually.
- */
-export function applyNpcConversationMeta(
+export function applyGemmaConversation(
   state: SimulationState,
   npcId: string,
   partnerName: string,
@@ -4518,8 +5219,9 @@ export function applyNpcConversationMeta(
   if (!npc) return false;
 
   const timeLabel = formatSimTime(state.simMinuteOfDay);
-  const replyNo = result.replyNo.slice(0, 95);
-  const replyEn = result.replyEn.slice(0, 95);
+  npc.speechNo = result.replyNo.slice(0, 95);
+  npc.speechEn = result.replyEn.slice(0, 95);
+  npc.speechTimer = 8.5;
   if (result.speakerMood && MOODS_ORDER.includes(result.speakerMood)) {
     npc.mood = result.speakerMood;
   }
@@ -4534,8 +5236,8 @@ export function applyNpcConversationMeta(
 
   npc.recentChatLog.unshift({
     speaker: npc.name.split(' ')[0],
-    no: replyNo,
-    en: replyEn,
+    no: npc.speechNo,
+    en: npc.speechEn,
     timeLabel,
   });
   if (npc.recentChatLog.length > 8) npc.recentChatLog.length = 8;
@@ -4557,13 +5259,14 @@ export function applyNpcConversationMeta(
     }
   }
 
+  // Record in story feed for live campus immersion
   addStory(state, {
-    id: `npc_chat_${Date.now()}_${npc.id}`,
+    id: `gemma_chat_${Date.now()}_${npc.id}`,
     category: 'coffee',
     npcIds: [npc.id],
     npcNames: `${npc.name} & ${partnerName}`,
-    textNo: `${npc.name.split(' ')[0]} svarte ${partnerName}: «${replyNo}»`,
-    textEn: `${npc.name.split(' ')[0]} told ${partnerName}: "${replyEn}"`,
+    textNo: `${npc.name.split(' ')[0]} svarte ${partnerName}: «${npc.speechNo}»`,
+    textEn: `${npc.name.split(' ')[0]} told ${partnerName}: "${npc.speechEn}"`,
     simTimeLabel: timeLabel,
     worldX: npc.x,
     worldZ: npc.z,
@@ -4571,20 +5274,3 @@ export function applyNpcConversationMeta(
   });
   return true;
 }
-
-/** Non-streaming compatibility path used by older callers and tests. */
-export function applyGemmaConversation(
-  state: SimulationState,
-  npcId: string,
-  partnerName: string,
-  result: GemmaConverseInput,
-  bystanderNpcId?: string | null,
-): boolean {
-  const npc = state.npcs.find((n) => n.id === npcId);
-  if (!npc) return false;
-  npc.speechNo = result.replyNo.slice(0, 95);
-  npc.speechEn = result.replyEn.slice(0, 95);
-  npc.speechTimer = 8.5;
-  return applyNpcConversationMeta(state, npcId, partnerName, result, bystanderNpcId);
-}
-

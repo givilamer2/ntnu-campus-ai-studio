@@ -14,8 +14,14 @@ export class ErrorBoundary extends React.Component<
     this.state = { hasError: false, message: '' };
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, message: error.message || 'Unexpected simulation error' };
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : typeof error === 'string' && error.trim()
+          ? error
+          : 'Unexpected simulation error';
+    return { hasError: true, message };
   }
 
   render() {

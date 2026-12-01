@@ -32,6 +32,35 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'custom-client-port',
+    date: '2026-12-01',
+    title: 'The production client now runs on our own backend',
+    source: 'mission',
+    request:
+      'Swap the Firebase client for the self-hosted one in production while keeping the game as it plays today.',
+    groups: [
+      {
+        heading: 'Client',
+        items: [
+          'Root `src/` now carries the current client — AI director, minigames, vending tycoon, car garage, dating, GTA HUD, NPC chat, and the changelog badge — instead of the older shell.',
+          'Only the backend layer stays local: the `firebase.ts` shim, the local sync hook, the local auth modal, and `localBackend.ts`; no `firebase` import remains in `src/`.',
+          'The simulation keeps the local live-pose path (`applyLivePlayerPose`, `removeRemotePlayer`, `preferLiveNet`) that the WebSocket feed needs.',
+          'The build badge and changelog now ship in the production client, with `__GIT_SHA__` injected at build time.',
+        ],
+      },
+      {
+        heading: 'Tests',
+        items: [
+          'Root `bun run test` now runs the simulation, gameplay, session-store, account-migration, error-boundary, and server suites: 85/85.',
+          'Integrated from feat/bugfix (`02af764`), with the stale `ErrorBoundary` and `usePWAInstall` copies replaced by the fixed versions and their test restored.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Port the production client to the self-hosted backend' },
+    ],
+  },
+  {
     id: 'custom-client-hardening',
     date: '2026-12-01',
     title: 'Moving the live client off Firebase',
@@ -54,7 +83,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     ],
     commits: [
       { sha: '16454e0', subject: 'Harden the custom sync hook against deleted players and stale sessions' },
-      { sha: 'HEAD', subject: 'Inject the build SHA into the production client bundle' },
+      { sha: '28e40f2', subject: 'Inject the build SHA into the production client bundle' },
     ],
   },
   {

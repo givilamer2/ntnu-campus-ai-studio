@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/sim/sim.test.ts server/*.test.ts",
+    
+    "test": "tsx --test src/sim/sim.test.ts src/sim/gameplay.test.ts src/sim/sessionStore.test.ts src/hooks/accountMigration.test.ts src/components/ErrorBoundary.test.tsx server/*.test.ts",
     "loadtest": "node scripts/load-test.mjs",
     "import:firebase": "node scripts/import-firebase.mjs"
   },

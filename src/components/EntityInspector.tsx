@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Bike,
   Building2,
@@ -17,7 +17,6 @@ import {
   MapPin,
   Minimize2,
   Move,
-  Send,
   Shirt,
   Sparkles,
   Trash2,
@@ -25,7 +24,6 @@ import {
   UserCheck,
   UserPlus,
   Users,
-  Video,
   X,
   Zap,
 } from 'lucide-react';
@@ -39,6 +37,8 @@ import {
   personalityToMbti,
 } from '../sim/campusEngine';
 import { floorCode, floorTitle, getInteriorLevel } from '../sim/interiorCatalog';
+import { getNpcLore } from '../sim/npcBackstories';
+import type { GemmaModelId } from '../services/gemmaNpcService';
 import {
   MOOD_TRANSLATIONS,
   type CampusRoleEntry,
@@ -57,8 +57,6 @@ interface EntityInspectorProps {
   selectedRef: SelectedEntityRef;
   followSelected: boolean;
   onToggleFollow: () => void;
-  firstPersonMode: boolean;
-  onToggleFirstPerson: () => void;
   minimized: boolean;
   onToggleMinimize: () => void;
   onSelectEntity: (ref: SelectedEntityRef) => void;
@@ -74,12 +72,15 @@ interface EntityInspectorProps {
   peekFloor?: number;
   onTogglePeekInterior?: (buildingId: string) => void;
   onChangePeekFloor?: (floor: number) => void;
-  aiStatus?: {
+  gemmaStatus?: {
     configured: boolean;
+    model: GemmaModelId;
     busyNpcId: string | null;
     lastError: string | null;
   };
-  onTalkToNpc?: (npcId: string, message: string) => void;
+  onChangeGemmaModel?: (model: GemmaModelId) => void;
+  onSayHiToNpc?: (npcId: string) => void;
+  onOpenNpcChat?: (npcId: string) => void;
   onSendFriendRequest?: (targetPlayer: HumanPlayerState) => Promise<boolean | void> | void;
   onRespondFriendRequest?: (friendshipId: string, accept: boolean) => Promise<boolean | void> | void;
   onOpenFriendsModal?: () => void;
@@ -170,8 +171,6 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
   selectedRef,
   followSelected,
   onToggleFollow,
-  firstPersonMode,
-  onToggleFirstPerson,
   minimized,
   onToggleMinimize,
   onSelectEntity,
@@ -187,8 +186,10 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
   peekFloor = 0,
   onTogglePeekInterior,
   onChangePeekFloor,
-  aiStatus,
-  onTalkToNpc,
+  gemmaStatus,
+  onChangeGemmaModel,
+  onSayHiToNpc,
+  onOpenNpcChat,
   onSendFriendRequest,
   onRespondFriendRequest,
   onOpenFriendsModal,
@@ -208,53 +209,41 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
   const [sparkText, setSparkText] = useState('');
   const [sparkMood, setSparkMood] = useState<MoodType | ''>('');
   const [friendBusy, setFriendBusy] = useState(false);
-  const [npcDraft, setNpcDraft] = useState('');
-  const selectedNpcId = selectedRef?.type === 'npc' ? selectedRef.id : null;
-
-  useEffect(() => {
-    setNpcDraft('');
-  }, [selectedNpcId]);
 
   if (!selectedRef) return null;
   const movable = !playModeActive && isEntityMovable(selectedRef, sim.hitboxes, isAdmin);
   const deletable = !playModeActive && isEntityDeletable(selectedRef, sim.hitboxes, isAdmin);
   const posClass = playModeActive
-    ? 'top-[224px] sm:top-[156px] right-2.5 sm:right-3'
-    : 'top-16 right-3';
+    ? 'top-48 right-3 sm:top-20'
+    : 'top-48 right-3 sm:top-20';
   const maxHeightClass = playModeActive
-    ? 'max-h-[calc(100vh-370px)] sm:max-h-[calc(100vh-265px)]'
-    : 'max-h-[calc(100vh-170px)]';
+    ? 'max-h-[max(12rem,calc(100vh-340px))] sm:max-h-[calc(100vh-195px)]'
+    : 'max-h-[max(12rem,calc(100vh-330px))] sm:max-h-[calc(100vh-195px)]';
 
-  // Compact Follow / FPV Chip when card is minimized
+  // Compact Follow Chip when card is minimized
   if (minimized) {
     let targetLabel = 'Selection';
-    let canFpv = false;
     if (selectedRef.type === 'npc') {
       const npc = sim.npcs.find((n) => n.id === selectedRef.id);
       if (!npc) return null;
       targetLabel = npc.name;
-      canFpv = true;
     } else if (selectedRef.type === 'player') {
       const pl = sim.players.find((p) => p.playerId === selectedRef.id);
       if (!pl) return null;
       targetLabel = `★ ${pl.name}`;
-      canFpv = true;
     } else if (selectedRef.type === 'bus') {
       const bus = sim.buses.find((b) => b.id === selectedRef.id);
       if (!bus) return null;
       targetLabel = bus.lineName;
-      canFpv = true;
     } else if (selectedRef.type === 'car') {
       const car = sim.cars.find((c) => c.id === selectedRef.id);
       if (!car) return null;
       targetLabel = car.loopType === 'coastal' ? 'Coastal Car' : 'Campus Car';
-      canFpv = true;
     } else if (selectedRef.type === 'bike') {
       const bike = sim.bikes.find((b) => b.id === selectedRef.id);
       if (!bike) return null;
       const rider = bike.riderId ? sim.npcs.find((n) => n.id === bike.riderId) : null;
       targetLabel = rider ? `${rider.name.split(' ')[0]}'s Bike` : 'Campus Bicycle';
-      canFpv = true;
     } else {
       const hb = sim.hitboxes.find((h) => h.id === selectedRef.id);
       if (!hb) return null;
@@ -265,32 +254,16 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
       <div
         role="status"
         aria-label={`Following ${targetLabel}`}
-        className={`fixed ${posClass} z-20 pointer-events-auto flex items-center gap-1.5 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-2.5 py-1.5 max-w-[92vw]`}
+        className={`cp-card fixed ${posClass} z-20 pointer-events-auto flex items-center gap-1.5 rounded-full ${themeTokens.ink} px-3 py-1.5 max-w-[92vw]`}
       >
         <Crosshair className={`w-3.5 h-3.5 shrink-0 ${themeTokens.accentPrimaryText}`} />
-        <span className="text-xs font-extrabold truncate max-w-[140px]">{targetLabel}</span>
-
-        {!playModeActive && canFpv && (
-          <button
-            type="button"
-            onClick={onToggleFirstPerson}
-            aria-pressed={firstPersonMode}
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${
-              firstPersonMode
-                ? themeTokens.accentSecondary
-                : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-            }`}
-          >
-            <Video className="w-3 h-3" />
-            <span>{firstPersonMode ? 'Iso' : '1st POV'}</span>
-          </button>
-        )}
+        <span className="font-display text-xs font-bold truncate max-w-[145px]">{targetLabel}</span>
 
         <button
           type="button"
           onClick={onToggleMinimize}
           aria-label="Expand details card"
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover} cursor-pointer whitespace-nowrap`}
+          className="cp-btn-ice flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
         >
           <Eye className="w-3 h-3" />
           <span>Card</span>
@@ -327,8 +300,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
     return (
       <aside
+        data-testid="entity-inspector"
         aria-label={`Player inspector for ${pl.name}`}
-        className={`fixed ${posClass} z-20 w-[332px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-3.5 space-y-2.5 pointer-events-auto`}
+        className={`cp-card fixed ${posClass} z-20 w-[332px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-3xl ${themeTokens.ink} p-3.5 space-y-2.5 pointer-events-auto`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-start gap-2 min-w-0">
@@ -384,33 +358,16 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
             </span>
           </div>
           {!playModeActive && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onToggleFollow}
-                className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer ${
-                  followSelected
-                    ? themeTokens.accentPrimary
-                    : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                }`}
-              >
-                <Crosshair className="w-3 h-3" />
-                <span>{followSelected ? 'Following' : 'Follow'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleFirstPerson}
-                aria-pressed={firstPersonMode}
-                className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer ${
-                  firstPersonMode
-                    ? themeTokens.accentSecondary
-                    : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                }`}
-              >
-                <Video className="w-3 h-3" />
-                <span>{firstPersonMode ? 'Exit 1st' : '1st POV'}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onToggleFollow}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${
+                followSelected ? 'cp-btn-yellow' : 'cp-btn-ice'
+              }`}
+            >
+              <Crosshair className="w-3 h-3" />
+              <span>{followSelected ? 'Following' : 'Follow'}</span>
+            </button>
           )}
         </div>
 
@@ -685,8 +642,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
     return (
       <aside
+        data-testid="entity-inspector"
         aria-label={`Citizen inspector for ${npc.name}`}
-        className={`fixed ${posClass} z-20 w-[336px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-3.5 space-y-2.5 pointer-events-auto`}
+        className={`cp-card fixed ${posClass} z-20 w-[336px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-3xl ${themeTokens.ink} p-3.5 space-y-2.5 pointer-events-auto`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -743,34 +701,21 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
               {moodInfo.emoji} {npc.mood} ({moodInfo.en})
             </span>
           </div>
-          {!playModeActive && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onToggleFollow}
-                className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer transition-all whitespace-nowrap ${
-                  followSelected
-                    ? themeTokens.accentPrimary
-                    : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                }`}
-              >
-                <Crosshair className="w-3 h-3" />
-                <span>{followSelected ? 'Following' : 'Follow'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleFirstPerson}
-                aria-pressed={firstPersonMode}
-                className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer transition-all whitespace-nowrap ${
-                  firstPersonMode
-                    ? themeTokens.accentSecondary
-                    : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                }`}
-              >
-                <Video className="w-3 h-3" />
-                <span>{firstPersonMode ? 'Exit 1st' : '1st POV'}</span>
-              </button>
-            </div>
+          {!playModeActive ? (
+            <button
+              type="button"
+              onClick={onToggleFollow}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer transition-all whitespace-nowrap ${
+                followSelected ? 'cp-btn-yellow' : 'cp-btn-ice'
+              }`}
+            >
+              <Crosshair className="w-3 h-3" />
+              <span>{followSelected ? 'Following' : 'Follow'}</span>
+            </button>
+          ) : (
+            <span className="text-[10px] font-extrabold text-[#006ACC]">
+              [Enter] Chat · Right-click Actions
+            </span>
           )}
         </div>
 
@@ -852,59 +797,64 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
               </p>
             </div>
 
-            {/* Campus AI Dialogue & Conversation Memories */}
+            {/* Gemini Live Dialogue, MBTI Backstory & Dating */}
             <div
-              data-testid="npc-ai-card"
+              data-testid="gemma-mind-card"
               className={`rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} p-2.5 space-y-2`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Sparkles className={`w-3.5 h-3.5 shrink-0 ${themeTokens.accentSecondaryText}`} />
-                  <span className="text-[11px] font-extrabold truncate">Campus NPC Dialogue</span>
+                  <span className="text-[11px] font-extrabold truncate">
+                    Gemini AI Mind • {personalityToMbti(npc.personality)}
+                  </span>
                 </div>
                 <span
                   className={`px-1.5 py-0.5 rounded-md text-[9px] font-extrabold shrink-0 ${
-                    aiStatus?.configured
+                    gemmaStatus?.configured
                       ? themeTokens.accentSecondary
                       : `${themeTokens.surface} ${themeTokens.border} ${themeTokens.inkMuted}`
                   }`}
                 >
-                  {aiStatus?.configured
-                    ? 'AI Dialogue'
-                    : 'AI Offline'}
+                  {gemmaStatus?.configured ? 'Gemini Eco Ready' : 'Offline'}
                 </span>
               </div>
 
-              {onTalkToNpc && aiStatus && (
-                <div className="space-y-1.5">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const text = npcDraft.trim();
-                      if (!text) return;
-                      setNpcDraft('');
-                      onTalkToNpc(npc.id, text);
-                    }}
-                    className="flex items-center gap-1.5"
+              {(() => {
+                const lore = getNpcLore(npc.id);
+                return (
+                  <div className="text-[10px] space-y-0.5 leading-snug opacity-90">
+                    <p className="font-semibold">{lore.backstoryEn}</p>
+                    <p className={`font-bold ${themeTokens.accentSecondaryText}`}>
+                      Goal: {npc.lifeGoalEn}
+                    </p>
+                  </div>
+                );
+              })()}
+
+              {!playModeActive && onOpenNpcChat && (
+                <button
+                  type="button"
+                  data-testid="open-npc-chat-btn"
+                  onClick={() => onOpenNpcChat(npc.id)}
+                  className="cp-btn-blue w-full py-1.5 px-3 rounded-full text-xs font-display font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Heart className="w-3.5 h-3.5 fill-current" />
+                  <span>Open Dialogue Panel</span>
+                </button>
+              )}
+
+              {onSayHiToNpc && gemmaStatus && (
+                <div className="flex items-center justify-end">
+                  <button
+                    type="button"
+                    data-testid="say-hi-npc-btn"
+                    disabled={gemmaStatus.busyNpcId === npc.id}
+                    onClick={() => onSayHiToNpc(npc.id)}
+                    className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold cursor-pointer disabled:opacity-50 ${themeTokens.accentPrimary}`}
                   >
-                    <input
-                      value={npcDraft}
-                      onChange={(e) => setNpcDraft(e.target.value.slice(0, 140))}
-                      placeholder={`Message ${npc.name.split(' ')[0]}...`}
-                      aria-label={`Message ${npc.name}`}
-                      disabled={aiStatus.busyNpcId === npc.id}
-                      className={`min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${themeTokens.surface} ${themeTokens.border} ${themeTokens.ink} focus:outline-none focus:ring-1`}
-                    />
-                    <button
-                      type="submit"
-                      data-testid="talk-to-npc-btn"
-                      disabled={aiStatus.busyNpcId === npc.id || !npcDraft.trim()}
-                      aria-label={`Send message to ${npc.name}`}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer disabled:opacity-50 ${themeTokens.accentPrimary}`}
-                    >
-                      {aiStatus.busyNpcId === npc.id ? 'Talking...' : <Send className="w-3 h-3" />}
-                    </button>
-                  </form>
+                    {gemmaStatus.busyNpcId === npc.id ? 'Replying...' : 'Quick Hi'}
+                  </button>
                 </div>
               )}
 
@@ -919,17 +869,17 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                 </div>
               )}
 
-              {aiStatus && !aiStatus.configured && (
+              {gemmaStatus && !gemmaStatus.configured && (
                 <p className={`text-[10px] font-bold ${themeTokens.inkMuted}`}>
                   NPC dialogue is offline right now. Try again in a moment.
                 </p>
               )}
-              {aiStatus?.lastError && (
-                <p className="text-[10px] font-bold text-rose-600">{aiStatus.lastError}</p>
+              {gemmaStatus?.lastError && (
+                <p className="text-[10px] font-bold text-rose-600">{gemmaStatus.lastError}</p>
               )}
             </div>
 
-            {/* God Mode: Spark Thought into NPC's Head (Creator / Admin only) */}
+            {/* God Mode: Spark Thought into NPC's Head (Free Mode / Admin only) */}
             {(!playModeActive || isAdmin) && (
             <div className={`rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} p-2 space-y-2`}>
               <button
@@ -1168,8 +1118,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
     return (
       <aside
+        data-testid="entity-inspector"
         aria-label={`Bus inspector for ${bus.lineName}`}
-        className={`fixed ${posClass} z-20 w-[320px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
+        className={`cp-card fixed ${posClass} z-20 w-[320px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-3xl ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1217,33 +1168,16 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
             Seats: {riders.length} / {bus.capacity}
           </span>
           {!playModeActive && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onToggleFollow}
-                className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${
-                  followSelected
-                    ? themeTokens.accentPrimary
-                    : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                }`}
-              >
-                <Compass className="w-3 h-3" />
-                <span>{followSelected ? 'Following' : 'Follow'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleFirstPerson}
-                aria-pressed={firstPersonMode}
-                className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${
-                  firstPersonMode
-                    ? themeTokens.accentSecondary
-                    : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                }`}
-              >
-                <Video className="w-3 h-3" />
-                <span>{firstPersonMode ? 'Exit 1st' : '1st POV'}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onToggleFollow}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${
+                followSelected ? 'cp-btn-yellow' : 'cp-btn-ice'
+              }`}
+            >
+              <Compass className="w-3 h-3" />
+              <span>{followSelected ? 'Following' : 'Follow'}</span>
+            </button>
           )}
         </div>
 
@@ -1296,8 +1230,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
     return (
       <aside
+        data-testid="entity-inspector"
         aria-label="Campus car inspector"
-        className={`fixed ${posClass} z-20 w-[310px] max-w-[92vw] rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
+        className={`cp-card fixed ${posClass} z-20 w-[310px] max-w-[92vw] rounded-3xl ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1347,27 +1282,12 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
             <button
               type="button"
               onClick={onToggleFollow}
-              className={`flex-1 flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                followSelected
-                  ? themeTokens.accentPrimary
-                  : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
+              className={`flex-1 flex items-center justify-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold cursor-pointer ${
+                followSelected ? 'cp-btn-yellow' : 'cp-btn-ice'
               }`}
             >
               <Compass className="w-3.5 h-3.5" />
               <span>{followSelected ? 'Following' : 'Follow Car'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleFirstPerson}
-              aria-pressed={firstPersonMode}
-              className={`flex-1 flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                firstPersonMode
-                  ? themeTokens.accentSecondary
-                  : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>{firstPersonMode ? 'Exit 1st' : '1st POV'}</span>
             </button>
           </div>
         )}
@@ -1402,8 +1322,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
     return (
       <aside
+        data-testid="entity-inspector"
         aria-label="Campus bicycle inspector"
-        className={`fixed ${posClass} z-20 w-[310px] max-w-[92vw] rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
+        className={`cp-card fixed ${posClass} z-20 w-[310px] max-w-[92vw] rounded-3xl ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1451,27 +1372,12 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
             <button
               type="button"
               onClick={onToggleFollow}
-              className={`flex-1 flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                followSelected
-                  ? themeTokens.accentPrimary
-                  : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
+              className={`flex-1 flex items-center justify-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold cursor-pointer ${
+                followSelected ? 'cp-btn-yellow' : 'cp-btn-ice'
               }`}
             >
               <Compass className="w-3.5 h-3.5" />
               <span>{followSelected ? 'Following' : 'Follow Bike'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleFirstPerson}
-              aria-pressed={firstPersonMode}
-              className={`flex-1 flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                firstPersonMode
-                  ? themeTokens.accentSecondary
-                  : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>{firstPersonMode ? 'Exit 1st' : '1st POV'}</span>
             </button>
           </div>
         )}
@@ -1517,8 +1423,9 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
   return (
     <aside
+      data-testid="entity-inspector"
       aria-label={`Landmark inspector for ${hb.label}`}
-      className={`fixed ${posClass} z-20 w-[316px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
+      className={`cp-card fixed ${posClass} z-20 w-[316px] max-w-[92vw] ${maxHeightClass} overflow-y-auto rounded-3xl ${themeTokens.ink} p-4 space-y-3 pointer-events-auto`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-2 min-w-0">

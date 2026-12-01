@@ -27,6 +27,14 @@ import {
 } from '../sim/campusEngine';
 import { FLOOR_HEIGHT_M } from '../sim/interiorCatalog';
 import {
+  ALESUND_LAT,
+  equatorialToHorizontal,
+  getSkyState,
+  horizontalToScene,
+  type SkyState,
+} from '../services/astronomy';
+import { BRIGHT_STARS, type StarRecord } from '../services/starCatalog';
+import {
   MOOD_TRANSLATIONS,
   type BuiltItemType,
   type SelectedEntityRef,
@@ -54,6 +62,12 @@ import {
 } from './architectureModels';
 import { createCampusTextures } from './proceduralTextures';
 import { buildBuildingInteriorGroup, type BuiltInteriorVisual } from './interiorModels';
+import {
+  UNDERGLOW_HEX,
+  type CarTuningConfig,
+  type DrivingTelemetry,
+} from '../sim/drivingPhysics';
+import type { GtaState } from '../sim/gtaSystem';
 import type { CampusThemeTokens } from '../theme';
 
 interface CampusViewportProps {
@@ -62,7 +76,6 @@ interface CampusViewportProps {
   timeScale: number;
   selectedRef: SelectedEntityRef;
   followSelected: boolean;
-  firstPersonMode: boolean;
   playModeActive: boolean;
   localPlayerId: string | null;
   playerInputRef: React.MutableRefObject<PlayerControlInput>;
@@ -82,8 +95,24 @@ interface CampusViewportProps {
   onPlayerSyncTick?: () => void;
   modalOpen?: boolean;
   isAdmin?: boolean;
-  pointerCaptureWanted?: boolean;
-  onPointerLockChange?: (locked: boolean) => void;
+  carTuningRef?: React.MutableRefObject<CarTuningConfig>;
+  drivingTelemetryRef?: React.MutableRefObject<DrivingTelemetry>;
+  gtaStateRef?: React.MutableRefObject<GtaState>;
+  waypointTargetRef?: React.MutableRefObject<{ x: number; z: number; color: number } | null>;
+  datePartnerNpcIdRef?: React.MutableRefObject<string | null>;
+  onCarCollision?: (speedKmh: number) => void;
+  onPlayWorldClick?: (hit: PlayWorldClickHit) => void;
+}
+
+export interface PlayWorldClickHit {
+  kind: 'ground' | 'entity';
+  button: 'left' | 'right';
+  ref?: SelectedEntityRef;
+  worldX: number;
+  worldZ: number;
+  screenX: number;
+  screenY: number;
+  doubleClick: boolean;
 }
 
 const MAX_THOUGHT_SPEECH_BUBBLES = 6;
@@ -104,7 +133,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   timeScale,
   selectedRef,
   followSelected,
-  firstPersonMode,
   playModeActive,
   localPlayerId,
   playerInputRef,
@@ -124,11 +152,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   onPlayerSyncTick,
   modalOpen = false,
   isAdmin = false,
-  pointerCaptureWanted = true,
-  onPointerLockChange,
+  carTuningRef,
+  drivingTelemetryRef,
+  gtaStateRef,
+  waypointTargetRef,
+  datePartnerNpcIdRef,
+  onCarCollision,
+  onPlayWorldClick,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const bubbleDomRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const playerDomRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -137,7 +169,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const timeScaleRef = useRef(timeScale);
   const selectedRefMut = useRef<SelectedEntityRef>(selectedRef);
   const followRef = useRef(followSelected);
-  const firstPersonRef = useRef(firstPersonMode);
   const playModeActiveRef = useRef(playModeActive);
   const localPlayerIdRef = useRef<string | null>(localPlayerId);
   const peekBuildingIdRef = useRef<string | null>(peekBuildingId);
@@ -149,14 +180,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const buildRotationRef = useRef(buildRotation);
   const modalOpenRef = useRef(modalOpen);
   const isAdminRef = useRef(isAdmin);
-  const pointerCaptureWantedRef = useRef(pointerCaptureWanted);
   const onPlaceBuildItemRef = useRef(onPlaceBuildItem);
   const onRemoveBuildItemRef = useRef(onRemoveBuildItem);
   const onMoveEntityRef = useRef(onMoveEntity);
   const onSelectRef = useRef(onSelectEntity);
   const onHudTickRef = useRef(onHudTick);
+  const onPlayWorldClickRef = useRef(onPlayWorldClick);
+  onPlayWorldClickRef.current = onPlayWorldClick;
   const onPlayerSyncTickRef = useRef(onPlayerSyncTick);
-  const onPointerLockChangeRef = useRef(onPointerLockChange);
+  const onCarCollisionRef = useRef(onCarCollision);
+  onCarCollisionRef.current = onCarCollision;
 
   const cameraGoalPosRef = useRef<THREE.Vector3 | null>(null);
   const cameraGoalTargetRef = useRef<THREE.Vector3 | null>(null);
@@ -168,10 +201,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   useEffect(() => {
     isAdminRef.current = isAdmin;
   }, [isAdmin]);
-
-  useEffect(() => {
-    firstPersonRef.current = firstPersonMode;
-  }, [firstPersonMode]);
 
   useEffect(() => {
     playModeActiveRef.current = playModeActive;
@@ -247,32 +276,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
   useEffect(() => {
     modalOpenRef.current = modalOpen;
-    if (modalOpen && document.pointerLockElement) {
-      try {
-        document.exitPointerLock?.();
-      } catch {
-        // ignore
-      }
-    }
   }, [modalOpen]);
-
-  useEffect(() => {
-    onPointerLockChangeRef.current = onPointerLockChange;
-  }, [onPointerLockChange]);
-
-  useEffect(() => {
-    pointerCaptureWantedRef.current = pointerCaptureWanted;
-    // Do not request pointer lock automatically when Play Mode starts. The
-    // browser would route every click to the canvas and make the HUD (including
-    // Sign In) unreachable. Lock on the first canvas click instead.
-    if ((!pointerCaptureWanted || !playModeActive || !isPlaying) && document.pointerLockElement) {
-      try {
-        document.exitPointerLock?.();
-      } catch {
-        // ignore
-      }
-    }
-  }, [pointerCaptureWanted, playModeActive, isPlaying, modalOpen]);
 
   // Jump camera to a story/entity coordinate
   useEffect(() => {
@@ -496,6 +500,201 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       },
     };
 
+    // Real astronomical keyframes for Ålesund. Weather still modulates these
+    // (clouds, rain, snow, fog), but the sun altitude drives the sky phase.
+    interface TimeSkyKey {
+      altitude: number;
+      atmo: WeatherAtmosphere;
+    }
+
+    const TIME_SKY: TimeSkyKey[] = [
+      {
+        altitude: -18,
+        atmo: {
+          skyTop: '#01040d', skyMid: '#061226', skyHorizon: '#0c1c2e',
+          fogHex: 0x06101c, fogDensity: 0.00085,
+          sunColor: 0x8fb5e8, sunIntensity: 0.24, sunPos: [0, 0, 0],
+          hemiSky: 0x10243b, hemiGround: 0x05080a, hemiIntensity: 0.42,
+          rimColor: 0x1e3a5a, rimIntensity: 0.12,
+          cloudColor: 0x0a1424, cloudEmissive: 0x040912,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xdfe9ff, exposure: 0.8,
+        },
+      },
+      {
+        altitude: -12,
+        atmo: {
+          skyTop: '#041023', skyMid: '#0a2340', skyHorizon: '#24435c',
+          fogHex: 0x0a1a2c, fogDensity: 0.00082,
+          sunColor: 0xa6c4ef, sunIntensity: 0.32, sunPos: [0, 0, 0],
+          hemiSky: 0x173552, hemiGround: 0x0a1210, hemiIntensity: 0.48,
+          rimColor: 0x2b5275, rimIntensity: 0.2,
+          cloudColor: 0x13263e, cloudEmissive: 0x0a1624,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xdfe9ff, exposure: 0.84,
+        },
+      },
+      {
+        altitude: -6,
+        atmo: {
+          skyTop: '#0d2144', skyMid: '#284b70', skyHorizon: '#b8785e',
+          fogHex: 0x3a4a5c, fogDensity: 0.0008,
+          sunColor: 0xffb27a, sunIntensity: 0.5, sunPos: [0, 0, 0],
+          hemiSky: 0x315a7a, hemiGround: 0x1b2218, hemiIntensity: 0.6,
+          rimColor: 0xc97a5a, rimIntensity: 0.3,
+          cloudColor: 0x5a4a5e, cloudEmissive: 0x3a2a3e,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xffd6a3, exposure: 0.88,
+        },
+      },
+      {
+        altitude: -2,
+        atmo: {
+          skyTop: '#2a2f66', skyMid: '#9c5a6e', skyHorizon: '#f2a15e',
+          fogHex: 0xa06a5e, fogDensity: 0.00072,
+          sunColor: 0xff9a55, sunIntensity: 1.05, sunPos: [0, 0, 0],
+          hemiSky: 0xb06a7a, hemiGround: 0x3a2a22, hemiIntensity: 0.72,
+          rimColor: 0xff8a4c, rimIntensity: 0.42,
+          cloudColor: 0xffb08a, cloudEmissive: 0xb06a6a,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xff8a3d, exposure: 0.95,
+        },
+      },
+      {
+        altitude: 4,
+        atmo: {
+          skyTop: '#3a5fa8', skyMid: '#e08a6a', skyHorizon: '#ffe0a0',
+          fogHex: 0xe0a080, fogDensity: 0.00068,
+          sunColor: 0xffc07a, sunIntensity: 1.65, sunPos: [0, 0, 0],
+          hemiSky: 0xf0b090, hemiGround: 0x4a3a2a, hemiIntensity: 0.82,
+          rimColor: 0xffb060, rimIntensity: 0.5,
+          cloudColor: 0xffd0b0, cloudEmissive: 0xe0a090,
+          showSun: true, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xffb347, exposure: 1.0,
+        },
+      },
+      {
+        altitude: 15,
+        atmo: {
+          skyTop: '#2b9fe8', skyMid: '#7fd2fa', skyHorizon: '#fff0c7',
+          fogHex: 0xbde7fa, fogDensity: 0.00055,
+          sunColor: 0xfff1d6, sunIntensity: 1.78, sunPos: [0, 0, 0],
+          hemiSky: 0x9fd8ff, hemiGround: 0x455a36, hemiIntensity: 0.86,
+          rimColor: 0x8bb6e8, rimIntensity: 0.44,
+          cloudColor: 0xffffff, cloudEmissive: 0xdbeafe,
+          showSun: true, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xffd24c, exposure: 0.96,
+        },
+      },
+      {
+        altitude: 45,
+        atmo: {
+          skyTop: '#1a7fc9', skyMid: '#5fc0f0', skyHorizon: '#e8f7ff',
+          fogHex: 0xb0e0f5, fogDensity: 0.0005,
+          sunColor: 0xfffaf0, sunIntensity: 2.0, sunPos: [0, 0, 0],
+          hemiSky: 0xaee4ff, hemiGround: 0x4a6038, hemiIntensity: 0.95,
+          rimColor: 0x7aaee0, rimIntensity: 0.4,
+          cloudColor: 0xffffff, cloudEmissive: 0xe0f2fe,
+          showSun: true, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xfff4d6, exposure: 1.0,
+        },
+      },
+    ];
+
+    interface ComputedSkyAtmosphere {
+      atmo: WeatherAtmosphere;
+      starOpacity: number;
+      nightFactor: number;
+      sunScene: [number, number, number];
+      moonScene: [number, number, number];
+    }
+
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+    const lerpHex = (a: number, b: number, t: number) =>
+      new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
+    const lerpCss = (a: string, b: string, t: number) =>
+      `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+
+    const lerpAtmosphere = (a: WeatherAtmosphere, b: WeatherAtmosphere, t: number): WeatherAtmosphere => ({
+      skyTop: lerpCss(a.skyTop, b.skyTop, t),
+      skyMid: lerpCss(a.skyMid, b.skyMid, t),
+      skyHorizon: lerpCss(a.skyHorizon, b.skyHorizon, t),
+      fogHex: lerpHex(a.fogHex, b.fogHex, t),
+      fogDensity: lerp(a.fogDensity, b.fogDensity, t),
+      sunColor: lerpHex(a.sunColor, b.sunColor, t),
+      sunIntensity: lerp(a.sunIntensity, b.sunIntensity, t),
+      sunPos: [0, 0, 0],
+      hemiSky: lerpHex(a.hemiSky, b.hemiSky, t),
+      hemiGround: lerpHex(a.hemiGround, b.hemiGround, t),
+      hemiIntensity: lerp(a.hemiIntensity, b.hemiIntensity, t),
+      rimColor: lerpHex(a.rimColor, b.rimColor, t),
+      rimIntensity: lerp(a.rimIntensity, b.rimIntensity, t),
+      cloudColor: lerpHex(a.cloudColor, b.cloudColor, t),
+      cloudEmissive: lerpHex(a.cloudEmissive, b.cloudEmissive, t),
+      showSun: false,
+      showMoon: false,
+      sunVisPos: [0, 0, 0],
+      sunDiscHex: lerpHex(a.sunDiscHex, b.sunDiscHex, t),
+      exposure: lerp(a.exposure, b.exposure, t),
+    });
+
+    const timeAtmosphere = (sunAltitude: number): WeatherAtmosphere => {
+      if (sunAltitude <= TIME_SKY[0].altitude) return TIME_SKY[0].atmo;
+      for (let i = 1; i < TIME_SKY.length; i++) {
+        const hi = TIME_SKY[i];
+        if (sunAltitude <= hi.altitude) {
+          const lo = TIME_SKY[i - 1];
+          const t = (sunAltitude - lo.altitude) / (hi.altitude - lo.altitude);
+          return lerpAtmosphere(lo.atmo, hi.atmo, clamp01(t));
+        }
+      }
+      return TIME_SKY[TIME_SKY.length - 1].atmo;
+    };
+
+    const computeSkyAtmosphere = (weather: WeatherType, sky: SkyState): ComputedSkyAtmosphere => {
+      const sunScene = horizontalToScene(sky.sun.altitude, sky.sun.azimuth, 600);
+      const moonScene = horizontalToScene(sky.moon.altitude, sky.moon.azimuth, 600);
+      const nightFactor = clamp01((-sky.sun.altitude - 1) / 11);
+      const daylight = clamp01((sky.sun.altitude + 6) / 18);
+      let base = timeAtmosphere(sky.sun.altitude);
+
+      if (weather === 'aurora') {
+        base = { ...WEATHER_ATMOSPHERE.aurora, sunPos: [0, 0, 0], sunVisPos: [0, 0, 0] };
+      } else if (weather === 'golden') {
+        base = timeAtmosphere(0);
+      } else if (weather === 'rain' || weather === 'overcast' || weather === 'snow') {
+        const w = WEATHER_ATMOSPHERE[weather];
+        const strength = weather === 'rain' ? 0.62 : weather === 'overcast' ? 0.68 : 0.5;
+        const f = strength * (0.2 + daylight * 0.8);
+        base = lerpAtmosphere(base, w, f);
+        base.fogDensity = lerp(base.fogDensity, w.fogDensity, strength * (0.45 + daylight * 0.55));
+        base.sunIntensity *= weather === 'rain' ? 0.35 : weather === 'overcast' ? 0.45 : 0.6;
+        base.cloudColor = w.cloudColor;
+        base.cloudEmissive = w.cloudEmissive;
+      }
+
+      const starClear = weather === 'rain' ? 0.04 : weather === 'overcast' ? 0.12 : weather === 'snow' ? 0.28 : weather === 'aurora' ? 1 : 1;
+      const starOpacity = weather === 'aurora' ? 1 : nightFactor * starClear;
+      const showSun = sky.sun.altitude > -1.5 && weather !== 'rain' && weather !== 'overcast' && weather !== 'snow';
+      const showMoon = sky.moon.altitude > -1.5 && nightFactor > 0.04;
+      const lightScene = sky.sun.altitude > -2 ? sunScene : moonScene;
+
+      return {
+        atmo: {
+          ...base,
+          sunPos: [lightScene[0] * 0.55, Math.max(25, lightScene[1] * 0.55), lightScene[2] * 0.55],
+          showSun,
+          showMoon,
+          sunVisPos: sunScene,
+        },
+        starOpacity,
+        nightFactor,
+        sunScene,
+        moonScene,
+      };
+    };
+
     scene.background = new THREE.Color(WEATHER_ATMOSPHERE.sun.fogHex);
     scene.fog = new THREE.FogExp2(WEATHER_ATMOSPHERE.sun.fogHex, WEATHER_ATMOSPHERE.sun.fogDensity);
 
@@ -556,6 +755,127 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const rimLight = new THREE.DirectionalLight(0x8bb6e8, 0.48);
     rimLight.position.set(-120, 60, -110);
     scene.add(rimLight);
+
+    // =========================================================
+    // CARTOON / CLUB PENGUIN CEL-SHADING & DARK INK OUTLINES
+    // =========================================================
+    const toonGradientData = new Uint8Array([122, 202, 255]);
+    const toonGradientMap = new THREE.DataTexture(toonGradientData, 3, 1, THREE.RedFormat);
+    toonGradientMap.minFilter = THREE.NearestFilter;
+    toonGradientMap.magFilter = THREE.NearestFilter;
+    toonGradientMap.generateMipmaps = false;
+    toonGradientMap.needsUpdate = true;
+
+    const cartoonEdgeMat = new THREE.LineBasicMaterial({ color: 0x102744 });
+    const cartoonHullMat = new THREE.MeshBasicMaterial({
+      color: 0x102744,
+      side: THREE.BackSide,
+    });
+    const toonMatCache = new Map<THREE.Material, THREE.MeshToonMaterial>();
+    const noopRaycast = () => {};
+
+    const toCartoonToonMat = (src: THREE.Material): THREE.Material => {
+      if (src.userData?.skipCartoon || src instanceof THREE.MeshToonMaterial) return src;
+      if (
+        !(src instanceof THREE.MeshStandardMaterial) &&
+        !(src instanceof THREE.MeshLambertMaterial) &&
+        !(src instanceof THREE.MeshPhongMaterial)
+      ) {
+        return src;
+      }
+      // Preserve glass, glowing windows/lanterns, and transparent overlays
+      if (src.transparent && src.opacity < 0.85) return src;
+      if ('emissiveIntensity' in src && (src.emissiveIntensity ?? 0) > 0.08) return src;
+
+      const cached = toonMatCache.get(src);
+      if (cached) return cached;
+
+      const col = src.color ? src.color.clone() : new THREE.Color(0xffffff);
+      const hsl = { h: 0, s: 0, l: 0 };
+      col.getHSL(hsl);
+      // Punch up saturation slightly for cheerful Club Penguin storybook vibrancy
+      col.setHSL(hsl.h, Math.min(1, hsl.s * 1.18 + (hsl.s > 0.08 ? 0.04 : 0)), Math.min(0.95, hsl.l * 1.04));
+
+      const toon = new THREE.MeshToonMaterial({
+        color: col,
+        map: src.map ?? null,
+        gradientMap: toonGradientMap,
+        transparent: src.transparent,
+        opacity: src.opacity,
+        side: src.side,
+        vertexColors: src.vertexColors,
+        alphaTest: src.alphaTest,
+      });
+      toonMatCache.set(src, toon);
+      return toon;
+    };
+
+    const applyCartoonToonStyle = (root: THREE.Object3D, skipOutlines = false) => {
+      const meshes: THREE.Mesh[] = [];
+      root.traverse((obj) => {
+        if (obj.userData?.isCartoonOutline || obj.userData?.skipCartoon) return;
+        if (obj.layers.mask === 2) return; // Layer 1 = invisible click hit proxies
+        if ((obj as THREE.Mesh).isMesh) {
+          meshes.push(obj as THREE.Mesh);
+        }
+      });
+
+      for (let i = 0; i < meshes.length; i++) {
+        const mesh = meshes[i];
+        if (mesh.userData?.cartoonStyled) continue;
+        mesh.userData.cartoonStyled = true;
+
+        // Convert standard/lambert materials into crisp 3-band toon materials
+        if (Array.isArray(mesh.material)) {
+          mesh.material = mesh.material.map((m) => toCartoonToonMat(m));
+        } else if (mesh.material) {
+          mesh.material = toCartoonToonMat(mesh.material);
+        }
+
+        // Skip outlines on InstancedMeshes, transparent glass/water, or huge terrain/road slabs
+        if (skipOutlines || (mesh as THREE.InstancedMesh).isInstancedMesh) continue;
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        if (!mat || (mat.transparent && mat.opacity < 0.85)) continue;
+
+        const geo = mesh.geometry;
+        if (!geo) continue;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        const bb = geo.boundingBox;
+        if (!bb) continue;
+        const sx = bb.max.x - bb.min.x;
+        const sy = bb.max.y - bb.min.y;
+        const sz = bb.max.z - bb.min.z;
+        const maxDim = Math.max(sx, sy, sz);
+        const minDim = Math.min(sx, sy, sz);
+        if (maxDim > 95 || maxDim < 0.16) continue;
+        if (maxDim > 18 && minDim < 0.15) continue; // skip flat plaza/road decals
+
+        const geoType = geo.type;
+        const isOrganic =
+          geoType === 'SphereGeometry' ||
+          geoType === 'CapsuleGeometry' ||
+          geoType === 'IcosahedronGeometry' ||
+          geoType === 'DodecahedronGeometry' ||
+          geoType === 'ConeGeometry' ||
+          geoType === 'CylinderGeometry';
+
+        if (isOrganic && maxDim < 6.5) {
+          const hull = new THREE.Mesh(geo, cartoonHullMat);
+          hull.scale.setScalar(maxDim < 0.8 ? 1.09 : 1.055);
+          hull.castShadow = false;
+          hull.receiveShadow = false;
+          hull.raycast = noopRaycast;
+          hull.userData.isCartoonOutline = true;
+          mesh.add(hull);
+        } else {
+          const edgesGeo = new THREE.EdgesGeometry(geo, 26);
+          const outline = new THREE.LineSegments(edgesGeo, cartoonEdgeMat);
+          outline.raycast = noopRaycast;
+          outline.userData.isCartoonOutline = true;
+          mesh.add(outline);
+        }
+      }
+    };
 
     // =========================================================
     // 0. PROCEDURAL SKY DOME, SUN/MOON, CLOUDS & WEATHER FX
@@ -626,7 +946,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     moonGroup.add(moonDisc, moonGlow);
     moonGroup.visible = false;
     celestialGroup.add(moonGroup);
-    celestialGroup.position.set(185, 22, -75);
 
     // Cute Multi-Puff Drifting 3D Clouds (clearly visible across the sky!)
     const cloudMat = new THREE.MeshStandardMaterial({
@@ -734,23 +1053,117 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       auroraBands.push({ geo, basePos, phase: bs.phase });
     }
 
-    const starCount = 240;
-    const starPositions = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const theta = ((i * 137.5) % 360) * (Math.PI / 180);
-      const y = 26 + ((i * 29) % 140);
-      const r = 260 + ((i * 19) % 90);
-      starPositions[i * 3] = Math.cos(theta) * r;
-      starPositions[i * 3 + 1] = y;
-      starPositions[i * 3 + 2] = Math.sin(theta) * r;
+    // Real night sky: bright stars from the HYG catalogue, projected for
+    // Ålesund's latitude and the current local sidereal time.
+    const starTextureCanvas = document.createElement('canvas');
+    starTextureCanvas.width = 64;
+    starTextureCanvas.height = 64;
+    const starTexCtx = starTextureCanvas.getContext('2d')!;
+    const starGrad = starTexCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    starGrad.addColorStop(0, 'rgba(255,255,255,1)');
+    starGrad.addColorStop(0.22, 'rgba(255,255,255,0.92)');
+    starGrad.addColorStop(0.55, 'rgba(255,255,255,0.25)');
+    starGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    starTexCtx.fillStyle = starGrad;
+    starTexCtx.fillRect(0, 0, 64, 64);
+    const starTexture = new THREE.CanvasTexture(starTextureCanvas);
+    starTexture.colorSpace = THREE.SRGBColorSpace;
+
+    const starColor = (colorIndex: number): THREE.Color => {
+      if (colorIndex < -0.1) return new THREE.Color(0xaac8ff);
+      if (colorIndex < 0.3) return new THREE.Color(0xd6e2ff);
+      if (colorIndex < 0.65) return new THREE.Color(0xfff8f0);
+      if (colorIndex < 1.1) return new THREE.Color(0xffe4c4);
+      if (colorIndex < 1.6) return new THREE.Color(0xffc890);
+      return new THREE.Color(0xffb070);
+    };
+
+    interface StarLayer {
+      records: readonly StarRecord[];
+      points: THREE.Points;
+      positions: Float32Array;
+      material: THREE.PointsMaterial;
+      baseOpacity: number;
     }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const starPoints = new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({ color: 0xf8fafc, size: 1.5, transparent: true, opacity: 0.85, fog: false }),
-    );
-    auroraGroup.add(starPoints);
+    const STAR_RADIUS = 660;
+    const starLayers: StarLayer[] = [];
+    const starBuckets = [
+      { maxMagnitude: 1.5, size: 4.8, opacity: 1 },
+      { maxMagnitude: 3.0, size: 3.2, opacity: 0.95 },
+      { maxMagnitude: 4.6, size: 2.1, opacity: 0.8 },
+    ];
+    let starMinMagnitude = -2;
+    for (const bucket of starBuckets) {
+      const records = BRIGHT_STARS.filter(
+        (star) => star[2] > starMinMagnitude && star[2] <= bucket.maxMagnitude,
+      );
+      starMinMagnitude = bucket.maxMagnitude;
+      if (records.length === 0) continue;
+      const positions = new Float32Array(records.length * 3);
+      const colors = new Float32Array(records.length * 3);
+      for (let i = 0; i < records.length; i++) {
+        const c = starColor(records[i][3]);
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const material = new THREE.PointsMaterial({
+        size: bucket.size,
+        map: starTexture,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: false,
+        alphaTest: 0.02,
+        fog: false,
+      });
+      const points = new THREE.Points(geometry, material);
+      points.frustumCulled = false;
+      scene.add(points);
+      starLayers.push({ records, points, positions, material, baseOpacity: bucket.opacity });
+    }
+
+    const updateStarField = (localSiderealTime: number) => {
+      for (const layer of starLayers) {
+        for (let i = 0; i < layer.records.length; i++) {
+          const star = layer.records[i];
+          const horizontal = equatorialToHorizontal(
+            star[0],
+            star[1],
+            ALESUND_LAT,
+            localSiderealTime,
+          );
+          if (horizontal.altitude < -1) {
+            layer.positions[i * 3] = 0;
+            layer.positions[i * 3 + 1] = -1000;
+            layer.positions[i * 3 + 2] = 0;
+          } else {
+            const [x, y, z] = horizontalToScene(
+              horizontal.altitude,
+              horizontal.azimuth,
+              STAR_RADIUS,
+            );
+            layer.positions[i * 3] = x;
+            layer.positions[i * 3 + 1] = y;
+            layer.positions[i * 3 + 2] = z;
+          }
+        }
+        const position = layer.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+        position.needsUpdate = true;
+      }
+    };
+
+    const setStarOpacity = (opacity: number) => {
+      for (const layer of starLayers) {
+        layer.material.opacity = opacity * layer.baseOpacity;
+        layer.points.visible = opacity > 0.01;
+      }
+    };
 
     // Rain Streak System (500 drops around camera target)
     const rainCount = 500;
@@ -1017,6 +1430,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       map: textures.asphalt,
       roughness: 0.85,
     });
+    roadMat.userData.skipCartoon = true;
     const lineMat = new THREE.MeshBasicMaterial({
       color: 0xf8fafc,
       polygonOffset: true,
@@ -1332,6 +1746,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       built.group.position.set(hb.x, entry.baseY, hb.z);
       built.group.rotation.y = -hb.angle;
       built.group.visible = false;
+      applyCartoonToonStyle(built.group);
       scene.add(built.group);
       entry.visual = built;
       entry.interior = built.group;
@@ -1494,7 +1909,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const naustSpecs = [
       { id: 'naust_1', x: -96, z: 14, wc: 0xdca03c, rc: 0x3a3d42 },
       { id: 'naust_2', x: -97, z: 27, wc: 0xdfa745, rc: 0x454950 },
-      { id: 'naust_3', x: -99, z: 42, wc: 0xa64632, rc: 0x3b3e45 },
+      { id: 'naust_3', x: -97, z: 42, wc: 0xa64632, rc: 0x3b3e45 },
     ];
     const pierMat = new THREE.MeshStandardMaterial({ color: 0x8d6e4c, roughness: 0.9 });
     for (const ns of naustSpecs) {
@@ -1616,6 +2031,83 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       movableStaticMeshes.set(vm.id, { mesh: vmMesh, yOffset: 0 });
       registerHitProxy({ type: 'hitbox', id: vm.id }, vm.x, 1.05, vm.z, 1.6, 2.2, 1.3, vm.ry);
     }
+
+    // 3D Club Arcade Cabinet on Ankeret Plaza (physical in-world Mini-Games Hub!)
+    const arcadeGroup = new THREE.Group();
+    const arcadeBody = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 2.2, 1.15),
+      new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.35, metalness: 0.4 }),
+    );
+    arcadeBody.position.y = 1.1;
+    arcadeBody.castShadow = true;
+    arcadeGroup.add(arcadeBody);
+    const arcadeScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.85, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9, roughness: 0.1 }),
+    );
+    arcadeScreen.position.set(0, 1.38, 0.56);
+    arcadeGroup.add(arcadeScreen);
+    const arcadeMarquee = new THREE.Mesh(
+      new THREE.BoxGeometry(1.36, 0.32, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x9333ea, emissiveIntensity: 1.0, roughness: 0.2 }),
+    );
+    arcadeMarquee.position.set(0, 2.02, 0.56);
+    arcadeGroup.add(arcadeMarquee);
+    const arcadeDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.14, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.4 }),
+    );
+    arcadeDeck.position.set(0, 0.88, 0.68);
+    arcadeGroup.add(arcadeDeck);
+    arcadeGroup.position.set(14.4, 0, 37.0);
+    scene.add(arcadeGroup);
+    movableStaticMeshes.set('arcade_kiosk_ankeret', { mesh: arcadeGroup, yOffset: 0 });
+    registerHitProxy({ type: 'hitbox', id: 'arcade_kiosk_ankeret' }, 14.4, 1.15, 37.0, 1.8, 2.4, 1.5, 0);
+
+    // 3D Ålesund Auto Works & Freight Booth beside main parking lot
+    const garageGroup = new THREE.Group();
+    const garageBody = new THREE.Mesh(
+      new THREE.BoxGeometry(2.4, 2.35, 1.65),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.5 }),
+    );
+    garageBody.position.y = 1.175;
+    garageBody.castShadow = true;
+    garageGroup.add(garageBody);
+    const garageStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 0.28, 1.72),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.6, roughness: 0.3 }),
+    );
+    garageStripe.position.y = 2.22;
+    garageGroup.add(garageStripe);
+    const garageSign = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.45, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.75, roughness: 0.25 }),
+    );
+    garageSign.position.set(0, 1.68, 0.84);
+    garageGroup.add(garageSign);
+    garageGroup.position.set(-16.5, 0, 42.5);
+    scene.add(garageGroup);
+    movableStaticMeshes.set('garage_kiosk_lot', { mesh: garageGroup, yOffset: 0 });
+    registerHitProxy({ type: 'hitbox', id: 'garage_kiosk_lot' }, -16.5, 1.25, 42.5, 2.6, 2.6, 1.9, 0);
+
+    // Glowing Emerald Sims Click-to-Move Ground Marker Ring + Bobbing Plumbob Diamond
+    const simsWalkMarker = new THREE.Group();
+    const simsRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.38, 0.58, 28),
+      new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+    );
+    simsRing.rotation.x = -Math.PI / 2;
+    simsRing.position.y = 0.08;
+    simsWalkMarker.add(simsRing);
+    const simsDiamond = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.24, 0),
+      new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.85, roughness: 0.2 }),
+    );
+    simsDiamond.scale.set(0.75, 1.35, 0.75);
+    simsDiamond.position.y = 0.85;
+    simsWalkMarker.add(simsDiamond);
+    simsWalkMarker.visible = false;
+    scene.add(simsWalkMarker);
 
     // 3 Bus Stop Shelters
     const busStopSpots = [
@@ -1934,21 +2426,144 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       busVisuals.set(bus.id, { group, seatRiders, doorsMesh, hitProxy });
     }
 
-    // Moving Cars (inspectable, player-drivable & dynamic for commandeered parked cars!)
-    const movingCarVisuals = new Map<string, { group: THREE.Group; hitProxy: THREE.Mesh }>();
+    // Moving Cars (inspectable, player-drivable & dynamic with Pimp My Car 3D visual mods!)
+    interface MovingCarVisualEntry {
+      group: THREE.Group;
+      hitProxy: THREE.Mesh;
+      bodyMat: THREE.MeshToonMaterial;
+      underglowMesh: THREE.Mesh;
+      underglowMat: THREE.MeshBasicMaterial;
+      spoilerLip: THREE.Mesh;
+      spoilerGt: THREE.Group;
+      spoilerRally: THREE.Group;
+      hoodScoop: THREE.Mesh;
+      roofRack: THREE.Group;
+      taxiSign: THREE.Mesh;
+      rimMat: THREE.MeshToonMaterial;
+      nitroFlames: THREE.Group;
+    }
+    const movingCarVisuals = new Map<string, MovingCarVisualEntry>();
+    const carWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12);
+    carWheelGeo.rotateX(Math.PI / 2);
+    const carTireMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonGradientMap });
+    const carRimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10);
+    carRimGeo.rotateX(Math.PI / 2);
+
     const ensureMovingCarVisual = (mc: (typeof sim.cars)[number]) => {
       if (movingCarVisuals.has(mc.id)) return;
       const cg = new THREE.Group();
-      const bMesh = new THREE.Mesh(
-        carBodyGeo,
-        new THREE.MeshStandardMaterial({ color: mc.color, roughness: 0.35, metalness: 0.35 }),
-      );
+      const bodyMat = new THREE.MeshToonMaterial({
+        color: mc.color,
+        gradientMap: toonGradientMap,
+      });
+      const bMesh = new THREE.Mesh(carBodyGeo, bodyMat);
       bMesh.position.y = 0.52;
       bMesh.castShadow = !isSoftwareGl;
       cg.add(bMesh);
       const cMesh = new THREE.Mesh(carCabinGeo, carCabinMat);
       cMesh.position.y = 1.15;
       cg.add(cMesh);
+
+      // 4 wheels + customizable rims
+      const rimMat = new THREE.MeshToonMaterial({ color: 0x94a3b8, gradientMap: toonGradientMap });
+      const wheelOffsets: [number, number][] = [
+        [1.25, 0.88],
+        [1.25, -0.88],
+        [-1.25, 0.88],
+        [-1.25, -0.88],
+      ];
+      for (const [wx, wz] of wheelOffsets) {
+        const tire = new THREE.Mesh(carWheelGeo, carTireMat);
+        tire.position.set(wx, 0.32, wz);
+        cg.add(tire);
+        const rim = new THREE.Mesh(carRimGeo, rimMat);
+        rim.position.set(wx, 0.32, wz);
+        cg.add(rim);
+      }
+
+      // Neon underglow plane beneath chassis
+      const underglowMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.65,
+        side: THREE.DoubleSide,
+      });
+      const underglowMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 2.3), underglowMat);
+      underglowMesh.rotation.x = -Math.PI / 2;
+      underglowMesh.position.y = 0.08;
+      underglowMesh.visible = false;
+      cg.add(underglowMesh);
+
+      // Pimp My Car spoilers (rear = -X since car faces +X)
+      const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.5 });
+      const spoilerLip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 1.65), darkTrimMat);
+      spoilerLip.position.set(-1.82, 0.96, 0);
+      spoilerLip.visible = false;
+      cg.add(spoilerLip);
+
+      const spoilerGt = new THREE.Group();
+      const gtBlade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 1.88), darkTrimMat);
+      gtBlade.position.set(-1.88, 1.38, 0);
+      spoilerGt.add(gtBlade);
+      for (const sz of [-0.55, 0.55]) {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.08), darkTrimMat);
+        strut.position.set(-1.82, 1.12, sz);
+        spoilerGt.add(strut);
+      }
+      spoilerGt.visible = false;
+      cg.add(spoilerGt);
+
+      const spoilerRally = new THREE.Group();
+      const rallyTop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 1.72), bodyMat);
+      rallyTop.position.set(-1.84, 1.28, 0);
+      spoilerRally.add(rallyTop);
+      for (const sz of [-0.82, 0.82]) {
+        const endPlate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.08), bodyMat);
+        endPlate.position.set(-1.84, 1.12, sz);
+        spoilerRally.add(endPlate);
+      }
+      spoilerRally.visible = false;
+      cg.add(spoilerRally);
+
+      // Roof & hood mods
+      const hoodScoop = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.2, 0.68), darkTrimMat);
+      hoodScoop.position.set(1.1, 0.96, 0);
+      hoodScoop.visible = false;
+      cg.add(hoodScoop);
+
+      const roofRack = new THREE.Group();
+      const kayak = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.18, 2.1, 4, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35 }),
+      );
+      kayak.rotation.z = Math.PI / 2;
+      kayak.position.set(-0.05, 1.62, 0);
+      roofRack.add(kayak);
+      roofRack.visible = false;
+      cg.add(roofRack);
+
+      const taxiSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.24, 0.72),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+      );
+      taxiSign.position.set(0, 1.58, 0);
+      taxiSign.visible = false;
+      cg.add(taxiSign);
+
+      // Twin Nitrous exhaust flames
+      const nitroFlames = new THREE.Group();
+      const flameMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+      const flameGeo = new THREE.ConeGeometry(0.16, 0.95, 8);
+      flameGeo.rotateZ(Math.PI / 2);
+      for (const fz of [-0.42, 0.42]) {
+        const fl = new THREE.Mesh(flameGeo, flameMat);
+        fl.position.set(-2.35, 0.38, fz);
+        nitroFlames.add(fl);
+      }
+      nitroFlames.visible = false;
+      cg.add(nitroFlames);
+
+      applyCartoonToonStyle(cg);
       scene.add(cg);
       const hitProxy = registerHitProxy(
         { type: 'car', id: mc.id },
@@ -1960,11 +2575,86 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         mc.width,
         -mc.angle,
       );
-      movingCarVisuals.set(mc.id, { group: cg, hitProxy });
+      movingCarVisuals.set(mc.id, {
+        group: cg,
+        hitProxy,
+        bodyMat,
+        underglowMesh,
+        underglowMat,
+        spoilerLip,
+        spoilerGt,
+        spoilerRally,
+        hoodScoop,
+        roofRack,
+        taxiSign,
+        rimMat,
+        nitroFlames,
+      });
     };
     for (const mc of sim.cars) {
       ensureMovingCarVisual(mc);
     }
+
+    // 2 GTA Campus Security Patrol Cruisers (with alternating flashing red/blue lightbars!)
+    const securityPatrolVisuals: {
+      group: THREE.Group;
+      redLight: THREE.MeshBasicMaterial;
+      blueLight: THREE.MeshBasicMaterial;
+    }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const pg = new THREE.Group();
+      const pBody = new THREE.Mesh(
+        carBodyGeo,
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.3 }),
+      );
+      pBody.position.y = 0.52;
+      pg.add(pBody);
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(4.06, 0.24, 1.84),
+        new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.4 }),
+      );
+      stripe.position.y = 0.52;
+      pg.add(stripe);
+      const pCab = new THREE.Mesh(carCabinGeo, carCabinMat);
+      pCab.position.y = 1.15;
+      pg.add(pCab);
+      const redMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const blueMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+      const redBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.52), redMat);
+      redBar.position.set(0, 1.54, 0.32);
+      pg.add(redBar);
+      const blueBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.52), blueMat);
+      blueBar.position.set(0, 1.54, -0.32);
+      pg.add(blueBar);
+      pg.visible = false;
+      scene.add(pg);
+      securityPatrolVisuals.push({ group: pg, redLight: redMat, blueLight: blueMat });
+    }
+
+    // Glowing 3D Waypoint Beacon (for Euro Truck Freight Deliveries & Scenic Date Venues)
+    const waypointGroup = new THREE.Group();
+    const wpBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const wpBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 22, 16, 1, true), wpBeamMat);
+    wpBeam.position.y = 11;
+    waypointGroup.add(wpBeam);
+    const wpRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const wpRing = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.35, 24), wpRingMat);
+    wpRing.rotation.x = -Math.PI / 2;
+    wpRing.position.y = 0.14;
+    waypointGroup.add(wpRing);
+    waypointGroup.visible = false;
+    scene.add(waypointGroup);
 
     // 2 Campus Bicycles + Riders
     const bikeVisuals = new Map<
@@ -2019,9 +2709,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         if (!existingPv) {
           const rig = buildNpcRig(p.appearance, textures.shadowDisc);
           rig.moodGroup.visible = false;
+          applyCartoonToonStyle(rig.root);
           scene.add(rig.root);
           const arrivalCar = buildSingleParkedCarMesh('#0284c7');
           arrivalCar.visible = false;
+          applyCartoonToonStyle(arrivalCar);
           scene.add(arrivalCar);
           const hitProxy = registerHitProxy({ type: 'player', id: p.playerId }, p.x, 1.0, p.z, 1.3, 2.2, 1.3);
           playerVisuals.set(p.playerId, {
@@ -2037,6 +2729,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           newRig.moodGroup.visible = false;
           newRig.root.position.copy(existingPv.rig.root.position);
           newRig.root.rotation.copy(existingPv.rig.root.rotation);
+          applyCartoonToonStyle(newRig.root);
           scene.add(newRig.root);
           existingPv.rig = newRig;
           existingPv.appearanceKey = nextAppKey;
@@ -2179,6 +2872,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const propMesh = buildPlacedPropMesh(item.itemType, textures);
         propMesh.position.set(item.x, y, item.z);
         propMesh.rotation.y = item.rotation;
+        applyCartoonToonStyle(propMesh);
         builtGroup.add(propMesh);
 
         const spec = BUILD_CATALOG_MAP[item.itemType] || BUILD_CATALOG_MAP.bench;
@@ -2329,17 +3023,19 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     scene.add(holdChargeRing);
 
     // =========================================================
-    // 6. CLICK, BUILD, 400MS HOLD-TO-MOVE & FPV LOOK CONTROLS
+    // 6. CLICK, BUILD, HOLD-TO-MOVE & PLAY MODE LEFT/RIGHT CLICK CONTROLS
     // =========================================================
     const raycaster = new THREE.Raycaster();
     raycaster.layers.set(1);
     const pointerNdc = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
+    let downButton = 0;
     let draggingRef: SelectedEntityRef = null;
     let dragOffsetX = 0;
     let dragOffsetZ = 0;
     let dragHasMoved = false;
+    let touchLongPressFired = false;
 
     let pendingHold: {
       ref: SelectedEntityRef;
@@ -2349,16 +3045,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       durationMs: number;
       timerId: number;
     } | null = null;
+    let playTouchLongPressTimer: number | null = null;
 
-    // Smooth First-Person & Third-Person Pointer Lock Look State
-    canvasElRef.current = renderer.domElement;
-    let fpvLookActive = false;
-    let fpvLookPointerId: number | null = null;
-    let isPointerLocked = false;
-    let fpvLastX = 0;
-    let fpvLastY = 0;
-    let fpvYaw = 0;
-    let fpvPitch = -0.06;
     let tpvTheta = -Math.PI * 0.25;
     let tpvPhi = 0.92;
     let tpvDist = 34;
@@ -2373,21 +3061,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       tpvTheta = Math.atan2(offX, offZ);
     };
 
-    const handlePointerLockChange = () => {
-      isPointerLocked = document.pointerLockElement === renderer.domElement;
-      if (isPointerLocked) {
-        fpvLookActive = false;
-        fpvLookPointerId = null;
-        syncTpvSphericalFromCamera();
-      }
-      onPointerLockChangeRef.current?.(isPointerLocked);
-    };
-    document.addEventListener('pointerlockchange', handlePointerLockChange);
-
     const clearPendingHold = () => {
       if (pendingHold) {
         window.clearTimeout(pendingHold.timerId);
         pendingHold = null;
+      }
+      if (playTouchLongPressTimer !== null) {
+        window.clearTimeout(playTouchLongPressTimer);
+        playTouchLongPressTimer = null;
       }
       holdChargeRing.visible = false;
     };
@@ -2398,6 +3079,28 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       groundRaycaster.setFromCamera(pointerNdc, camera);
       return groundRaycaster.ray.intersectPlane(groundPlane, groundHitVec);
+    };
+
+    const findPlayEntityHitAt = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(interactables, false);
+      for (const h of hits) {
+        const ref = h.object.userData.selectRef as SelectedEntityRef;
+        if (!ref || deletedEntityCheck(simRef.current, ref.id)) continue;
+        if (ref.type === 'player' && ref.id === localPlayerIdRef.current) continue;
+        if (activeInteriorId && ref.type === 'hitbox' && ref.id === activeInteriorId) continue;
+        if (ref.type === 'hitbox') {
+          const hb = simRef.current.hitboxes.find((item) => item.id === ref.id);
+          if (hb && (hb.kind === 'tree' || hb.kind === 'terrace' || hb.kind === 'plaza')) {
+            continue;
+          }
+        }
+        return { ref, point: h.point };
+      }
+      return null;
     };
 
     const getEntityCurrentXZ = (ref: SelectedEntityRef): [number, number] | null => {
@@ -2428,31 +3131,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (isPointerLocked) {
-        if (firstPersonRef.current) {
-          fpvYaw -= (e.movementX || 0) * 0.0028;
-          fpvPitch = Math.max(-0.78, Math.min(0.72, fpvPitch - (e.movementY || 0) * 0.0024));
-        } else if (playModeActiveRef.current) {
-          tpvTheta -= (e.movementX || 0) * 0.0032;
-          tpvPhi = Math.max(0.22, Math.min(Math.PI * 0.455, tpvPhi - (e.movementY || 0) * 0.0026));
-        }
-        return;
-      }
-
-      if (fpvLookActive) {
-        if (fpvLookPointerId !== null && e.pointerId !== fpvLookPointerId) return;
-        const dx = e.clientX - fpvLastX;
-        const dy = e.clientY - fpvLastY;
-        fpvLastX = e.clientX;
-        fpvLastY = e.clientY;
-        fpvYaw -= dx * 0.0045;
-        fpvPitch = Math.max(-0.72, Math.min(0.68, fpvPitch - dy * 0.004));
-        return;
-      }
-
       if (pendingHold) {
         if (Math.hypot(e.clientX - pendingHold.startX, e.clientY - pendingHold.startY) > 6) {
           clearPendingHold();
+        }
+      }
+      if (playTouchLongPressTimer !== null) {
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) {
+          window.clearTimeout(playTouchLongPressTimer);
+          playTouchLongPressTimer = null;
         }
       }
 
@@ -2479,51 +3166,38 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
+      downButton = e.button;
       draggingRef = null;
       dragHasMoved = false;
+      touchLongPressFired = false;
       clearPendingHold();
 
-      const wantPlayCapture =
-        isPlayingRef.current &&
-        playModeActiveRef.current &&
-        Boolean(localPlayerIdRef.current) &&
-        !modalOpenRef.current &&
-        pointerCaptureWantedRef.current;
-
+      // Mobile touch long-press in Play Mode triggers Right-Click animated Action Menu!
       if (
-        wantPlayCapture &&
-        e.button === 0 &&
-        e.pointerType === 'mouse' &&
-        !isPointerLocked &&
-        renderer.domElement.requestPointerLock
-      ) {
-        try {
-          const res = renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
-          if (res && typeof res.catch === 'function') res.catch(() => {});
-        } catch {
-          // ignore pointer lock restrictions in sandboxed/headless environments
-        }
-      }
-
-      const inFpvLook =
+        playModeActiveRef.current &&
         isPlayingRef.current &&
-        firstPersonRef.current &&
         !modalOpenRef.current &&
-        ((playModeActiveRef.current && Boolean(localPlayerIdRef.current)) || Boolean(selectedRefMut.current));
-      if (inFpvLook && e.button === 0) {
-        if (e.pointerType === 'mouse' && !isPointerLocked && renderer.domElement.requestPointerLock) {
-          try {
-            const res = renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
-            if (res && typeof res.catch === 'function') res.catch(() => {});
-          } catch {
-            // ignore pointer lock restrictions in sandboxed/headless environments
-          }
-        }
-        if (fpvLookPointerId === null) {
-          fpvLookActive = true;
-          fpvLookPointerId = e.pointerId;
-          fpvLastX = e.clientX;
-          fpvLastY = e.clientY;
+        e.pointerType === 'touch' &&
+        onPlayWorldClickRef.current
+      ) {
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const entityHit = findPlayEntityHitAt(startX, startY);
+        if (entityHit) {
+          playTouchLongPressTimer = window.setTimeout(() => {
+            playTouchLongPressTimer = null;
+            touchLongPressFired = true;
+            onPlayWorldClickRef.current?.({
+              kind: 'entity',
+              button: 'right',
+              ref: entityHit.ref,
+              worldX: entityHit.point.x,
+              worldZ: entityHit.point.z,
+              screenX: startX,
+              screenY: startY,
+              doubleClick: false,
+            });
+          }, 420);
         }
         return;
       }
@@ -2584,15 +3258,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (fpvLookActive && (fpvLookPointerId === null || e.pointerId === fpvLookPointerId)) {
-        fpvLookActive = false;
-        fpvLookPointerId = null;
+      clearPendingHold();
+      if (touchLongPressFired) {
+        touchLongPressFired = false;
         return;
       }
 
-      if (e.button !== 0) return;
-
-      clearPendingHold();
+      const btn = e.button === 2 || downButton === 2 ? 2 : e.button;
+      if (btn !== 0 && btn !== 2) return;
 
       if (draggingRef) {
         const finishedRef = draggingRef;
@@ -2616,6 +3289,41 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       if (distMoved > 6) return; // ignore camera drags
 
       if (!isPlayingRef.current) return;
+
+      // Play Mode: Left-Click = Inspect entity stats / Walk to ground | Right-Click = Animated Action Menu!
+      if (playModeActiveRef.current && onPlayWorldClickRef.current) {
+        const clickBtn: 'left' | 'right' = btn === 2 ? 'right' : 'left';
+        const entityHit = findPlayEntityHitAt(e.clientX, e.clientY);
+        if (entityHit) {
+          onPlayWorldClickRef.current({
+            kind: 'entity',
+            button: clickBtn,
+            ref: entityHit.ref,
+            worldX: entityHit.point.x,
+            worldZ: entityHit.point.z,
+            screenX: e.clientX,
+            screenY: e.clientY,
+            doubleClick: e.detail >= 2,
+          });
+          return;
+        }
+        const groundPt = projectPointerToGround(e.clientX, e.clientY);
+        if (groundPt) {
+          onPlayWorldClickRef.current({
+            kind: 'ground',
+            button: clickBtn,
+            worldX: groundPt.x,
+            worldZ: groundPt.z,
+            screenX: e.clientX,
+            screenY: e.clientY,
+            doubleClick: e.detail >= 2,
+          });
+        }
+        return;
+      }
+
+      // Free Mode only responds to left clicks
+      if (btn !== 0) return;
 
       // 1. Build Placement Mode
       if (buildToolRef.current && !playModeActiveRef.current) {
@@ -2652,15 +3360,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         return;
       }
 
-      // 3. Entity Selection (enabled in Creator Mode AND 3rd-person Play Mode! Only skip in 1st-Person POV)
-      if (playModeActiveRef.current && firstPersonRef.current) return;
-
       for (const h of hits) {
         const ref = h.object.userData.selectRef as SelectedEntityRef;
         if (!ref || deletedEntityCheck(simRef.current, ref.id)) continue;
-        if (playModeActiveRef.current && ref.type === 'player' && ref.id === localPlayerIdRef.current) {
-          continue;
-        }
         if (activeInteriorId && ref.type === 'hitbox' && ref.id === activeInteriorId) {
           continue;
         }
@@ -2670,24 +3372,20 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       onSelectRef.current(null);
     };
 
-    const onPointerCancel = (e: PointerEvent) => {
-      if (fpvLookActive && (fpvLookPointerId === null || e.pointerId === fpvLookPointerId)) {
-        fpvLookActive = false;
-        fpvLookPointerId = null;
+    const onContextMenu = (e: MouseEvent) => {
+      if (playModeActiveRef.current) {
+        e.preventDefault();
       }
-      clearPendingHold();
     };
 
-    const onWheelLockZoom = (e: WheelEvent) => {
-      if (isPointerLocked && playModeActiveRef.current && !firstPersonRef.current) {
-        tpvDist = Math.max(controls.minDistance, Math.min(controls.maxDistance, tpvDist * (1 + e.deltaY * 0.001)));
-      }
+    const onPointerCancel = () => {
+      clearPendingHold();
     };
 
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
-    renderer.domElement.addEventListener('wheel', onWheelLockZoom, { passive: true });
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('pointercancel', onPointerCancel);
 
     // ResizeObserver for container-accurate responsiveness
@@ -2710,6 +3408,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
+    // Apply Club Penguin cel-shading + dark cartoon ink outlines to the entire campus diorama!
+    applyCartoonToonStyle(scene);
+
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -2722,16 +3423,23 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let lastTime = performance.now();
     let hudSyncAccum = 0;
     let playerNetAccum = 0;
-    let simAccum = 0;
+    let worldSyncCheckAccum = 0.2;
     let flyoverAngle = 0;
     let appliedWeather: WeatherType | null = null;
+    let skyState: SkyState | null = null;
+    let appliedSkyKey = '';
+    let lastSkyUpdateMs = 0;
+    let lastStarUpdateMs = 0;
     let shadowFrameCounter = 0;
     let lastDeletedSig = -1;
+    let lastBuiltCount = -1;
     let lastBuiltSig = '';
     let lastMovedSig = '';
+    let lastPlayersCount = -1;
     let lastPlayerSyncSig = '';
     let lastCarsCount = -1;
     let lastBubbleCandidateAt = 0;
+    const _panFwd = new THREE.Vector3();
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -2834,8 +3542,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const sel = selectedRefMut.current;
       const theme = themeTokensRef.current;
       const nowMs = performance.now();
-      const inFpv = firstPersonRef.current && Boolean(sel);
-      const zoomedIn = isPlayingRef.current && (inFpv || camDist < 108);
+      const zoomedIn = isPlayingRef.current && camDist < 108;
 
       if (!zoomedIn) {
         wasZoomedIn = false;
@@ -2872,7 +3579,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             continue;
           }
           const isSel = sel?.type === 'npc' && sel.id === npc.id;
-          if (inFpv && isSel) continue;
           const isSpeaking = Boolean(npc.speechNo && npc.speechTimer > 0);
           const dTarget = Math.hypot(npc.x - controls.target.x, npc.z - controls.target.z);
           if (!isSel && dTarget > 54) continue;
@@ -2920,8 +3626,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             (npc.state === 'inside_building' &&
               (npc.insideBuildingId !== activeInteriorId ||
                 !isIndoorFloorVisible(activeViewedFloor, npc.insideFloor ?? 0))) ||
-            npc.state === 'driving_car' ||
-            (inFpv && sel?.type === 'npc' && sel.id === npc.id)
+            npc.state === 'driving_car'
           ) {
             continue;
           }
@@ -2995,15 +3700,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const mainNo = isSpeech ? npc.speechNo! : npc.thoughtNo;
         const subEn = isSpeech ? npc.speechEn! : npc.thoughtEn;
 
-        el.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
         el.dataset.npcId = npc.id;
         const kind = isSpeech ? 'speech' : 'thought';
         const c = getBubbleCache(el);
 
         if (c.lastReady !== readyToPop) {
           c.lastReady = readyToPop;
-          el.style.pointerEvents =
-            readyToPop && !(playModeActiveRef.current && firstPersonRef.current) ? 'auto' : 'none';
+          el.style.pointerEvents = readyToPop ? 'auto' : 'none';
           if (c.anim) {
             c.anim.style.opacity = readyToPop ? '1' : '0';
             c.anim.style.transform = readyToPop ? 'translateY(0px) scale(1)' : 'translateY(12px) scale(0.55)';
@@ -3053,12 +3757,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
     };
 
-    let savedIsoCam: {
-      pos: THREE.Vector3;
-      target: THREE.Vector3;
-    } | null = null;
     let wasPlayMode = false;
-    let lastFpvSubjectKey = '';
     let prevPlayFollowTarget: { x: number; y: number; z: number } | null = null;
     let activeInteriorId: string | null = null;
     let lastActiveInteriorId: string | null = null;
@@ -3069,101 +3768,95 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const syncPlayerOverlays = (camDist: number, w: number, h: number) => {
       const s = simRef.current;
       const pidLocal = localPlayerIdRef.current;
-      const inFpv =
-        isPlayingRef.current &&
-        firstPersonRef.current &&
-        ((playModeActiveRef.current && Boolean(pidLocal)) || Boolean(selectedRefMut.current));
 
-      const visiblePlayers = isPlayingRef.current
-        ? s.players.filter((p) => {
-            if (inFpv && playModeActiveRef.current && p.playerId === pidLocal) return false;
-            if (p.activity === 'inside_building') {
-              if (p.activityTargetId === 'bldg_setup_cabin' && p.playerId !== pidLocal) {
-                return false;
-              }
-              if (
-                p.activityTargetId !== activeInteriorId ||
-                !isIndoorFloorVisible(activeViewedFloor, p.insideFloor ?? 0)
-              ) {
-                return false;
-              }
+      let slotIdx = 0;
+      if (isPlayingRef.current) {
+        for (let pi = 0; pi < s.players.length && slotIdx < MAX_PLAYER_OVERLAYS; pi++) {
+          const p = s.players[pi];
+          if (p.activity === 'inside_building') {
+            if (p.activityTargetId === 'bldg_setup_cabin' && p.playerId !== pidLocal) {
+              continue;
             }
-            if (!p.isHumanControlled && camDist > 115) return false;
-            return true;
-          })
-        : [];
+            if (
+              p.activityTargetId !== activeInteriorId ||
+              !isIndoorFloorVisible(activeViewedFloor, p.insideFloor ?? 0)
+            ) {
+              continue;
+            }
+          }
+          if (!p.isHumanControlled && camDist > 115) continue;
 
-      for (let i = 0; i < MAX_PLAYER_OVERLAYS; i++) {
+          const el = playerDomRefs.current[slotIdx++];
+          if (!el) continue;
+
+          const pIndoor =
+            p.activity === 'inside_building' && p.activityTargetId
+              ? buildingInteriorMap.get(p.activityTargetId)
+              : undefined;
+          const pFloorBaseY = pIndoor
+            ? pIndoor.baseY + 0.35 + getIndoorFloorOffsetY(activeViewedFloor, p.insideFloor ?? 0)
+            : getTerrainHeightAt(p.x, p.z);
+
+          const heightY =
+            p.activity === 'arriving_car' || p.activity === 'driving_car'
+              ? pFloorBaseY + 2.4
+              : p.activity === 'riding_bus'
+                ? pFloorBaseY + 3.7
+                : pFloorBaseY +
+                  (p.isHumanControlled ? 3.25 : 2.6) * p.appearance.heightScale +
+                  (p.jumpY || 0);
+
+          _v3.set(p.x, heightY, p.z);
+          _v3.project(camera);
+          if (_v3.z < -1 || _v3.z > 1 || Math.abs(_v3.x) > 0.96 || Math.abs(_v3.y) > 0.96) {
+            if (el.style.opacity !== '0') {
+              el.style.opacity = '0';
+              el.style.visibility = 'hidden';
+              el.style.pointerEvents = 'none';
+            }
+            continue;
+          }
+          const sx = ((_v3.x + 1) * 0.5) * w;
+          const sy = ((-_v3.y + 1) * 0.5) * h;
+
+          if (el.style.opacity !== '1') el.style.opacity = '1';
+          if (el.style.visibility !== 'visible') el.style.visibility = 'visible';
+          el.style.pointerEvents = 'auto';
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          el.dataset.playerId = p.playerId;
+
+          const c = getPlayerCache(el);
+          const badgeText = p.isHumanControlled ? `★ ${p.name}` : `${p.name} (AI)`;
+          if (c.badge && (c.lastBadgeText !== badgeText || c.lastControlled !== p.isHumanControlled)) {
+            c.lastBadgeText = badgeText;
+            c.lastControlled = p.isHumanControlled;
+            c.badge.textContent = badgeText;
+            c.badge.style.backgroundColor = p.isHumanControlled
+              ? 'rgba(8, 145, 178, 0.92)'
+              : 'rgba(65, 58, 49, 0.82)';
+            c.badge.style.borderColor = p.isHumanControlled
+              ? '#fde047'
+              : 'rgba(255,255,255,0.28)';
+          }
+          const nextChat = p.chatMessage || null;
+          if (c.chatBox && c.lastChat !== nextChat) {
+            c.lastChat = nextChat;
+            if (nextChat) {
+              c.chatBox.style.display = 'block';
+              c.chatBox.textContent = nextChat;
+            } else {
+              c.chatBox.style.display = 'none';
+            }
+          }
+        }
+      }
+
+      for (let i = slotIdx; i < MAX_PLAYER_OVERLAYS; i++) {
         const el = playerDomRefs.current[i];
-        const p = visiblePlayers[i];
-        if (!el || !p) {
-          if (el && el.style.opacity !== '0') {
-            el.style.opacity = '0';
-            el.style.visibility = 'hidden';
-            el.style.pointerEvents = 'none';
-          }
-          continue;
-        }
-
-        const pIndoor =
-          p.activity === 'inside_building' && p.activityTargetId
-            ? buildingInteriorMap.get(p.activityTargetId)
-            : undefined;
-        const pFloorBaseY = pIndoor
-          ? pIndoor.baseY + 0.35 + getIndoorFloorOffsetY(activeViewedFloor, p.insideFloor ?? 0)
-          : getTerrainHeightAt(p.x, p.z);
-
-        const heightY =
-          p.activity === 'arriving_car' || p.activity === 'driving_car'
-            ? pFloorBaseY + 2.4
-            : p.activity === 'riding_bus'
-              ? pFloorBaseY + 3.7
-              : pFloorBaseY +
-                (p.isHumanControlled ? 3.25 : 2.6) * p.appearance.heightScale +
-                (p.jumpY || 0);
-
-        _v3.set(p.x, heightY, p.z);
-        _v3.project(camera);
-        if (_v3.z < -1 || _v3.z > 1 || Math.abs(_v3.x) > 0.96 || Math.abs(_v3.y) > 0.96) {
-          if (el.style.opacity !== '0') {
-            el.style.opacity = '0';
-            el.style.visibility = 'hidden';
-            el.style.pointerEvents = 'none';
-          }
-          continue;
-        }
-        const sx = ((_v3.x + 1) * 0.5) * w;
-        const sy = ((-_v3.y + 1) * 0.5) * h;
-
-        if (el.style.opacity !== '1') el.style.opacity = '1';
-        if (el.style.visibility !== 'visible') el.style.visibility = 'visible';
-        el.style.pointerEvents =
-          playModeActiveRef.current && firstPersonRef.current ? 'none' : 'auto';
-        el.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
-        el.dataset.playerId = p.playerId;
-
-        const c = getPlayerCache(el);
-        const badgeText = p.isHumanControlled ? `★ ${p.name}` : `${p.name} (AI)`;
-        if (c.badge && (c.lastBadgeText !== badgeText || c.lastControlled !== p.isHumanControlled)) {
-          c.lastBadgeText = badgeText;
-          c.lastControlled = p.isHumanControlled;
-          c.badge.textContent = badgeText;
-          c.badge.style.backgroundColor = p.isHumanControlled
-            ? 'rgba(8, 145, 178, 0.92)'
-            : 'rgba(65, 58, 49, 0.82)';
-          c.badge.style.borderColor = p.isHumanControlled
-            ? '#fde047'
-            : 'rgba(255,255,255,0.28)';
-        }
-        const nextChat = p.chatMessage || null;
-        if (c.chatBox && c.lastChat !== nextChat) {
-          c.lastChat = nextChat;
-          if (nextChat) {
-            c.chatBox.style.display = 'block';
-            c.chatBox.textContent = nextChat;
-          } else {
-            c.chatBox.style.display = 'none';
-          }
+        if (el && el.style.opacity !== '0') {
+          el.style.opacity = '0';
+          el.style.visibility = 'hidden';
+          el.style.pointerEvents = 'none';
         }
       }
     };
@@ -3173,32 +3866,43 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const now = performance.now();
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
-      const dt = Math.min(Math.max(rawDt, 0.008), isSoftwareGl ? 0.12 : 0.05);
+      const dt = Math.min(Math.max(rawDt, 0.001), isSoftwareGl ? 0.12 : 0.05);
 
       const s = simRef.current;
 
-      // Dirty-gate static/world mesh synchronizers for maximum desktop FPS
-      if (lastDeletedSig !== s.deletedEntityIds.length) {
-        lastDeletedSig = s.deletedEntityIds.length;
-        syncDeletedWorldObjects();
-      }
-      const builtSig = `${s.builtItems.length}:${s.builtItems.map((b) => `${b.id}@${Math.round(b.x)},${Math.round(b.z)},${b.rotation.toFixed(1)}`).join('|')}`;
+      // Dirty-gate static/world mesh synchronizers without per-frame string allocations
       let builtChanged = false;
-      if (lastBuiltSig !== builtSig) {
-        lastBuiltSig = builtSig;
-        builtChanged = true;
-        syncBuiltMeshes();
-      }
-      const movedEntries = Object.entries(s.movedEntities);
-      const movedSig = `${movedEntries.length}:${movedEntries.map(([k, v]) => `${k}=${Math.round(v.x)},${Math.round(v.z)}`).join('|')}`;
-      if (lastMovedSig !== movedSig) {
-        lastMovedSig = movedSig;
-        syncMovedWorldObjects();
-      }
-      const playerSyncSig = s.players.map((p) => `${p.playerId}:${p.appearance.jacketColor}:${p.appearance.pantsColor}:${p.appearance.accentColor}:${p.appearance.fashionStyle}:${p.appearance.hairStyle}:${p.appearance.hasBackpack}:${p.appearance.hasBeanie}:${p.appearance.hasScarf}:${p.appearance.hasSkirt}`).join('|');
-      if (lastPlayerSyncSig !== playerSyncSig) {
-        lastPlayerSyncSig = playerSyncSig;
-        syncPlayerVisuals();
+      worldSyncCheckAccum += dt;
+      const runStaticDiff =
+        worldSyncCheckAccum >= 0.12 ||
+        lastDeletedSig !== s.deletedEntityIds.length ||
+        lastBuiltCount !== s.builtItems.length ||
+        lastPlayersCount !== s.players.length;
+      if (runStaticDiff) {
+        worldSyncCheckAccum = 0;
+        if (lastDeletedSig !== s.deletedEntityIds.length) {
+          lastDeletedSig = s.deletedEntityIds.length;
+          syncDeletedWorldObjects();
+        }
+        lastBuiltCount = s.builtItems.length;
+        const builtSig = `${s.builtItems.length}:${s.builtItems.map((b) => `${b.id}@${Math.round(b.x)},${Math.round(b.z)},${b.rotation.toFixed(1)}`).join('|')}`;
+        if (lastBuiltSig !== builtSig) {
+          lastBuiltSig = builtSig;
+          builtChanged = true;
+          syncBuiltMeshes();
+        }
+        const movedEntries = Object.entries(s.movedEntities);
+        const movedSig = `${movedEntries.length}:${movedEntries.map(([k, v]) => `${k}=${Math.round(v.x)},${Math.round(v.z)}`).join('|')}`;
+        if (lastMovedSig !== movedSig) {
+          lastMovedSig = movedSig;
+          syncMovedWorldObjects();
+        }
+        lastPlayersCount = s.players.length;
+        const playerSyncSig = s.players.map((p) => `${p.playerId}:${p.appearance.jacketColor}:${p.appearance.pantsColor}:${p.appearance.accentColor}:${p.appearance.fashionStyle}:${p.appearance.hairStyle}:${p.appearance.hasBackpack}:${p.appearance.hasBeanie}:${p.appearance.hasScarf}:${p.appearance.hasSkirt}`).join('|');
+        if (lastPlayerSyncSig !== playerSyncSig) {
+          lastPlayerSyncSig = playerSyncSig;
+          syncPlayerVisuals();
+        }
       }
       if (lastCarsCount !== s.cars.length) {
         lastCarsCount = s.cars.length;
@@ -3234,38 +3938,68 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const worldPlayerInput: PlayerControlInput = {
         moveX: rightX * rawIn.moveX + fwdX * rawIn.moveZ,
         moveZ: rightZ * rawIn.moveX + fwdZ * rawIn.moveZ,
+        rawMoveX: rawIn.moveX,
+        rawMoveZ: rawIn.moveZ,
         sprint: rawIn.sprint,
         jump: Boolean(rawIn.jump),
         descend: Boolean(rawIn.descend),
+        handbrake: Boolean(rawIn.handbrake),
+        boost: Boolean(rawIn.boost),
       };
 
-      // NPC/world simulation advances on fixed 0.05s steps for deterministic MMORPG sync
+      // Advance simulation EVERY render frame (sub-stepped at <= 0.025s for collision stability)
+      // Eliminates 20Hz freeze-freeze-jump stutter on 60Hz/120Hz/144Hz displays
       const activeScale = isPlayingRef.current ? timeScaleRef.current : 0.75;
-      simAccum += dt;
-      let simSteps = 0;
-      while (simAccum >= 0.05 && simSteps < 4) {
-        stepSimulation(s, 0.05, activeScale);
-        simAccum -= 0.05;
-        simSteps++;
-      }
-
-      // Human players (local control + remote interpolation) advance every rendered frame.
-      // Stepping them on the 20Hz sim tick made the avatar and its 1:1 camera follow move in
-      // visible 50ms jumps; per-frame dt keeps movement frame-rate independent and smooth.
-      if (s.players.length > 0) {
-        const humanScale =
-          playModeActiveRef.current && activeScale === 0
-            ? 1
-            : Math.min(1.6, Math.max(0.5, activeScale || 0.75));
-        stepHumanPlayers(s, dt * humanScale, localPlayerIdRef.current, worldPlayerInput);
+      const subSteps = Math.max(1, Math.min(4, Math.ceil(dt / 0.025)));
+      const subDt = dt / subSteps;
+      const humanTimeMult =
+        playModeActiveRef.current && activeScale === 0
+          ? 1.0
+          : Math.min(1.6, Math.max(0.5, activeScale || 0.75));
+      for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+        stepSimulation(s, subDt, activeScale);
+        if (s.players.length > 0) {
+          stepHumanPlayers(s, subDt * humanTimeMult, localPlayerIdRef.current, worldPlayerInput, {
+            telemetry: drivingTelemetryRef?.current,
+            tuning: carTuningRef?.current,
+            datePartnerNpcId: datePartnerNpcIdRef?.current ?? null,
+            onCarCollision: onCarCollisionRef.current,
+          });
+        }
       }
 
       const elapsedSec = now * 0.001;
 
-      // Update Sky Dome, Sun/Moon, Clouds & Polished Weather Environment FX on change
-      const atmo = WEATHER_ATMOSPHERE[s.weather] || WEATHER_ATMOSPHERE.sun;
-      if (appliedWeather !== s.weather) {
+      // Update the astronomical sky, sun/moon, stars, clouds and weather FX.
+      // The game clock starts at real Ålesund time; the sky is computed from
+      // Ålesund's latitude/longitude and the real date.
+      const nowMs = Date.now();
+      if (!skyState || nowMs - lastSkyUpdateMs > 2000) {
+        lastSkyUpdateMs = nowMs;
+        // Real Ålesund sky: independent of the game clock/remote world time.
+        skyState = getSkyState(new Date());
+        if (nowMs - lastStarUpdateMs > 8000) {
+          lastStarUpdateMs = nowMs;
+          updateStarField(skyState.sun.localSiderealTime);
+        }
+      }
+      const sky = skyState!;
+      const computedSky = computeSkyAtmosphere(s.weather, sky);
+      const atmo = computedSky.atmo;
+      const atmoKey = [
+        s.weather,
+        atmo.skyTop, atmo.skyMid, atmo.skyHorizon,
+        atmo.fogHex, atmo.fogDensity.toFixed(5),
+        atmo.sunColor, atmo.sunIntensity.toFixed(2),
+        atmo.hemiSky, atmo.hemiGround, atmo.hemiIntensity.toFixed(2),
+        atmo.rimColor, atmo.rimIntensity.toFixed(2),
+        atmo.cloudColor, atmo.cloudEmissive, atmo.exposure.toFixed(2),
+        atmo.showSun, atmo.showMoon,
+        computedSky.starOpacity.toFixed(3),
+      ].join('|');
+      if (appliedWeather !== s.weather || atmoKey !== appliedSkyKey) {
         appliedWeather = s.weather;
+        appliedSkyKey = atmoKey;
         drawSkyGradient(atmo);
         (scene.background as THREE.Color).setHex(atmo.fogHex);
         if (scene.fog instanceof THREE.FogExp2) {
@@ -3321,7 +4055,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           s.weather === 'aurora' ? 0x0b4a62 : s.weather === 'golden' ? 0x20708e : 0x136f8a,
         );
 
-        const isCozyGlow = s.weather === 'aurora' || s.weather === 'snow' || s.weather === 'rain';
+        const isCozyGlow =
+          s.weather === 'aurora' ||
+          s.weather === 'snow' ||
+          s.weather === 'rain' ||
+          computedSky.nightFactor > 0.35;
         const lanternIntensity = s.weather === 'aurora' ? 1.65 : isCozyGlow ? 1.05 : 0.3;
         const doorGlowIntensity = s.weather === 'aurora' ? 0.85 : isCozyGlow ? 0.52 : 0.1;
         for (const gm of entranceGlowMats) {
@@ -3333,11 +4071,18 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
       }
 
-      celestialGroup.position.set(
-        atmo.sunVisPos[0],
-        atmo.sunVisPos[1] + Math.sin(elapsedSec * 0.45) * 0.6,
-        atmo.sunVisPos[2],
+      sunDisc.position.set(...computedSky.sunScene);
+      sunHalo.position.set(...computedSky.sunScene);
+      moonGroup.position.set(...computedSky.moonScene);
+      sunLight.position.set(
+        atmo.sunPos[0],
+        Math.max(25, atmo.sunPos[1]),
+        atmo.sunPos[2],
       );
+      sunDisc.visible = atmo.showSun;
+      sunHalo.visible = atmo.showSun;
+      moonGroup.visible = atmo.showMoon;
+      setStarOpacity(computedSky.starOpacity);
       if (sunHalo.visible) {
         const pulse = 1 + Math.sin(elapsedSec * 1.4) * 0.05;
         sunHalo.scale.setScalar(pulse);
@@ -3498,7 +4243,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         );
       }
 
-      // Sync Moving Cars & their clickable proxies (terrain-clamped & slope-pitched)
+      // Sync Moving Cars, Pimp My Car 3D visual upgrades & clickable proxies
+      const activeTuning = carTuningRef?.current;
+      const activeTelemetry = drivingTelemetryRef?.current;
       for (const mc of s.cars) {
         const cv = movingCarVisuals.get(mc.id);
         if (!cv) continue;
@@ -3509,14 +4256,89 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const gyR = getTerrainHeightAt(mc.x - cos * 1.5, mc.z - sin * 1.5);
         const roadY = Math.max(gyC, (gyF + gyR) * 0.5) + 0.045;
         const pitch = Math.atan2(gyF - gyR, 3.0);
+        const isPlayerCar =
+          mc.id === 'car_player_custom' ||
+          (Boolean(localPlayerIdRef.current) && mc.drivenByPlayerId === localPlayerIdRef.current);
+        const driftYaw = isPlayerCar && activeTelemetry ? activeTelemetry.driftAngle * 0.55 : 0;
+
         cv.group.position.set(mc.x, roadY, mc.z);
         cv.group.rotation.order = 'YXZ';
-        cv.group.rotation.y = -mc.angle;
+        cv.group.rotation.y = -mc.angle + driftYaw;
         cv.group.rotation.z = pitch;
         cv.hitProxy.position.set(mc.x, roadY + 0.85, mc.z);
         cv.hitProxy.rotation.order = 'YXZ';
         cv.hitProxy.rotation.y = -mc.angle;
         cv.hitProxy.rotation.z = pitch;
+
+        if (isPlayerCar && activeTuning) {
+          cv.bodyMat.color.set(activeTuning.paintColor);
+          const ugHex = UNDERGLOW_HEX[activeTuning.underglow];
+          cv.underglowMesh.visible = activeTuning.underglow !== 'none';
+          if (cv.underglowMesh.visible) {
+            cv.underglowMat.color.setHex(ugHex);
+          }
+          cv.spoilerLip.visible = activeTuning.spoiler === 'lip';
+          cv.spoilerGt.visible = activeTuning.spoiler === 'gt_wing';
+          cv.spoilerRally.visible = activeTuning.spoiler === 'rally';
+          cv.hoodScoop.visible = activeTuning.roofMod === 'hood_scoop';
+          cv.roofRack.visible = activeTuning.roofMod === 'roof_rack';
+          cv.taxiSign.visible = activeTuning.roofMod === 'taxi_sign';
+          const rimHex =
+            activeTuning.rims === 'gold_mesh'
+              ? 0xfacc15
+              : activeTuning.rims === 'chrome_deep'
+                ? 0xf8fafc
+                : activeTuning.rims === 'alloy'
+                  ? 0x38bdf8
+                  : 0x94a3b8;
+          cv.rimMat.color.setHex(rimHex);
+          cv.nitroFlames.visible = Boolean(activeTelemetry?.boosting);
+          if (cv.nitroFlames.visible) {
+            const flicker = 0.85 + Math.sin(elapsedSec * 42) * 0.25;
+            cv.nitroFlames.scale.set(flicker, 1, 1);
+          }
+        } else {
+          cv.underglowMesh.visible = false;
+          cv.spoilerLip.visible = false;
+          cv.spoilerGt.visible = false;
+          cv.spoilerRally.visible = false;
+          cv.hoodScoop.visible = false;
+          cv.roofRack.visible = false;
+          cv.taxiSign.visible = false;
+          cv.nitroFlames.visible = false;
+        }
+      }
+
+      // Sync 2 GTA Campus Security Patrol Cruisers (flashing red/blue lightbars)
+      const gtaLive = gtaStateRef?.current;
+      for (let i = 0; i < securityPatrolVisuals.length; i++) {
+        const pv = securityPatrolVisuals[i];
+        const unit = gtaLive?.patrols[i];
+        if (!unit || !unit.active) {
+          pv.group.visible = false;
+          continue;
+        }
+        pv.group.visible = true;
+        const gy = getTerrainHeightAt(unit.x, unit.z) + 0.05;
+        pv.group.position.set(unit.x, gy, unit.z);
+        pv.group.rotation.y = -unit.angle;
+        const flashRed = Math.sin(unit.sirenPhase) >= 0;
+        pv.redLight.color.setHex(flashRed ? 0xff2222 : 0x3a0f0f);
+        pv.blueLight.color.setHex(flashRed ? 0x0f1f4a : 0x38bdf8);
+      }
+
+      // Sync 3D Glowing Waypoint Beacon (Freight Deliveries / Scenic Dates)
+      const wp = waypointTargetRef?.current;
+      if (wp) {
+        waypointGroup.visible = true;
+        const wy = getTerrainHeightAt(wp.x, wp.z);
+        waypointGroup.position.set(wp.x, wy, wp.z);
+        wpBeamMat.color.setHex(wp.color);
+        wpRingMat.color.setHex(wp.color);
+        const pulse = 1 + Math.sin(elapsedSec * 4.5) * 0.16;
+        wpRing.scale.set(pulse, pulse, 1);
+      } else {
+        waypointGroup.visible = false;
       }
 
       // Sync Campus Bicycles & spinning wheels (terrain-clamped & slope-pitched)
@@ -3550,10 +4372,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const localPlayer = localPlayerIdRef.current
         ? s.players.find((p) => p.playerId === localPlayerIdRef.current) || null
         : null;
-      const fpvActive =
-        isPlayingRef.current &&
-        firstPersonRef.current &&
-        (inPlayMode ? Boolean(localPlayer) : Boolean(sel));
 
       // Seamless Cutaway Interior & Multi-Level Switch (zero loading screens — supports B1 Basement to 3F!)
       activeInteriorId = inPlayMode
@@ -3632,7 +4450,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const npc = s.npcs[idx];
         const nv = npcVisuals.get(npc.id);
         if (!nv) continue;
-        const isSelfInFpv = !inPlayMode && fpvActive && sel?.type === 'npc' && sel.id === npc.id;
         const npcFloor = npc.insideFloor ?? 0;
         const hiddenIndoors =
           npc.state === 'inside_building' &&
@@ -3642,8 +4459,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           npc.state === 'riding_bus' ||
           hiddenIndoors ||
           npc.state === 'driving_car' ||
-          npc.state === 'riding_bike' ||
-          isSelfInFpv
+          npc.state === 'riding_bike'
         ) {
           nv.rig.root.visible = false;
           nv.hitProxy.position.set(0, -100, 0);
@@ -3708,10 +4524,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           pv.arrivalCar.rotation.z = Math.atan2(gyF - gyR, 3.0);
         }
 
-        const isSelfInFpv =
-          fpvActive &&
-          ((inPlayMode && p.playerId === localPlayerIdRef.current) ||
-            (!inPlayMode && sel?.type === 'player' && sel.id === p.playerId));
         const pFloor = p.insideFloor ?? 0;
         const hiddenIndoors =
           p.activity === 'inside_building' &&
@@ -3724,8 +4536,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           p.activity === 'riding_bus' ||
           hiddenIndoors ||
           p.activity === 'driving_car' ||
-          p.activity === 'riding_bike' ||
-          isSelfInFpv
+          p.activity === 'riding_bike'
         ) {
           pv.rig.root.visible = false;
           pv.hitProxy.position.set(0, -100, 0);
@@ -3895,187 +4706,69 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
       }
 
-      // Mobile touch gestures: Creator (1-finger Pan, 2-finger Pinch) vs Play (1-finger Orbit, 2-finger Pinch).
-      // Applied every frame rather than only on the mode transition: the transition is skipped when the
-      // local player is not yet in the roster, which left Play Mode with ONE: PAN while enablePan was
-      // false — making one-finger camera control do nothing at all.
-      if (inPlayMode) {
-        controls.enablePan = false;
-        if (controls.touches.ONE !== THREE.TOUCH.ROTATE) {
-          controls.touches = {
-            ONE: THREE.TOUCH.ROTATE,
-            TWO: THREE.TOUCH.DOLLY_PAN,
-          };
-        }
+      // Animate Click-to-Move Ground Ring + Diamond
+      if (
+        inPlayMode &&
+        localPlayer &&
+        localPlayer.waypoints.length > 0 &&
+        localPlayer.activity !== 'driving_car' &&
+        localPlayer.activity !== 'arriving_car'
+      ) {
+        const finalWp = localPlayer.waypoints[localPlayer.waypoints.length - 1];
+        const markerY =
+          localPlayer.activity === 'inside_building'
+            ? (localPlayer.insideFloor ?? 0) * 3.8 + 0.08
+            : 0.04;
+        simsWalkMarker.visible = true;
+        simsWalkMarker.position.set(finalWp.x, markerY, finalWp.z);
+        simsRing.scale.setScalar(0.92 + Math.sin(elapsedSec * 6.5) * 0.14);
+        simsDiamond.position.y = 0.78 + Math.sin(elapsedSec * 5.0) * 0.14;
+        simsDiamond.rotation.y = elapsedSec * 2.4;
       } else {
-        controls.enablePan = true;
-        if (controls.touches.ONE !== THREE.TOUCH.PAN) {
-          controls.touches = {
-            ONE: THREE.TOUCH.PAN,
-            TWO: THREE.TOUCH.DOLLY_PAN,
-          };
-        }
-      }
-      if (inPlayMode !== wasPlayMode) {
-        wasPlayMode = inPlayMode;
-        prevPlayFollowTarget = null;
+        simsWalkMarker.visible = false;
       }
 
-      // Camera Choreography: Title flyover, Non-Janky YXZ 1st-Person POV, Play Mode Follow, OR Creator Follow
+      // Switch mouse & touch gestures cleanly: Free Mode (Left Orbit, Right Pan) vs Sims Play Mode (Left/Right Orbit + Click-to-Move)
+      if (inPlayMode && !wasPlayMode && localPlayer) {
+        wasPlayMode = true;
+        controls.enablePan = false;
+        controls.mouseButtons = {
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.DOLLY,
+          RIGHT: THREE.MOUSE.ROTATE,
+        };
+        controls.touches = {
+          ONE: THREE.TOUCH.ROTATE,
+          TWO: THREE.TOUCH.DOLLY_PAN,
+        };
+        prevPlayFollowTarget = null;
+      } else if (!inPlayMode && wasPlayMode) {
+        wasPlayMode = false;
+        prevPlayFollowTarget = null;
+        controls.enablePan = true;
+        controls.mouseButtons = {
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.PAN,
+        };
+        controls.touches = {
+          ONE: THREE.TOUCH.PAN,
+          TWO: THREE.TOUCH.DOLLY_PAN,
+        };
+      }
+
+      // Camera Choreography: Title flyover, Play Mode Smooth Isometric Follow, OR Free Mode Orbit/Follow
       if (!isPlayingRef.current) {
         flyoverAngle += dt * 0.065;
         const baseAngle = -Math.PI * 0.75 + Math.sin(flyoverAngle) * 0.16;
         const dist = 385;
         camera.position.set(Math.cos(baseAngle) * dist, 215, -Math.sin(baseAngle) * dist);
         controls.target.set(0, -6, 6);
-      } else if (fpvActive) {
-        prevPlayFollowTarget = null;
-        const subjectKey = inPlayMode && localPlayer ? `p:${localPlayer.playerId}` : sel ? `${sel.type}:${sel.id}` : '';
-        if (!savedIsoCam) {
-          savedIsoCam = {
-            pos: camera.position.clone(),
-            target: controls.target.clone(),
-          };
-          camera.fov = 60;
-          camera.updateProjectionMatrix();
-        }
-        controls.enabled = false;
-
-        let ex = controls.target.x;
-        let ez = controls.target.z;
-        let ey = 1.65;
-        let defaultYaw = 0;
-
-        if (inPlayMode && localPlayer) {
-          ex = localPlayer.x;
-          ez = localPlayer.z;
-          const indoorEntry =
-            localPlayer.activity === 'inside_building' && localPlayer.activityTargetId
-              ? buildingInteriorMap.get(localPlayer.activityTargetId)
-              : undefined;
-          const gy = indoorEntry
-            ? indoorEntry.baseY +
-              0.35 +
-              getIndoorFloorOffsetY(activeViewedFloor, localPlayer.insideFloor ?? 0)
-            : getTerrainHeightAt(ex, ez);
-          const bob =
-            localPlayer.activity === 'walking' || localPlayer.activity === 'inside_building'
-              ? Math.abs(Math.sin(localPlayer.walkDist * 6.2)) * 0.03
-              : 0;
-          ey =
-            localPlayer.activity === 'riding_bus'
-              ? gy + 2.4
-              : localPlayer.activity === 'driving_car' || localPlayer.activity === 'arriving_car'
-                ? gy + 1.35
-                : gy + (localPlayer.jumpY || 0) + 1.64 + bob;
-          const faceX =
-            localPlayer.activity === 'arriving_car'
-              ? Math.cos(localPlayer.arrivalCarAngle)
-              : Math.sin(localPlayer.facing);
-          const faceZ =
-            localPlayer.activity === 'arriving_car'
-              ? Math.sin(localPlayer.arrivalCarAngle)
-              : Math.cos(localPlayer.facing);
-          defaultYaw = Math.atan2(-faceX, -faceZ);
-        } else if (sel?.type === 'npc') {
-          const targetNpc = s.npcs.find((n) => n.id === sel.id);
-          if (targetNpc) {
-            ex = targetNpc.x;
-            ez = targetNpc.z;
-            const npcIndoor =
-              targetNpc.state === 'inside_building' && targetNpc.insideBuildingId
-                ? buildingInteriorMap.get(targetNpc.insideBuildingId)
-                : undefined;
-            const gy = npcIndoor
-              ? npcIndoor.baseY +
-                0.35 +
-                getIndoorFloorOffsetY(activeViewedFloor, targetNpc.insideFloor ?? 0)
-              : getTerrainHeightAt(ex, ez);
-            ey =
-              targetNpc.state === 'riding_bus'
-                ? gy + 2.35
-                : targetNpc.state === 'driving_car'
-                  ? gy + 1.28
-                  : gy + 1.62;
-            defaultYaw = Math.atan2(-Math.sin(targetNpc.facing), -Math.cos(targetNpc.facing));
-          }
-        } else if (sel?.type === 'bus') {
-          const b = s.buses.find((x) => x.id === sel.id);
-          if (b) {
-            const dx = Math.cos(b.angle);
-            const dz = Math.sin(b.angle);
-            ex = b.x + dx * 4.5;
-            ez = b.z + dz * 4.5;
-            ey = getTerrainHeightAt(ex, ez) + 2.4;
-            defaultYaw = Math.atan2(-dx, -dz);
-          }
-        } else if (sel?.type === 'car') {
-          const c = s.cars.find((x) => x.id === sel.id);
-          if (c) {
-            const dx = Math.cos(c.angle);
-            const dz = Math.sin(c.angle);
-            ex = c.x + dx * 1.0;
-            ez = c.z + dz * 1.0;
-            ey = getTerrainHeightAt(ex, ez) + 1.34;
-            defaultYaw = Math.atan2(-dx, -dz);
-          }
-        } else if (sel?.type === 'bike') {
-          const bk = s.bikes.find((x) => x.id === sel.id);
-          if (bk) {
-            const dx = Math.cos(bk.angle);
-            const dz = Math.sin(bk.angle);
-            ex = bk.x;
-            ez = bk.z;
-            ey = getTerrainHeightAt(ex, ez) + 1.72;
-            defaultYaw = Math.atan2(-dx, -dz);
-          }
-        }
-
-        if (lastFpvSubjectKey !== subjectKey) {
-          lastFpvSubjectKey = subjectKey;
-          fpvYaw = defaultYaw;
-          fpvPitch = -0.05;
-        } else if (!fpvLookActive && !isPointerLocked && !(inPlayMode && localPlayer?.activity === 'walking')) {
-          // Gently steer camera forward inside moving cars/buses/NPCs unless user is looking around manually
-          let dYaw = defaultYaw - fpvYaw;
-          while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-          while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-          fpvYaw += dYaw * Math.min(1, dt * 4.0);
-        }
-
-        const posAlpha = 1 - Math.exp(-18.0 * dt);
-        camera.position.x = THREE.MathUtils.lerp(camera.position.x, ex, posAlpha);
-        camera.position.y = THREE.MathUtils.lerp(camera.position.y, ey, posAlpha);
-        camera.position.z = THREE.MathUtils.lerp(camera.position.z, ez, posAlpha);
-        camera.rotation.order = 'YXZ';
-        camera.rotation.y = fpvYaw;
-        camera.rotation.x = fpvPitch;
-        camera.rotation.z = 0;
-
-        // Keep controls.target in front of eye so overlay distance/focus stays consistent
-        controls.target.set(
-          camera.position.x - Math.sin(fpvYaw) * 14,
-          camera.position.y - 0.5,
-          camera.position.z - Math.cos(fpvYaw) * 14,
-        );
       } else {
-        lastFpvSubjectKey = '';
-        if (savedIsoCam) {
-          camera.position.copy(savedIsoCam.pos);
-          controls.target.copy(savedIsoCam.target);
-          camera.rotation.order = 'XYZ';
-          savedIsoCam = null;
-          camera.fov = 28;
-          camera.updateProjectionMatrix();
-        }
-        if (!draggingRef && !(inPlayMode && isPointerLocked)) {
-          controls.enabled = true;
-        } else {
-          controls.enabled = false;
-        }
+        controls.enabled = !draggingRef;
         controls.enablePan = !inPlayMode;
 
-        // Play Mode: Camera follows human player smoothly in exact 1:1 lockstep with movement delta (zero OrbitControls fighting!)
+        // Play Mode: Camera follows human player smoothly in exact 1:1 lockstep with movement delta
         if (inPlayMode && localPlayer) {
           const indoorEntry =
             localPlayer.activity === 'inside_building' && localPlayer.activityTargetId
@@ -4103,8 +4796,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             interiorZoomDistTarget = null;
             prevPlayFollowTarget = { x: targetX, y: targetY, z: targetZ };
           } else {
+            const smoothedY = THREE.MathUtils.damp(prevPlayFollowTarget.y, targetY, 12.0, dt);
             const stepDx = targetX - prevPlayFollowTarget.x;
-            const stepDy = targetY - prevPlayFollowTarget.y;
+            const stepDy = smoothedY - prevPlayFollowTarget.y;
             const stepDz = targetZ - prevPlayFollowTarget.z;
             controls.target.x += stepDx;
             controls.target.y += stepDy;
@@ -4113,40 +4807,23 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             camera.position.y += stepDy;
             camera.position.z += stepDz;
             prevPlayFollowTarget.x = targetX;
-            prevPlayFollowTarget.y = targetY;
+            prevPlayFollowTarget.y = smoothedY;
             prevPlayFollowTarget.z = targetZ;
           }
 
           // Smooth seamless zoom-in when entering building (zero loading screens!) or back out on exit
           if (interiorZoomDistTarget !== null) {
-            if (isPointerLocked) {
-              tpvDist = THREE.MathUtils.damp(tpvDist, interiorZoomDistTarget, 5.2, dt);
-              if (Math.abs(tpvDist - interiorZoomDistTarget) < 0.35) {
-                interiorZoomDistTarget = null;
-              }
-            } else {
-              const curVec = _v3.subVectors(camera.position, controls.target);
-              const curDist = Math.max(2, curVec.length());
-              const nextDist = THREE.MathUtils.damp(curDist, interiorZoomDistTarget, 5.2, dt);
-              curVec.normalize().multiplyScalar(nextDist);
-              camera.position.copy(controls.target).add(curVec);
-              if (Math.abs(nextDist - interiorZoomDistTarget) < 0.35) {
-                interiorZoomDistTarget = null;
-              }
+            const curVec = _v3.subVectors(camera.position, controls.target);
+            const curDist = Math.max(2, curVec.length());
+            const nextDist = THREE.MathUtils.damp(curDist, interiorZoomDistTarget, 5.2, dt);
+            curVec.normalize().multiplyScalar(nextDist);
+            camera.position.copy(controls.target).add(curVec);
+            if (Math.abs(nextDist - interiorZoomDistTarget) < 0.35) {
+              interiorZoomDistTarget = null;
             }
           }
 
-          if (isPointerLocked) {
-            const sinPhi = Math.sin(tpvPhi);
-            camera.position.set(
-              controls.target.x + tpvDist * sinPhi * Math.sin(tpvTheta),
-              controls.target.y + tpvDist * Math.cos(tpvPhi),
-              controls.target.z + tpvDist * sinPhi * Math.cos(tpvTheta),
-            );
-            camera.lookAt(controls.target);
-          } else {
-            syncTpvSphericalFromCamera();
-          }
+          syncTpvSphericalFromCamera();
         } else if (
           followRef.current &&
           sel &&
@@ -4204,22 +4881,22 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           if (Math.abs(inp.moveX) > 0.01 || Math.abs(inp.moveZ) > 0.01) {
             cameraGoalPosRef.current = null;
             cameraGoalTargetRef.current = null;
-            const fwd = new THREE.Vector3(
+            _panFwd.set(
               controls.target.x - camera.position.x,
               0,
               controls.target.z - camera.position.z,
             );
-            if (fwd.lengthSq() > 1e-4) fwd.normalize();
-            else fwd.set(0, 0, -1);
-            const rightX = -fwd.z;
-            const rightZ = fwd.x;
+            if (_panFwd.lengthSq() > 1e-4) _panFwd.normalize();
+            else _panFwd.set(0, 0, -1);
+            const rightX = -_panFwd.z;
+            const rightZ = _panFwd.x;
             const distScale = Math.max(
               0.55,
               Math.min(2.4, camera.position.distanceTo(controls.target) / 85),
             );
             const panSpeed = (inp.sprint ? 78 : 42) * distScale * dt;
-            const panX = (fwd.x * inp.moveZ + rightX * inp.moveX) * panSpeed;
-            const panZ = (fwd.z * inp.moveZ + rightZ * inp.moveX) * panSpeed;
+            const panX = (_panFwd.x * inp.moveZ + rightX * inp.moveX) * panSpeed;
+            const panZ = (_panFwd.z * inp.moveZ + rightZ * inp.moveX) * panSpeed;
             const nextTx = Math.max(-135, Math.min(135, controls.target.x + panX));
             const nextTz = Math.max(-135, Math.min(135, controls.target.z + panZ));
             const appliedDx = nextTx - controls.target.x;
@@ -4253,10 +4930,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         controls.target.z = Math.max(-140, Math.min(140, controls.target.z));
       }
 
-      // Sync Minimal 3D Selection Highlight (Creator Mode AND 3rd-person Play Mode!)
+      // Sync Minimal 3D Selection Highlight (Free Mode AND Play Mode!)
       const isSelectingOwnPlayAvatar =
         inPlayMode && sel?.type === 'player' && sel.id === localPlayerIdRef.current;
-      if (!sel || fpvActive || isSelectingOwnPlayAvatar) {
+      if (!sel || isSelectingOwnPlayAvatar) {
         selectionHighlightGroup.visible = false;
       } else {
         const pulse = 1 + Math.sin(elapsedSec * 3.8) * 0.04;
@@ -4428,9 +5105,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         selectionHighlightGroup.visible = showHighlight;
       }
 
-      if (!fpvActive && !(inPlayMode && isPointerLocked)) {
-        controls.update();
-      }
+      controls.update();
       shadowFrameCounter++;
       if (!isSoftwareGl && (shadowFrameCounter % 4 === 0 || builtChanged)) {
         renderer.shadowMap.needsUpdate = true;
@@ -4444,7 +5119,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       syncPlayerOverlays(camDist, cw, ch);
 
       hudSyncAccum += dt;
-      if (hudSyncAccum >= 0.25) {
+      if (hudSyncAccum >= 0.35) {
         hudSyncAccum = 0;
         onHudTickRef.current();
       }
@@ -4474,21 +5149,22 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       ro.disconnect();
-      document.removeEventListener('pointerlockchange', handlePointerLockChange);
-      if (document.pointerLockElement === renderer.domElement) {
-        try {
-          document.exitPointerLock?.();
-        } catch {
-          // ignore
-        }
-      }
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('wheel', onWheelLockZoom);
+      renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      toonGradientMap.dispose();
+      cartoonEdgeMat.dispose();
+      cartoonHullMat.dispose();
+      toonMatCache.forEach((m) => m.dispose());
       controls.dispose();
+      for (const layer of starLayers) {
+        layer.points.geometry.dispose();
+        layer.material.dispose();
+      }
+      starTexture.dispose();
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
@@ -4540,11 +5216,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             <div
               data-p-chat=""
               style={{ display: 'none' }}
-              className="max-w-[210px] px-3 py-1.5 rounded-2xl bg-[#0F2F3C]/95 text-[#F0FDFA] border-2 border-[#38BDF8] shadow-[0_6px_18px_rgba(6,182,212,0.28)] text-xs font-extrabold leading-snug text-center break-words"
+              className="max-w-[215px] px-3 py-1.5 rounded-2xl bg-white text-[#072B52] border-[2.5px] border-[#003E7E] shadow-[0_3px_0_rgba(0,62,126,0.3)] text-xs font-extrabold leading-snug text-center break-words"
             />
             <div
               data-p-badge=""
-              className="px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold text-white shadow-md whitespace-nowrap"
+              className="px-2.5 py-0.5 rounded-full border-2 border-[#003E7E] text-[11px] font-display font-bold text-white shadow-[0_2px_0_rgba(0,56,112,0.4)] whitespace-nowrap"
             />
           </button>
         ))}
@@ -4563,7 +5239,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
               if (npcId) onSelectEntity({ type: 'npc', id: npcId });
             }}
             aria-label="Inspect citizen bubble"
-            className="absolute max-w-[195px] cursor-pointer group"
+            className="absolute max-w-[205px] cursor-pointer group"
           >
             <div
               data-b-anim=""
@@ -4571,23 +5247,23 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
                 opacity: 0,
                 transform: 'translateY(12px) scale(0.55)',
                 transition:
-                  'opacity 360ms ease, transform 480ms cubic-bezier(0.22, 1.28, 0.5, 1)',
+                  'opacity 320ms ease, transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1)',
               }}
               className="flex flex-col items-center will-change-[opacity,transform]"
             >
               <div
                 data-b-box=""
-                className="px-3 py-1.5 border text-center transition-colors"
+                className="px-3 py-1.5 border-[2.5px] text-center transition-colors"
               >
-                <div data-b-no="" className="text-[11px] font-bold leading-tight" />
-                <div data-b-en="" className="text-[10px] leading-tight italic mt-0.5" />
+                <div data-b-no="" className="text-[11px] font-extrabold leading-tight" />
+                <div data-b-en="" className="text-[10px] font-bold leading-tight italic mt-0.5" />
               </div>
 
-              {/* Speech bubble gentle pointer */}
+              {/* Speech bubble comic pointer */}
               <div
                 data-tail="speech"
                 style={{ display: 'none' }}
-                className="-mt-[5px] w-2.5 h-2.5 rotate-45 border-r border-b"
+                className="-mt-[5px] w-2.5 h-2.5 rotate-45 border-r-[2.5px] border-b-[2.5px]"
               />
 
               {/* Thought bubble soft cloud dots */}

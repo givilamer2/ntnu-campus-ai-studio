@@ -1861,6 +1861,3 @@ export function buildCreatorDumplingModel(): CreatorDumplingVisual {
 
   return { group, dumplingBody, auraRing, steamWisps };
 }
-
-
-

@@ -88,7 +88,7 @@ export const PeopleSearch: React.FC<PeopleSearchProps> = ({
   return (
     <aside
       aria-label="Search campus citizens"
-      className={`fixed top-16 right-3 z-20 w-[332px] max-w-[92vw] max-h-[calc(100vh-140px)] flex flex-col rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} pointer-events-auto overflow-hidden`}
+      className={`fixed top-48 right-3 z-30 w-[332px] max-w-[92vw] max-h-[max(12rem,calc(100vh-330px))] sm:top-16 sm:max-h-[calc(100vh-140px)] flex flex-col rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} pointer-events-auto overflow-hidden`}
     >
       <div className={`flex items-center justify-between px-3 py-2 border-b border-current/10 ${themeTokens.surfaceAlt}`}>
         <div className="flex items-center gap-1.5">
@@ -116,7 +116,7 @@ export const PeopleSearch: React.FC<PeopleSearchProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Name, age, birthday, mood, style..."
             aria-label="Filter citizens by name, role, age, birthday, mood, or status"
-            className={`w-full rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} pl-8 pr-7 py-1.5 text-xs font-semibold ${themeTokens.ink} placeholder:opacity-60 focus:outline-none`}
+            className={`w-full rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} pl-8 pr-7 py-1.5 text-xs font-semibold ${themeTokens.ink} placeholder:opacity-80 focus:outline-none`}
           />
           {query && (
             <button

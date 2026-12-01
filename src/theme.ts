@@ -4,31 +4,31 @@ export interface CampusThemeTokens {
   id: ThemeId;
   label: string;
   emoji: string;
-  // Main floating card / bar surface (soft, never harsh bright white!)
+  // Main floating card / bar surface (Club Penguin frosty arctic white-blue)
   surface: string;
   // Secondary inset / chip surface
   surfaceAlt: string;
   // Hover surface
   surfaceHover: string;
-  // Crisp 1px border
+  // Bold cartoon ink border
   border: string;
   // Subtle divider
   divider: string;
-  // Primary text ink
+  // Primary text ink (deep cartoon navy)
   ink: string;
   // Muted text ink
   inkMuted: string;
-  // Primary warm highlight button
+  // Primary sunny Club Penguin yellow button
   accentPrimary: string;
   accentPrimaryText: string;
-  // Secondary teal/accent button
+  // Secondary glossy Club Penguin sky-blue button
   accentSecondary: string;
   accentSecondaryText: string;
-  // Alert / pause / remove accent
+  // Alert / exit / close red button
   accentDanger: string;
-  // Soft shadow
+  // Chunky cartoon drop shadow
   shadow: string;
-  // Bubble colors for 3D overlays (ultra-soft pastel borders, airy cozy feel)
+  // Bubble colors for 3D overlays (classic crisp white Club Penguin comic speech bubbles)
   bubbleThoughtBg: string;
   bubbleSpeechBg: string;
   bubbleBorder: string;
@@ -40,26 +40,29 @@ export interface CampusThemeTokens {
 export const CAMPUS_THEMES: Record<ThemeId, CampusThemeTokens> = {
   fjord: {
     id: 'fjord',
-    label: 'Nordic Oat',
-    emoji: '🧁',
-    surface: 'bg-[#EDE4D3]/95',
-    surfaceAlt: 'bg-[#E2D6C1]',
-    surfaceHover: 'hover:bg-[#D9CAB0]',
-    border: 'border border-[#7E6B59]/35',
-    divider: 'bg-[#7E6B59]/20',
-    ink: 'text-[#31261E]',
-    inkMuted: 'text-[#6B5849]',
-    accentPrimary: 'bg-[#E6A23C] text-[#2B2118] border border-[#8E5B15]/40',
-    accentPrimaryText: 'text-[#B4690E]',
-    accentSecondary: 'bg-[#2C8E99] text-[#F5EFE4] border border-[#1E626A]/40',
-    accentSecondaryText: 'text-[#247A84]',
-    accentDanger: 'bg-[#D65A6D] text-[#FAF5EE] border border-[#963646]/40',
-    shadow: 'shadow-[0_3px_12px_rgba(49,38,30,0.13)]',
-    bubbleThoughtBg: 'rgba(244, 237, 224, 0.94)',
-    bubbleSpeechBg: 'rgba(248, 226, 174, 0.96)',
-    bubbleBorder: 'rgba(148, 126, 105, 0.28)',
-    bubbleInk: '#3A2E25',
-    bubbleSubInk: '#786556',
-    bubbleShadow: '0 4px 14px rgba(72, 56, 40, 0.11)',
+    label: 'Club Fjord',
+    emoji: '🐧',
+    surface: 'bg-[#EEF8FF]',
+    surfaceAlt: 'bg-[#D6EEFF]',
+    surfaceHover: 'hover:bg-[#BCE3FF]',
+    border: 'border-[2.5px] border-[#003E7E]',
+    divider: 'bg-[#003E7E]/25',
+    ink: 'text-[#072B52]',
+    inkMuted: 'text-[#285B8E]',
+    accentPrimary:
+      'bg-gradient-to-b from-[#FFE45E] to-[#FFB800] text-[#072B52] border-2 border-[#7A4A00] shadow-[inset_0_2px_0_rgba(255,255,255,0.7),0_2px_0_#7A4A00]',
+    accentPrimaryText: 'text-[#005BB5]',
+    accentSecondary:
+      'bg-gradient-to-b from-[#33B5FF] to-[#0074D9] text-white border-2 border-[#003B73] shadow-[inset_0_2px_0_rgba(255,255,255,0.45),0_2px_0_#003B73]',
+    accentSecondaryText: 'text-[#006ACC]',
+    accentDanger:
+      'bg-gradient-to-b from-[#FF6B78] to-[#E02438] text-white border-2 border-[#7A0C18] shadow-[inset_0_2px_0_rgba(255,255,255,0.45),0_2px_0_#7A0C18]',
+    shadow: 'shadow-[0_4px_0_rgba(0,52,102,0.34),0_8px_18px_rgba(0,45,92,0.18)]',
+    bubbleThoughtBg: 'rgba(235, 248, 255, 0.96)',
+    bubbleSpeechBg: 'rgba(255, 255, 255, 0.98)',
+    bubbleBorder: '#003E7E',
+    bubbleInk: '#06274A',
+    bubbleSubInk: '#255D94',
+    bubbleShadow: '0 4px 0 rgba(0, 56, 112, 0.28)',
   },
 };
