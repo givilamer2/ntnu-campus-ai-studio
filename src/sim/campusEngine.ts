@@ -3073,7 +3073,7 @@ export function sendPlayerChat(
   player.needs.fun = Math.min(100, player.needs.fun + 5);
 
   // Campus chat is player-to-player only. NPCs never reply to it; direct NPC
-  // conversations go through /api/npc/converse (AI) from the inspector.
+  // conversations go through /api/npc/converse/stream (AI) from the inspector.
   return msg;
 }
 
@@ -4491,7 +4491,23 @@ export interface GemmaConverseInput {
   deltaAffinity: number;
 }
 
-export function applyGemmaConversation(
+/** Shows a typing placeholder while the server streams a direct NPC reply. */
+export function beginNpcConversation(state: SimulationState, npcId: string): boolean {
+  const npc = state.npcs.find((n) => n.id === npcId);
+  if (!npc) return false;
+  npc.speechNo = '…';
+  npc.speechEn = '';
+  npc.speechTimer = 30;
+  npc.willSource = 'gemma4';
+  npc.aiBrainUpdatedMs = Date.now();
+  return true;
+}
+
+/**
+ * Records mood, memory, chat log, and story for a direct NPC conversation.
+ * The caller owns the speech text, so streaming can reveal it gradually.
+ */
+export function applyNpcConversationMeta(
   state: SimulationState,
   npcId: string,
   partnerName: string,
@@ -4502,9 +4518,8 @@ export function applyGemmaConversation(
   if (!npc) return false;
 
   const timeLabel = formatSimTime(state.simMinuteOfDay);
-  npc.speechNo = result.replyNo.slice(0, 95);
-  npc.speechEn = result.replyEn.slice(0, 95);
-  npc.speechTimer = 8.5;
+  const replyNo = result.replyNo.slice(0, 95);
+  const replyEn = result.replyEn.slice(0, 95);
   if (result.speakerMood && MOODS_ORDER.includes(result.speakerMood)) {
     npc.mood = result.speakerMood;
   }
@@ -4519,8 +4534,8 @@ export function applyGemmaConversation(
 
   npc.recentChatLog.unshift({
     speaker: npc.name.split(' ')[0],
-    no: npc.speechNo,
-    en: npc.speechEn,
+    no: replyNo,
+    en: replyEn,
     timeLabel,
   });
   if (npc.recentChatLog.length > 8) npc.recentChatLog.length = 8;
@@ -4542,19 +4557,34 @@ export function applyGemmaConversation(
     }
   }
 
-  // Record in story feed for live campus immersion
   addStory(state, {
-    id: `gemma_chat_${Date.now()}_${npc.id}`,
+    id: `npc_chat_${Date.now()}_${npc.id}`,
     category: 'coffee',
     npcIds: [npc.id],
     npcNames: `${npc.name} & ${partnerName}`,
-    textNo: `${npc.name.split(' ')[0]} svarte ${partnerName}: «${npc.speechNo}»`,
-    textEn: `${npc.name.split(' ')[0]} told ${partnerName}: "${npc.speechEn}"`,
+    textNo: `${npc.name.split(' ')[0]} svarte ${partnerName}: «${replyNo}»`,
+    textEn: `${npc.name.split(' ')[0]} told ${partnerName}: "${replyEn}"`,
     simTimeLabel: timeLabel,
     worldX: npc.x,
     worldZ: npc.z,
     createdMs: Date.now(),
   });
   return true;
+}
+
+/** Non-streaming compatibility path used by older callers and tests. */
+export function applyGemmaConversation(
+  state: SimulationState,
+  npcId: string,
+  partnerName: string,
+  result: GemmaConverseInput,
+  bystanderNpcId?: string | null,
+): boolean {
+  const npc = state.npcs.find((n) => n.id === npcId);
+  if (!npc) return false;
+  npc.speechNo = result.replyNo.slice(0, 95);
+  npc.speechEn = result.replyEn.slice(0, 95);
+  npc.speechTimer = 8.5;
+  return applyNpcConversationMeta(state, npcId, partnerName, result, bystanderNpcId);
 }
 

@@ -97,7 +97,7 @@ Legend: `[x]` done and working · `[ ]` not done or not working
 
 - [x] Admin panel, wardrobe, friends/inbox, stories drawer, people search, entity inspector
 - [x] PWA install prompt is rendered, plus offline indicator
-- [x] Gemma NPC dialogue when configured; no scripted NPC replies
+- [x] AI NPC dialogue: NTNU IDUN DeepSeek Flash primary, Gemini fallback; no scripted NPC replies
 - [x] Live Ålesund weather
 - [x] 41/41 tests, clean type-check, successful production build
 - [x] Browser UI verified end-to-end in headless Chromium: sign-up, verification,
@@ -127,9 +127,10 @@ These are not code gaps. They only need credentials or provider setup.
       `https://ntnucampus.duckdns.org/api/auth/google/callback`.
 - [ ] **Apple sign-in** — set `APPLE_CLIENT_ID` plus either `APPLE_CLIENT_SECRET`
       or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`.
-- [ ] **Gemma 4 dialogue** — set `ntnu-gemini-api-key` in Google Secret
-      Manager. NPCs answer only through AI, and only after a player messages
-      them directly. Without the key NPCs stay silent.
+- [ ] **NPC AI** — keep the NTNU IDUN SSH tunnel up on the Oracle node and
+      `NTNU_LLM_API_KEY` in `/etc/ntnu-campus.env`. The model is chosen only in
+      `config/npc-ai.json`; players never see a picker. Up to 3 concurrent
+      streams. Gemini is the fallback.
 - [ ] **Email delivery** — set `RESEND_API_KEY` or `SMTP_URL`/`SMTP_*` plus
       `MAIL_FROM` for real verification and reset emails. Without it, links are
       logged server-side (and returned as `devLink` outside production).

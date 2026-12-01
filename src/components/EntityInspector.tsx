@@ -39,7 +39,6 @@ import {
   personalityToMbti,
 } from '../sim/campusEngine';
 import { floorCode, floorTitle, getInteriorLevel } from '../sim/interiorCatalog';
-import type { GemmaModelId } from '../services/gemmaNpcService';
 import {
   MOOD_TRANSLATIONS,
   type CampusRoleEntry,
@@ -75,13 +74,11 @@ interface EntityInspectorProps {
   peekFloor?: number;
   onTogglePeekInterior?: (buildingId: string) => void;
   onChangePeekFloor?: (floor: number) => void;
-  gemmaStatus?: {
+  aiStatus?: {
     configured: boolean;
-    model: GemmaModelId;
     busyNpcId: string | null;
     lastError: string | null;
   };
-  onChangeGemmaModel?: (model: GemmaModelId) => void;
   onTalkToNpc?: (npcId: string, message: string) => void;
   onSendFriendRequest?: (targetPlayer: HumanPlayerState) => Promise<boolean | void> | void;
   onRespondFriendRequest?: (friendshipId: string, accept: boolean) => Promise<boolean | void> | void;
@@ -190,8 +187,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
   peekFloor = 0,
   onTogglePeekInterior,
   onChangePeekFloor,
-  gemmaStatus,
-  onChangeGemmaModel,
+  aiStatus,
   onTalkToNpc,
   onSendFriendRequest,
   onRespondFriendRequest,
@@ -856,7 +852,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
               </p>
             </div>
 
-            {/* Gemma 4 Live Dialogue & Conversation Memories */}
+            {/* Campus AI Dialogue & Conversation Memories */}
             <div
               data-testid="gemma-mind-card"
               className={`rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} p-2.5 space-y-2`}
@@ -868,43 +864,19 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                 </div>
                 <span
                   className={`px-1.5 py-0.5 rounded-md text-[9px] font-extrabold shrink-0 ${
-                    gemmaStatus?.configured
+                    aiStatus?.configured
                       ? themeTokens.accentSecondary
                       : `${themeTokens.surface} ${themeTokens.border} ${themeTokens.inkMuted}`
                   }`}
                 >
-                  {gemmaStatus?.configured
-                    ? 'Gemma 4 Dialogue'
-                    : 'AI Key Missing'}
+                  {aiStatus?.configured
+                    ? 'AI Dialogue'
+                    : 'AI Offline'}
                 </span>
               </div>
 
-              {onTalkToNpc && gemmaStatus && (
+              {onTalkToNpc && aiStatus && (
                 <div className="space-y-1.5">
-                  {onChangeGemmaModel && gemmaStatus.configured && (
-                  <div className="flex items-center gap-1" role="group" aria-label="Gemma 4 model variant">
-                    {(
-                      [
-                        { id: 'gemma-4-26b-a4b-it', label: '26B Fast' },
-                        { id: 'gemma-4-31b-it', label: '31B Deep' },
-                      ] as const
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => onChangeGemmaModel(m.id)}
-                        aria-pressed={gemmaStatus.model === m.id}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold cursor-pointer ${
-                          gemmaStatus.model === m.id
-                            ? themeTokens.accentSecondary
-                            : `${themeTokens.surface} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                  )}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -920,17 +892,17 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                       onChange={(e) => setNpcDraft(e.target.value.slice(0, 140))}
                       placeholder={`Message ${npc.name.split(' ')[0]}...`}
                       aria-label={`Message ${npc.name}`}
-                      disabled={gemmaStatus.busyNpcId === npc.id}
+                      disabled={aiStatus.busyNpcId === npc.id}
                       className={`min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${themeTokens.surface} ${themeTokens.border} ${themeTokens.ink} focus:outline-none focus:ring-1`}
                     />
                     <button
                       type="submit"
                       data-testid="talk-to-npc-btn"
-                      disabled={gemmaStatus.busyNpcId === npc.id || !npcDraft.trim()}
+                      disabled={aiStatus.busyNpcId === npc.id || !npcDraft.trim()}
                       aria-label={`Send message to ${npc.name}`}
                       className={`px-2 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer disabled:opacity-50 ${themeTokens.accentPrimary}`}
                     >
-                      {gemmaStatus.busyNpcId === npc.id ? 'Replying...' : <Send className="w-3 h-3" />}
+                      {aiStatus.busyNpcId === npc.id ? 'Talking...' : <Send className="w-3 h-3" />}
                     </button>
                   </form>
                 </div>
@@ -947,13 +919,13 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                 </div>
               )}
 
-              {gemmaStatus && !gemmaStatus.configured && (
+              {aiStatus && !aiStatus.configured && (
                 <p className={`text-[10px] font-bold ${themeTokens.inkMuted}`}>
-                  NPCs reply only through the AI. Set GEMINI_API_KEY on the server to enable dialogue.
+                  NPC dialogue is offline right now. Try again in a moment.
                 </p>
               )}
-              {gemmaStatus?.lastError && (
-                <p className="text-[10px] font-bold text-rose-600">{gemmaStatus.lastError}</p>
+              {aiStatus?.lastError && (
+                <p className="text-[10px] font-bold text-rose-600">{aiStatus.lastError}</p>
               )}
             </div>
 

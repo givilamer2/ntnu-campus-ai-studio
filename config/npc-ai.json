@@ -1,0 +1,18 @@
+{
+  "primary": "ntnu",
+  "maxConcurrency": 3,
+  "ntnu": {
+    "baseUrl": "https://llm.hpc.ntnu.no:18443",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-instant",
+    "maxOutputTokens": 320,
+    "temperature": 0.8,
+    "timeoutMs": 20000,
+    "queueTimeoutMs": 25000
+  },
+  "fallback": {
+    "gemmaModel": "gemma-4-26b-a4b-it",
+    "gemmaAltModel": "gemma-4-31b-it",
+    "timeoutMs": 60000,
+    "maxOutputTokens": 768
+  }
+}

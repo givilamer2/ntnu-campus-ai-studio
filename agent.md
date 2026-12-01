@@ -233,9 +233,10 @@ curl -s https://ntnucampus.duckdns.org/api/health
 
 See [work.md](./work.md) for the full list.
 
-1. Configure Google/Apple OAuth, email delivery, and the Gemini API key
-   (`ntnu-gemini-api-key` in Secret Manager) when credentials are available.
-   NPCs reply only through AI, and only when a player messages them directly.
+1. Keep the NTNU IDUN tunnel healthy on the Oracle node (`idun-tunnel.service`),
+   with `NTNU_LLM_API_KEY` in `/etc/ntnu-campus.env`. NPCs use NTNU DeepSeek
+   Flash first, Gemini as fallback, max 3 concurrent streams. Model choice lives
+   only in `config/npc-ai.json`; never expose a picker to players.
 2. Keep the native relay and its client consumer healthy; re-run the load test
    after significant realtime changes.
 3. Import old Firebase player profiles if the exported data is recovered.

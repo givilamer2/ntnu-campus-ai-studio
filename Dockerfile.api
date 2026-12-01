@@ -15,6 +15,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server.ts ./server.ts
 COPY server ./server
+COPY config ./config
 
 EXPOSE 3000
 CMD ["bun", "run", "server.ts"]

@@ -17,13 +17,14 @@ import { TopBarHUD } from './components/TopBarHUD';
 import { WardrobeTentModal } from './components/WardrobeTentModal';
 import { useCampusFirebaseSync } from './hooks/useCampusFirebaseSync';
 import {
-  fetchGemmaHealth,
-  requestGemmaConversation,
-  type GemmaModelId,
+  fetchNpcAiHealth,
+  streamNpcConversation,
+  type NpcReplyResult,
 } from './services/gemmaNpcService';
 import { fetchAlesundWeather } from './services/weatherService';
 import {
-  applyGemmaConversation,
+  applyNpcConversationMeta,
+  beginNpcConversation,
   changeIndoorFloor,
   completeCabinDiary,
   completeCabinLooks,
@@ -94,12 +95,15 @@ function CampusSimulatorApp() {
   const [peekBuildingId, setPeekBuildingId] = useState<string | null>(null);
   const [peekFloor, setPeekFloor] = useState<number>(0);
 
-  // Gemma 4 Live Dialogue state
-  const [gemmaConfigured, setGemmaConfigured] = useState(false);
-  const [gemmaModel, setGemmaModel] = useState<GemmaModelId>('gemma-4-26b-a4b-it');
-  const [gemmaBusyNpcId, setGemmaBusyNpcId] = useState<string | null>(null);
-  const [gemmaError, setGemmaError] = useState<string | null>(null);
-  const gemmaInFlightRef = useRef(false);
+  // Server-owned NPC dialogue state. The player never picks a model.
+  const [npcAiConfigured, setNpcAiConfigured] = useState(false);
+  const [npcBusyNpcId, setNpcBusyNpcId] = useState<string | null>(null);
+  const [npcAiError, setNpcAiError] = useState<string | null>(null);
+  const npcInFlightRef = useRef(false);
+  const npcTypingRef = useRef<{ timer: number | null; controller: AbortController | null }>({
+    timer: null,
+    controller: null,
+  });
 
   // Real Ålesund live weather sync state (default ON)
   const [alesundLiveWeather, setAlesundLiveWeather] = useState(true);
@@ -324,18 +328,26 @@ function CampusSimulatorApp() {
     };
   }, [alesundLiveWeather, broadcastWorldSnapshot, handleHudTick, isPlaying]);
 
-  // Check server /api/health on mount for Gemma 4 availability
+  // Check server /api/health on mount for NPC AI availability
   useEffect(() => {
     const controller = new AbortController();
-    void fetchGemmaHealth(controller.signal)
+    void fetchNpcAiHealth(controller.signal)
       .then((h) => {
-        setGemmaConfigured(h.gemmaConfigured);
-        setGemmaModel(h.defaultModel);
+        setNpcAiConfigured(h.configured);
       })
       .catch(() => {
-        setGemmaConfigured(false);
+        setNpcAiConfigured(false);
       });
     return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (npcTypingRef.current.timer !== null) {
+        window.clearInterval(npcTypingRef.current.timer);
+      }
+      npcTypingRef.current.controller?.abort();
+    };
   }, []);
 
   // A reset link opens the confirm form automatically.
@@ -634,9 +646,13 @@ function CampusSimulatorApp() {
       if (!text) return;
       const npc = simRef.current.npcs.find((n) => n.id === npcId);
       if (!npc) return;
+      if (!npcAiConfigured) {
+        showFeedback('NPC dialogue is offline. Set NTNU_LLM_API_KEY on the server.');
+        return;
+      }
 
-      if (gemmaInFlightRef.current) {
-        showFeedback(`${npc.name.split(' ')[0]} is still replying...`);
+      if (npcInFlightRef.current) {
+        showFeedback(`${npc.name.split(' ')[0]} is still talking...`);
         return;
       }
 
@@ -652,34 +668,151 @@ function CampusSimulatorApp() {
         partnerPlayer ? { playerId: partnerPlayer.playerId, x: partnerPlayer.x, z: partnerPlayer.z } : undefined,
         partnerName,
       );
+      beginNpcConversation(simRef.current, npcId);
       handleHudTick();
 
-      gemmaInFlightRef.current = true;
-      setGemmaBusyNpcId(npcId);
-      setGemmaError(null);
-      void requestGemmaConversation({
-        speaker: npc,
-        partnerName,
-        playerMessage: text,
-        state: simRef.current,
-        model: gemmaModel,
-      })
-        .then(({ result }) => {
-          applyGemmaConversation(simRef.current, npc.id, partnerName, result);
-          syncLatestStory();
-          handleHudTick();
-        })
-        .catch((err) => {
-          const replyError = err instanceof Error ? err.message : 'Gemma 4 reply failed';
-          setGemmaError(replyError);
-          showFeedback(replyError);
-        })
-        .finally(() => {
-          gemmaInFlightRef.current = false;
-          setGemmaBusyNpcId(null);
-        });
+      npcInFlightRef.current = true;
+      setNpcBusyNpcId(npcId);
+      setNpcAiError(null);
+
+      const noChars: string[] = [];
+      const enChars: string[] = [];
+      let revealedNo = 0;
+      let revealedEn = 0;
+      let noDone = false;
+      let enDone = false;
+      let streamFinished = false;
+      let pauseTicks = 0;
+      let lastNo = '';
+      let lastEn = '';
+      const controller = new AbortController();
+
+      const stopTimer = () => {
+        if (npcTypingRef.current.timer !== null) {
+          window.clearInterval(npcTypingRef.current.timer);
+          npcTypingRef.current.timer = null;
+        }
+      };
+
+      const finishTyping = () => {
+        stopTimer();
+        const liveNpc = simRef.current.npcs.find((n) => n.id === npcId);
+        if (liveNpc) liveNpc.speechTimer = 8.5;
+        npcInFlightRef.current = false;
+        npcTypingRef.current.controller = null;
+        setNpcBusyNpcId(null);
+        syncLatestStory();
+        handleHudTick();
+      };
+
+      const tick = () => {
+        const liveNpc = simRef.current.npcs.find((n) => n.id === npcId);
+        if (!liveNpc) {
+          finishTyping();
+          return;
+        }
+        if (pauseTicks > 0) {
+          pauseTicks -= 1;
+          return;
+        }
+
+        let changed = false;
+        if (!noDone) {
+          if (revealedNo < noChars.length) {
+            const ch = noChars[revealedNo];
+            revealedNo += 1;
+            changed = true;
+            if (ch && '.?!'.includes(ch)) pauseTicks = 3;
+            else if (ch && ',;:'.includes(ch)) pauseTicks = 1;
+          }
+          if (revealedNo >= noChars.length && streamFinished) noDone = true;
+        }
+        if (noDone && revealedEn < enChars.length) {
+          const ch = enChars[revealedEn];
+          revealedEn += 1;
+          changed = true;
+          if (ch && '.?!'.includes(ch)) pauseTicks = 2;
+          else if (ch && ',;:'.includes(ch)) pauseTicks = 1;
+        }
+        if (noDone && revealedEn >= enChars.length && streamFinished) enDone = true;
+
+        if (changed) {
+          const nextNo = noChars.slice(0, revealedNo).join('') || (streamFinished ? '' : '…');
+          const nextEn = noDone ? enChars.slice(0, revealedEn).join('') : '';
+          if (nextNo !== lastNo || nextEn !== lastEn) {
+            liveNpc.speechNo = nextNo;
+            liveNpc.speechEn = nextEn;
+            liveNpc.speechTimer = Math.max(liveNpc.speechTimer, 5);
+            lastNo = nextNo;
+            lastEn = nextEn;
+            handleHudTick();
+          }
+        }
+        if (streamFinished && noDone && enDone) finishTyping();
+      };
+
+      npcTypingRef.current.controller = controller;
+      npcTypingRef.current.timer = window.setInterval(tick, 50);
+
+      void streamNpcConversation(
+        {
+          speaker: npc,
+          partnerName,
+          playerMessage: text,
+          bystander: null,
+          state: simRef.current,
+          signal: controller.signal,
+        },
+        {
+          onQueued: (position) => {
+            if (position > 1) {
+              showFeedback(`Waiting for a free NPC voice (${position - 1} ahead)...`);
+            }
+          },
+          onDelta: (field, deltaText) => {
+            const chars = Array.from(deltaText);
+            if (field === 'replyNo') noChars.push(...chars);
+            else enChars.push(...chars);
+          },
+          onDone: (result: NpcReplyResult) => {
+            streamFinished = true;
+            applyNpcConversationMeta(simRef.current, npcId, partnerName, result);
+            handleHudTick();
+          },
+        },
+      ).catch((err) => {
+        streamFinished = true;
+        noDone = true;
+        enDone = true;
+        stopTimer();
+        const replyError = err instanceof Error ? err.message : 'The campus AI reply failed';
+        setNpcAiError(replyError);
+        showFeedback(replyError);
+        const liveNpc = simRef.current.npcs.find((n) => n.id === npcId);
+        if (liveNpc) {
+          if (!noChars.length) {
+            liveNpc.speechNo = null;
+            liveNpc.speechEn = null;
+            liveNpc.speechTimer = 0;
+          } else {
+            liveNpc.speechTimer = 8.5;
+          }
+        }
+        npcInFlightRef.current = false;
+        npcTypingRef.current.controller = null;
+        setNpcBusyNpcId(null);
+        handleHudTick();
+      });
     },
-    [fbStatus.user, gemmaModel, handleHudTick, localPlayerId, playModeActive, showFeedback, syncLatestStory],
+    [
+      fbStatus.user,
+      handleHudTick,
+      localPlayerId,
+      npcAiConfigured,
+      playModeActive,
+      showFeedback,
+      syncLatestStory,
+    ],
   );
 
   const handlePlayerInteract = useCallback(() => {
@@ -1382,13 +1515,11 @@ function CampusSimulatorApp() {
                     setPeekBuildingId((curr) => (curr === buildingId ? null : buildingId));
                   }}
                   onChangePeekFloor={(nextFloor) => setPeekFloor(nextFloor)}
-                  gemmaStatus={{
-                    configured: gemmaConfigured,
-                    model: gemmaModel,
-                    busyNpcId: gemmaBusyNpcId,
-                    lastError: gemmaError,
+                  aiStatus={{
+                    configured: npcAiConfigured,
+                    busyNpcId: npcBusyNpcId,
+                    lastError: npcAiError,
                   }}
-                  onChangeGemmaModel={setGemmaModel}
                   onTalkToNpc={handleTalkToNpc}
                   onSendFriendRequest={async (target) => {
                     if (!localPlayer) return false;

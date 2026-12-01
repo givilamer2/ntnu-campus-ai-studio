@@ -39,7 +39,8 @@ Caddy Service (k3s, automatic TLS)
   │                         │                   Google/Apple OAuth, rate limits
   │                         ├── /api/docs/*    document CRUD + scoped reads
   │                         ├── /api/admin/*   roles, bans, kicks, moves, backups
-  │                         ├── /api/npc/*     Gemma 4 only (AI key required)
+  │                         ├── /api/npc/*     NTNU DeepSeek Flash primary, Gemini
+│                         │                   fallback; max 3 concurrent; SSE typing
   │                         └── SQLite  /var/lib/ntnu-campus/db/campus.sqlite
   │                                           (50 GB OCI block volume)
   ├── /ws* (custom) ───►  API :3000  scoped doc:change + player relay
@@ -229,7 +230,7 @@ Verified in headless Chromium against a fresh local server:
 - Admin panel: roles/bans lists, move (target received a correction), kick (target left
   Play Mode with the admin feedback banner).
 - Friend online toast appeared when a second signed-in friend entered Play Mode.
-- NPCs stay silent on campus chat; direct NPC messages are answered only by Gemma 4.
+- NPCs stay silent on campus chat; direct NPC messages stream from the NTNU IDUN DeepSeek Flash model, with Gemini as fallback. The player never picks a model; `config/npc-ai.json` does.
 
 ### Verification status
 
@@ -267,7 +268,9 @@ Verified in headless Chromium against a fresh local server:
 
 | Name | Purpose |
 |---|---|
-| `ntnu-gemini-api-key` (Secret Manager) | Gemma 4 NPC dialogue; NPCs stay silent when absent |
+| `ntnu-gemini-api-key` (Secret Manager) | Gemini fallback for NPC dialogue; NTNU IDUN is primary |
+| `NTNU_LLM_API_KEY` (`/etc/ntnu-campus.env`) | NTNU IDUN LiteLLM virtual key; primary NPC provider |
+| `NTNU_LLM_MODEL` (`/etc/ntnu-campus.env`) | Defaults to `deepseek-ai/DeepSeek-V4.1-Flash-1017-instant` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in |
 | `APPLE_CLIENT_ID` + `APPLE_CLIENT_SECRET` or `APPLE_TEAM_ID`/`APPLE_KEY_ID`/`APPLE_PRIVATE_KEY` | Apple sign-in |
 | `RESEND_API_KEY` or `SMTP_URL` / `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` | Verification/reset email |
@@ -294,7 +297,7 @@ gh workflow run publish.yml --ref t3
 ## TODO
 
 - [ ] Configure real Google/Apple OAuth and email delivery when credentials are available.
-- [ ] Add a Gemini API key as `ntnu-gemini-api-key` in Google Secret Manager to enable AI NPC dialogue.
+- [ ] Keep the NTNU IDUN tunnel (`idun-tunnel.service`) and `NTNU_LLM_API_KEY` in `/etc/ntnu-campus.env` healthy; Gemini is the fallback.
 - [ ] Optionally deploy Nakama if the game outgrows the single-process relay.
 - [ ] Migrate Firebase player profiles with `scripts/import-firebase.mjs` if the old
       exported data is still available. Passwords cannot be exported; players re-register.
