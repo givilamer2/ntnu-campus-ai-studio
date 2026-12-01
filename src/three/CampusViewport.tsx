@@ -37,6 +37,7 @@ import {
 import { BRIGHT_STARS, type StarRecord } from '../services/starCatalog';
 import {
   MOOD_TRANSLATIONS,
+  presentationForGender,
   type BuiltItemType,
   type SelectedEntityRef,
   type SimulationState,
@@ -3196,7 +3197,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     // 36 Articulated Campus Citizens
     const npcVisuals = new Map<string, { rig: NpcRig; hitProxy: THREE.Mesh }>();
     for (const npc of sim.npcs) {
-      const rig = buildNpcRig(npc.appearance, textures.shadowDisc);
+      const rig = buildNpcRig(
+        npc.appearance,
+        textures.shadowDisc,
+        presentationForGender(npc.gender),
+      );
       scene.add(rig.root);
       const hitProxy = registerHitProxy({ type: 'npc', id: npc.id }, npc.x, 1.0, npc.z, 1.2, 2.1, 1.2);
       npcVisuals.set(npc.id, { rig, hitProxy });
@@ -3232,7 +3237,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const nextAppKey = JSON.stringify(p.appearance);
         const existingPv = playerVisuals.get(p.playerId);
         if (!existingPv) {
-          const rig = buildNpcRig(p.appearance, textures.shadowDisc);
+          const rig = buildNpcRig(
+            p.appearance,
+            textures.shadowDisc,
+            presentationForGender(p.gender),
+          );
           rig.moodGroup.visible = false;
           applyCartoonToonStyle(rig.root);
           scene.add(rig.root);
@@ -3250,7 +3259,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           });
         } else if (existingPv.appearanceKey !== nextAppKey) {
           scene.remove(existingPv.rig.root);
-          const newRig = buildNpcRig(p.appearance, textures.shadowDisc);
+          const newRig = buildNpcRig(
+            p.appearance,
+            textures.shadowDisc,
+            presentationForGender(p.gender),
+          );
           newRig.moodGroup.visible = false;
           newRig.root.position.copy(existingPv.rig.root.position);
           newRig.root.rotation.copy(existingPv.rig.root.rotation);

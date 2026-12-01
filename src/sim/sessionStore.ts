@@ -6,9 +6,11 @@ import type {
   HumanPlayerState,
   MbtiType,
   NpcAppearance,
+  NpcPresentation,
   PersonalityTraits,
   SexualOrientation,
 } from './types';
+import { presentationForGender } from './types';
 
 export const SESSION_STORAGE_KEY = 'ntnu_campus_session_v1';
 
@@ -57,7 +59,19 @@ const FASHION_STYLES: readonly FashionStyle[] = [
   'arts_alt',
   'classic_blazer',
 ];
-const HAIR_STYLES: readonly HairStyle[] = ['short', 'bob', 'long', 'ponytail', 'curly', 'beanie'];
+const HAIR_STYLES: readonly HairStyle[] = [
+  'short',
+  'bob',
+  'long',
+  'ponytail',
+  'curly',
+  'beanie',
+  'layered_long',
+  'wavy_bob',
+  'braid',
+  'bun',
+];
+const PRESENTATIONS: readonly NpcPresentation[] = ['feminine', 'neutral'];
 
 const DEFAULT_PERSONALITY: PersonalityTraits = {
   mbti: 'ENFP',
@@ -81,6 +95,7 @@ const DEFAULT_APPEARANCE: NpcAppearance = {
   fashionStyle: 'nordic_chic',
   hairStyle: 'short',
   heightScale: 1,
+  presentation: 'neutral',
 };
 
 function getSafeStorage(storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null) {
@@ -138,11 +153,12 @@ function normalizeSavedProfile(raw: unknown): HumanPlayerProfile | null {
 
   const personalityRaw = isRecord(raw.personality) ? raw.personality : {};
   const appearanceRaw = isRecord(raw.appearance) ? raw.appearance : {};
+  const gender = readEnum(raw.gender, GENDERS, 'Non-binary');
 
   return {
     playerId,
     name,
-    gender: readEnum(raw.gender, GENDERS, 'Non-binary'),
+    gender,
     age: Math.round(readNumber(raw.age, 22, 18, 99)),
     birthday: readString(raw.birthday, 'May 17, 2004', 32),
     orientation: readEnum(raw.orientation, ORIENTATIONS, 'Straight'),
@@ -194,6 +210,11 @@ function normalizeSavedProfile(raw: unknown): HumanPlayerProfile | null {
         DEFAULT_APPEARANCE.fashionStyle,
       ),
       hairStyle: readEnum(appearanceRaw.hairStyle, HAIR_STYLES, DEFAULT_APPEARANCE.hairStyle),
+      presentation: readEnum(
+        appearanceRaw.presentation,
+        PRESENTATIONS,
+        presentationForGender(gender),
+      ),
       heightScale: readNumber(
         appearanceRaw.heightScale,
         DEFAULT_APPEARANCE.heightScale,

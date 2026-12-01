@@ -200,7 +200,28 @@ export type FashionStyle =
   | 'arts_alt'
   | 'classic_blazer';
 
-export type HairStyle = 'short' | 'bob' | 'long' | 'ponytail' | 'curly' | 'beanie';
+export type HairStyle =
+  | 'short'
+  | 'bob'
+  | 'long'
+  | 'ponytail'
+  | 'curly'
+  | 'beanie'
+  // Feminine NPC styling: shared low-poly primitives, no extra platform state.
+  | 'layered_long'
+  | 'wavy_bob'
+  | 'braid'
+  | 'bun';
+
+/**
+ * Visual-only presentation for campus characters. Purely cosmetic: it changes
+ * silhouette, hair extras, face decals and idle styling, never simulation state.
+ */
+export type NpcPresentation = 'feminine' | 'neutral';
+
+export function presentationForGender(gender: GenderIdentity): NpcPresentation {
+  return gender === 'Woman' ? 'feminine' : 'neutral';
+}
 
 export interface NpcAppearance {
   jacketColor: string;
@@ -215,6 +236,8 @@ export interface NpcAppearance {
   fashionStyle: FashionStyle;
   hairStyle: HairStyle;
   heightScale: number;
+  /** Optional so older saves and relayed players keep working unchanged. */
+  presentation?: NpcPresentation;
 }
 
 

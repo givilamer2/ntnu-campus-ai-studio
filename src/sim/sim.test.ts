@@ -16,10 +16,14 @@ import {
 } from './collision';
 import {
   applyRemoteWorldSummary,
+  buildFeminineCitizenAppearance,
   chooseNextGoal,
   countOutdoorWalkers,
   createInitialSimulation,
+  FASHION_BY_TRAITS,
+  FEMININE_HAIR_STYLES,
   formatSimTime,
+  HAIR_BY_GENDER,
   isEntityMovable,
   MAX_OUTSIDE_WALKERS,
   MBTI_TYPES,
@@ -28,6 +32,7 @@ import {
   moveWorldEntity,
   personalityToMbti,
   placeBuiltItem,
+  randomizeAppearance,
   removeBuiltItem,
   serializeWorldSummary,
   setCampusWeather,
@@ -37,7 +42,7 @@ import {
   unstickAllVehicles,
 } from './campusEngine';
 import { BUILD_CATALOG, isValidBuildSpot } from './buildCatalog';
-import { MOOD_TRANSLATIONS, type NpcAiPlan } from './types';
+import { MOOD_TRANSLATIONS, presentationForGender, type NpcAiPlan } from './types';
 
 test('OBB collision pushes circle cleanly outside rotated building footprint', () => {
   const push = resolveCircleVsOBB(1.0, 0.5, 0.5, 0, 0, 5, 3, 0.2);
@@ -1322,4 +1327,86 @@ test('night sleep plans enter a house and clear when morning comes', () => {
   sim.simMinuteOfDay = 7 * 60;
   chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 8, 'sun', sim.cars, sim.simMinuteOfDay);
   assert.equal(npc.aiPlan, null);
+});
+
+test('feminine citizen appearance is deterministic and every woman is an adult', () => {
+  const first = createInitialSimulation(20261119);
+  const second = createInitialSimulation(20261119);
+  const womenFirst = first.npcs.filter((npc) => npc.gender === 'Woman');
+  const womenSecond = second.npcs.filter((npc) => npc.gender === 'Woman');
+
+  assert.equal(womenFirst.length, 17);
+  assert.deepEqual(
+    womenFirst.map((npc) => npc.appearance),
+    womenSecond.map((npc) => npc.appearance),
+  );
+
+  for (const npc of womenFirst) {
+    assert.ok(npc.age >= 21, `${npc.name} must stay an adult`);
+    assert.equal(npc.appearance.presentation, 'feminine');
+    assert.ok(FASHION_BY_TRAITS.Woman.includes(npc.appearance.fashionStyle));
+    assert.ok(FEMININE_HAIR_STYLES.includes(npc.appearance.hairStyle));
+    assert.equal(npc.radius, 0.36);
+  }
+});
+
+test('feminine citizens get varied hair, hair colours and outfit colourways across seeds', () => {
+  const hairStyles = new Set<string>();
+  const hairColors = new Set<string>();
+  const outfits = new Set<string>();
+
+  for (let seed = 1; seed <= 40; seed++) {
+    for (let idx = 0; idx < 36; idx++) {
+      const appearance = buildFeminineCitizenAppearance(seed, idx);
+      hairStyles.add(appearance.hairStyle);
+      hairColors.add(appearance.hairColor);
+      outfits.add(`${appearance.jacketColor}|${appearance.pantsColor}|${appearance.accentColor}`);
+
+      assert.equal(appearance.presentation, 'feminine');
+      assert.ok(FEMININE_HAIR_STYLES.includes(appearance.hairStyle));
+      assert.ok(FASHION_BY_TRAITS.Woman.includes(appearance.fashionStyle));
+      if (appearance.fashionStyle === 'sporty' || appearance.fashionStyle === 'streetwear') {
+        assert.equal(appearance.hasSkirt, false, 'sporty/streetwear looks stay in trousers');
+      }
+    }
+  }
+
+  assert.ok(hairStyles.size >= 4, `expected 4+ feminine hair styles, got ${hairStyles.size}`);
+  assert.ok(hairColors.size >= 4, `expected 4+ feminine hair colours, got ${hairColors.size}`);
+  assert.ok(outfits.size >= 4, `expected 4+ outfit colourways, got ${outfits.size}`);
+});
+
+test('randomized player appearance stays deterministic and valid for every gender', () => {
+  for (const gender of ['Woman', 'Man', 'Non-binary'] as const) {
+    const first = randomizeAppearance(gender, 12345);
+    const second = randomizeAppearance(gender, 12345);
+    assert.deepEqual(first, second);
+    assert.equal(first.presentation, presentationForGender(gender));
+    assert.ok(FASHION_BY_TRAITS[gender].includes(first.fashionStyle));
+    assert.ok(HAIR_BY_GENDER[gender].includes(first.hairStyle));
+  }
+});
+
+test('male and non-binary citizens keep their legacy looks with neutral presentation', () => {
+  const sim = createInitialSimulation(20261119);
+  const men = sim.npcs.filter((npc) => npc.gender === 'Man');
+  const nonBinary = sim.npcs.filter((npc) => npc.gender === 'Non-binary');
+
+  for (const npc of [...men, ...nonBinary]) {
+    assert.equal(npc.appearance.presentation, 'neutral');
+    assert.ok(FASHION_BY_TRAITS[npc.gender].includes(npc.appearance.fashionStyle));
+    assert.ok(HAIR_BY_GENDER[npc.gender].includes(npc.appearance.hairStyle));
+  }
+
+  // Exact legacy values for Mikkel (index 1): no accidental male restyle.
+  const mikkel = sim.npcs[1];
+  assert.equal(mikkel.gender, 'Man');
+  assert.equal(mikkel.appearance.fashionStyle, 'nordic_chic');
+  assert.equal(mikkel.appearance.hairStyle, 'beanie');
+  assert.equal(mikkel.appearance.jacketColor, '#2d6a8e');
+  assert.equal(mikkel.appearance.pantsColor, '#334155');
+  assert.equal(mikkel.appearance.hairColor, '#9c4221');
+  assert.equal(mikkel.appearance.skinColor, '#d9a180');
+  assert.equal(mikkel.appearance.accentColor, '#ec4899');
+  assert.equal(mikkel.appearance.presentation, 'neutral');
 });
