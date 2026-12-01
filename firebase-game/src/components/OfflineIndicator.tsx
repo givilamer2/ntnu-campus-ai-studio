@@ -27,7 +27,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ themeTokens 
   return (
     <div
       role="status"
-      className={`fixed top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-3 py-1.5 text-xs font-extrabold pointer-events-auto`}
+      className={`fixed top-48 sm:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-3 py-1.5 text-xs font-extrabold pointer-events-auto`}
     >
       <WifiOff className="w-3.5 h-3.5 text-amber-600" />
       <span>Offline Mode — Campus continues locally</span>

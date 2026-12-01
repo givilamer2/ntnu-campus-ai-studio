@@ -304,7 +304,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
   return (
     <div
       data-testid="in-game-npc-chat"
-      className="pointer-events-auto fixed bottom-24 left-3 z-30 flex w-[380px] max-w-[94vw] max-h-[72vh] flex-col overflow-hidden rounded-2xl border-2 border-amber-400/60 bg-[#121824]/95 text-slate-100 shadow-2xl backdrop-blur-md"
+      className="pointer-events-auto fixed bottom-32 sm:bottom-24 left-3 z-30 flex w-[380px] max-w-[94vw] max-h-[max(12rem,calc(100vh-340px))] sm:max-h-[72vh] flex-col overflow-hidden rounded-2xl border-2 border-amber-400/60 bg-[#121824]/95 text-slate-100 shadow-2xl backdrop-blur-md"
     >
       {/* COMPACT IN-GAME HEADER */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-700/80 bg-[#0d121c] px-3 py-2">

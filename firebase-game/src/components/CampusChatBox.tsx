@@ -573,7 +573,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           }}
           placeholder={placeholder}
           aria-label="Say something to campus"
-          className="w-[180px] sm:w-[270px] md:w-[320px] px-3.5 py-1.5 rounded-full bg-white border-2 border-[#003E7E] text-[#072B52] placeholder:text-[#5888B8] text-xs font-extrabold shadow-[inset_0_2px_4px_rgba(0,62,126,0.14)] focus:outline-none focus:ring-2 focus:ring-[#FFE45E]"
+          className="w-[150px] min-[380px]:w-[180px] sm:w-[270px] md:w-[320px] px-3.5 py-1.5 rounded-full bg-white border-2 border-[#003E7E] text-[#072B52] placeholder:text-[#3F6D9C] text-xs font-extrabold shadow-[inset_0_2px_4px_rgba(0,62,126,0.14)] focus:outline-none focus:ring-2 focus:ring-[#FFE45E]"
         />
 
         <button

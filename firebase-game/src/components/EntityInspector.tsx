@@ -214,11 +214,11 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
   const movable = !playModeActive && isEntityMovable(selectedRef, sim.hitboxes, isAdmin);
   const deletable = !playModeActive && isEntityDeletable(selectedRef, sim.hitboxes, isAdmin);
   const posClass = playModeActive
-    ? 'top-20 right-3'
-    : 'top-20 right-3';
+    ? 'top-48 right-3 sm:top-20'
+    : 'top-48 right-3 sm:top-20';
   const maxHeightClass = playModeActive
-    ? 'max-h-[calc(100vh-195px)]'
-    : 'max-h-[calc(100vh-195px)]';
+    ? 'max-h-[max(12rem,calc(100vh-340px))] sm:max-h-[calc(100vh-195px)]'
+    : 'max-h-[max(12rem,calc(100vh-330px))] sm:max-h-[calc(100vh-195px)]';
 
   // Compact Follow Chip when card is minimized
   if (minimized) {

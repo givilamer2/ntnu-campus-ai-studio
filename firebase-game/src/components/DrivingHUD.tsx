@@ -71,7 +71,7 @@ export const DrivingHUD: React.FC<DrivingHUDProps> = ({
       {/* Top-center Euro Truck Campus Freight GPS Banner */}
       {activeDelivery && (
         <div
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[min(92vw,460px)] bg-[#101827]/95 border-2 border-amber-400/70 rounded-2xl px-4 py-2.5 shadow-xl text-white"
+          className="fixed top-48 sm:top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[min(92vw,460px)] bg-[#101827]/95 border-2 border-amber-400/70 rounded-2xl px-4 py-2.5 shadow-xl text-white"
           data-testid="delivery-gps-banner"
         >
           <div className="flex items-center justify-between gap-2">
@@ -144,7 +144,7 @@ export const DrivingHUD: React.FC<DrivingHUDProps> = ({
 
       {/* Bottom-right Racing / Truck Telemetry Cluster */}
       <div
-        className="fixed bottom-4 right-4 z-30 pointer-events-auto w-[310px] bg-[#0d1421]/95 border border-sky-400/40 rounded-2xl p-3.5 shadow-2xl text-white select-none"
+        className="fixed bottom-32 sm:bottom-4 right-3 sm:right-4 z-30 pointer-events-auto w-[min(92vw,310px)] bg-[#0d1421]/95 border border-sky-400/40 rounded-2xl p-3.5 shadow-2xl text-white select-none"
         data-testid="driving-hud"
       >
         <div className="flex items-center justify-between gap-2 mb-2">

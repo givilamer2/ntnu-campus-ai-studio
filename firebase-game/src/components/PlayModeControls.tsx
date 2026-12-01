@@ -74,7 +74,7 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
       data-testid="bottom-bar"
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
-      className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-1.5 w-max max-w-[96vw]"
+      className="fixed bottom-8 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-1.5 w-max max-w-[96vw]"
     >
       {/* Fast Skip Ride pill only during the 3-second arrival car */}
       {player.activity === 'arriving_car' && onSkipArrival && (

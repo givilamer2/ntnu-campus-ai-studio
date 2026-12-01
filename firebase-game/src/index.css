@@ -33,6 +33,31 @@
   font-variant-numeric: tabular-nums;
 }
 
+button,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+/* Comfortable touch targets without changing desktop density. */
+@media (max-width: 767px) {
+  [data-testid='top-left-bar'] button,
+  [data-testid='top-right-bar'] button,
+  [data-testid='bottom-bar'] button,
+  [data-testid='bottom-bar'] input {
+    min-height: 2.5rem;
+  }
+
+  [data-testid='entity-inspector'] button,
+  [data-testid='in-game-npc-chat'] button {
+    min-height: 2.25rem;
+  }
+
+  /* Transient App.tsx banners start at top-16; clear the taller mobile HUD. */
+  [class~='fixed'][class~='top-16'][class~='left-1/2'] {
+    top: 12rem;
+  }
+}
+
 /* Club Penguin Iconic Glossy Blue Bar & Ice Cards (zero backdrop-blur for smooth WebGL) */
 .cp-dock-bar {
   background: linear-gradient(180deg, #43beff 0%, #0d89ed 48%, #0064c4 100%);

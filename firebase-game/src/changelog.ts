@@ -32,6 +32,44 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'mobile-hud-usability',
+    date: '2026-12-01',
+    title: 'Mobile HUD, panels, and touch targets',
+    source: 'mission',
+    request:
+      'Audit the live client at 1440×900 and 390×844, then fix concrete layout, overlap, contrast, and tap-target problems without redesigning.',
+    groups: [
+      {
+        heading: 'Layout',
+        items: [
+          'The mobile bottom docks sit clear of the fixed bottom-left version badge, with an 8px gap at 390×844.',
+          'Inspector, people search, stories, GTA/delivery/date/offline banners, and the NPC chat box now start below the taller mobile HUD and above the dock.',
+          'Panels cap their height with `max(12rem, calc(100vh - …))`, so they stay usable in short landscape viewports.',
+          'Transient app banners that could not be edited in `App.tsx` are lifted by a scoped mobile rule in `index.css`; desktop density is unchanged.',
+        ],
+      },
+      {
+        heading: 'Touch & readability',
+        items: [
+          'HUD and dock controls get a 40px minimum height on screens up to 767px, dense panels 36px, plus `touch-action: manipulation`.',
+          'The chat composer is 150px under 380px and 180px from 380px, so it fits 360px and 390px phones.',
+          'Placeholder and title-screen contrast raised; no behavior changes in the chat components.',
+        ],
+      },
+      {
+        heading: 'Verification',
+        items: [
+          'Checked by screenshot and measurement at 1440×900 and 390×844: no HUD overlap, no dock/version-badge overlap, no horizontal overflow.',
+          'Date/time pill and build badge still render correctly; `VersionBadge` and the changelog were not touched.',
+          'Integrated from feat/ui (`655cf4b`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Keep the mobile HUD, panels, and touch targets usable' },
+    ],
+  },
+  {
     id: 'ai-session-cap',
     date: '2026-12-01',
     title: 'Cap AI sessions at two',
@@ -50,7 +88,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Cap NPC AI sessions at two' },
+      { sha: 'f6a1d16', subject: 'Cap NPC AI sessions at two' },
     ],
   },
   {

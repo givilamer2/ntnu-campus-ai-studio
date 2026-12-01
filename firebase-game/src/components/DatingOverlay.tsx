@@ -66,7 +66,7 @@ export const DatingOverlay: React.FC<DatingOverlayProps> = ({
       {/* Afterglow Buff Pill (bottom-left above controls when active) */}
       {afterglowActive && !wooHoo?.active && (
         <div
-          className="fixed top-16 left-4 z-30 pointer-events-none px-3 py-1.5 rounded-xl bg-rose-600/90 border border-rose-300/60 text-white text-xs font-extrabold shadow-lg flex items-center gap-1.5"
+          className="fixed top-48 sm:top-16 left-4 z-30 pointer-events-none px-3 py-1.5 rounded-xl bg-rose-600/90 border border-rose-300/60 text-white text-xs font-extrabold shadow-lg flex items-center gap-1.5"
           data-testid="afterglow-buff"
         >
           <Sparkles className="w-3.5 h-3.5 text-amber-200" />
@@ -77,7 +77,7 @@ export const DatingOverlay: React.FC<DatingOverlayProps> = ({
       {/* Active Scenic Date Tracker Banner */}
       {activeDate && venue && (
         <div
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[min(92vw,440px)] bg-[#1e1022]/95 border-2 border-pink-400/70 rounded-2xl px-4 py-3 shadow-2xl text-white"
+          className="fixed top-48 sm:top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[min(92vw,440px)] bg-[#1e1022]/95 border-2 border-pink-400/70 rounded-2xl px-4 py-3 shadow-2xl text-white"
           data-testid="active-date-banner"
         >
           <div className="flex items-center justify-between gap-2">

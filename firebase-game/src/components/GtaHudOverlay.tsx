@@ -29,7 +29,7 @@ export const GtaHudOverlay: React.FC<GtaHudOverlayProps> = ({
     <>
       {showBanner && (
         <div
-          className="fixed inset-x-0 top-20 z-40 flex justify-center pointer-events-none px-4"
+          className="fixed inset-x-0 top-48 sm:top-20 z-40 flex justify-center pointer-events-none px-4"
           data-testid="gta-status-banner"
         >
           <div
@@ -53,7 +53,7 @@ export const GtaHudOverlay: React.FC<GtaHudOverlayProps> = ({
 
       {hasStars && (
         <div
-          className="fixed top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center"
+          className="fixed top-48 sm:top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center"
           data-testid="gta-wanted-hud"
         >
           <div className="rounded-2xl border border-rose-500/70 bg-[#1a1119]/95 px-3 py-1.5 text-white shadow-xl backdrop-blur-md">

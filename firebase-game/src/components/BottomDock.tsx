@@ -78,7 +78,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   return (
     <div
       data-testid="bottom-bar"
-      className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-2 w-max max-w-[95vw]"
+      className="fixed bottom-8 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-2 w-max max-w-[95vw]"
     >
       {/* Subtle Move Mode Hint */}
       {moveMode && openDrawer === 'none' && (

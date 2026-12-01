@@ -57,7 +57,7 @@ export const StoriesDrawer: React.FC<StoriesDrawerProps> = ({
   return (
     <aside
       aria-label="Campus journal and public notes"
-      className={`fixed top-16 left-3 z-20 w-[328px] max-w-[92vw] max-h-[calc(100vh-140px)] flex flex-col rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} pointer-events-auto overflow-hidden`}
+      className={`fixed top-48 left-3 z-30 w-[328px] max-w-[92vw] max-h-[max(12rem,calc(100vh-330px))] sm:top-16 sm:max-h-[calc(100vh-140px)] flex flex-col rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} pointer-events-auto overflow-hidden`}
     >
       <div className={`flex items-center justify-between px-3 py-2 border-b border-current/15 ${themeTokens.surfaceAlt}`}>
         <div className={`flex items-center gap-1 rounded-xl ${themeTokens.surface} ${themeTokens.border} p-0.5`}>
