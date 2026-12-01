@@ -32,7 +32,7 @@ interface PlayModeControlsProps {
 }
 
 /**
- * Iconic Club Penguin Bottom Blue Dock Bar for Play Mode:
+ * Nordic Oat bottom dock bar for Play Mode:
  * - Always-ready rounded white chat input ([Enter] to chat with nearby paused NPCs via fast Gemini AI)
  * - Quick comic emotes + NOK coin counter badge
  * - Left-click entity = inspect stats | Left-click ground = walk | Right-click entity = animated action wheel
@@ -105,13 +105,13 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
           title="Click to cancel action"
           className="cp-btn-blue pointer-events-auto flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-extrabold cursor-pointer"
         >
-          <span className="h-2 w-2 rounded-full bg-[#FFE45E] animate-pulse" />
+          <span className="h-2 w-2 rounded-full bg-[#F3D9A5] animate-pulse" />
           <span>{activeQueueLabel}</span>
           <span className="text-[10px] opacity-85 ml-0.5">✕</span>
         </button>
       )}
 
-      {/* Classic Club Penguin Glossy Blue Bottom Bar */}
+      {/* Nordic Oat bottom bar */}
       <div className="cp-dock-bar pointer-events-auto flex w-max max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2 py-1 flex-wrap">
         <CampusChatBox
           chats={chats}
@@ -147,14 +147,14 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
             </button>
 
             <label className="flex items-center gap-1">
-              <Package className="w-3.5 h-3.5 text-white shrink-0" />
+              <Package className={`w-3.5 h-3.5 ${themeTokens.accentSecondaryText} shrink-0`} />
               <select
                 aria-label="Select item to hold in hand"
                 value={heldBuildItem || ''}
                 onChange={(e) =>
                   onSelectHeldBuildItem((e.target.value || null) as BuiltItemType | null)
                 }
-                className="px-2 py-1 rounded-full bg-white border-2 border-[#003E7E] text-[#072B52] text-[11px] font-extrabold max-w-[110px] cursor-pointer"
+                className={`px-2 py-1 rounded-full ${themeTokens.surface} ${themeTokens.border} ${themeTokens.ink} text-[11px] font-extrabold max-w-[110px] cursor-pointer`}
               >
                 <option value="">Empty</option>
                 {BUILD_CATALOG.map((item) => (
@@ -173,7 +173,7 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
               className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap ${
                 heldBuildItem
                   ? 'cp-btn-yellow cursor-pointer'
-                  : 'bg-white/40 border-2 border-[#003E7E]/40 text-white/70 cursor-not-allowed'
+                  : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.inkMuted} opacity-65 cursor-not-allowed`
               }`}
             >
               <Hammer className="w-3 h-3" />

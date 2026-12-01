@@ -358,10 +358,10 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           aria-label="Open campus chatbox (or press Enter)"
           className="cp-btn-ice flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-display font-bold cursor-pointer whitespace-nowrap"
         >
-          <MessageCircle className="w-3.5 h-3.5 text-[#0074D9]" />
+          <MessageCircle className={`w-3.5 h-3.5 ${themeTokens.accentSecondaryText}`} />
           <span>Chat [Enter]</span>
           {playerChats.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-[#FFE45E] border border-[#7A4A00] text-[#072B52] text-[10px] font-mono-tabular font-black">
+            <span className="px-1.5 py-0.2 rounded-full bg-[#F3D9A5] border border-[#8E5B15]/50 text-[#4A320A] text-[10px] font-mono-tabular font-black">
               {playerChats.length}
             </span>
           )}
@@ -387,22 +387,22 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           : 'fixed bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-auto relative flex items-center gap-1.5'
       }
     >
-      {/* Floating Club Penguin Chat Log Popup above the bar */}
+      {/* Floating Nordic Oat chat log popup above the bar */}
       {historyOpen && orderedChats.length > 0 && (
         <div
           data-testid="campus-chat-scroll"
           aria-label="Campus chat history"
-          className="absolute bottom-full left-0 mb-2.5 w-[min(92vw,400px)] rounded-2xl border border-white/50 bg-[#071a2f]/55 px-3 py-2 space-y-1 max-h-28 overflow-y-auto text-white shadow-lg backdrop-blur-md z-30"
+          className={`absolute bottom-full left-0 mb-2.5 w-[min(92vw,400px)] rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-3 py-2 space-y-1 max-h-28 overflow-y-auto z-30`}
         >
-          <div className="flex items-center justify-between border-b border-white/20 pb-1">
-            <span className="font-display text-[11px] font-bold text-[#bfe8ff]">
+          <div className="flex items-center justify-between border-b border-[#7E6B59]/20 pb-1">
+            <span className={`font-display text-[11px] font-bold ${themeTokens.inkMuted}`}>
               💬 Campus Chat Log
             </span>
             <button
               type="button"
               onClick={() => setHistoryOpen(false)}
               aria-label="Hide chat history"
-              className="rounded-full p-0.5 hover:bg-white/15 text-white/80 cursor-pointer"
+              className={`rounded-full p-0.5 ${themeTokens.surfaceHover} ${themeTokens.inkMuted} cursor-pointer`}
             >
               <ChevronDown className="w-3.5 h-3.5" />
             </button>
@@ -416,11 +416,11 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
               return (
                 <div
                   key={c.chatId}
-                  className="flex flex-col gap-0.5 rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-2.5 py-1.5 text-white"
+                  className={`flex flex-col gap-0.5 rounded-2xl border border-emerald-600/25 bg-emerald-100/80 px-2.5 py-1.5 ${themeTokens.ink}`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-100">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-900">
                     <span className="truncate">{c.senderName}</span>
-                    <span className="font-mono-tabular text-[9px] text-emerald-100/60 shrink-0">
+                    <span className="font-mono-tabular text-[9px] text-emerald-900/70 shrink-0">
                       {timeLabel}
                     </span>
                   </div>
@@ -446,14 +446,14 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
                           <span
                             key={idx}
                             className={`flex-1 rounded-full transition-colors ${
-                              active ? 'bg-emerald-300' : 'bg-white/20'
+                              active ? 'bg-emerald-700' : 'bg-emerald-950/25'
                             }`}
                             style={{ height: `${Math.max(22, h)}%` }}
                           />
                         );
                       })}
                     </div>
-                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-100/70 shrink-0">
+                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-950/80 shrink-0">
                       {formatAudioSeconds(c.audioDurationMs)}
                     </span>
                   </div>
@@ -464,17 +464,17 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
             return (
               <div
                 key={c.chatId}
-                className="flex items-baseline justify-between gap-2 rounded-xl bg-white/10 px-2 py-1 text-[11px] leading-snug text-white"
+                className="flex items-baseline justify-between gap-2 rounded-xl bg-white/35 px-2 py-1 text-[11px] leading-snug"
               >
                 <div className="min-w-0 break-words">
                   <span
-                    className="font-extrabold text-[#9be7ff]"
+                    className={`font-extrabold ${themeTokens.accentSecondaryText}`}
                   >
                     {c.senderName.split(' ')[0]}:{' '}
                   </span>
                   <span className="font-bold">{c.message}</span>
                 </div>
-                <span className="font-mono-tabular text-[9px] font-bold text-white/55 shrink-0">
+                <span className={`font-mono-tabular text-[9px] font-bold ${themeTokens.inkMuted} shrink-0`}>
                   {timeLabel}
                 </span>
               </div>
@@ -513,7 +513,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         </div>
       )}
 
-      {/* Classic Club Penguin White Rounded Input Bar inside the Blue Dock */}
+      {/* Nordic Oat chat input bar inside the dock */}
       <form onSubmit={handleChatSubmit} className="flex items-center gap-1.5">
         <button
           type="button"
@@ -573,7 +573,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
           }}
           placeholder={placeholder}
           aria-label="Say something to campus"
-          className={`${docked ? 'w-[184px] shrink-0 sm:w-[260px]' : 'w-[150px] min-[380px]:w-[180px] sm:w-[270px] md:w-[320px]'} px-3.5 py-1.5 rounded-full bg-white border-2 border-[#003E7E] text-[#072B52] placeholder:text-[#3F6D9C] text-sm font-extrabold shadow-[inset_0_2px_4px_rgba(0,62,126,0.14)] focus:outline-none focus:ring-2 focus:ring-[#FFE45E]`}
+          className={`${docked ? 'w-[184px] shrink-0 sm:w-[260px]' : 'w-[150px] min-[380px]:w-[180px] sm:w-[270px] md:w-[320px]'} px-3.5 py-1.5 rounded-full ${themeTokens.surface} ${themeTokens.border} ${themeTokens.ink} placeholder:opacity-60 text-sm font-extrabold focus:outline-none focus:ring-2 focus:ring-[#E6A23C]/40`}
         />
 
         <button
