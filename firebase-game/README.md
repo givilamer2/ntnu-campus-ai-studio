@@ -7,4 +7,5 @@ This is the game frontend selected by `config/game-backend.json` with
 `"backend": "firebase"`. It is built by `Dockerfile.game.firebase` into a static
 nginx image and talks to the Firebase project in `firebase-applet-config.json`.
 
-Production currently selects `"backend": "custom"`; this Firebase frontend is optional.
+Production selects `"backend": "firebase"`; the custom `src/` build stays in
+the repository as the alternative frontend.
