@@ -854,7 +854,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
             {/* Campus AI Dialogue & Conversation Memories */}
             <div
-              data-testid="gemma-mind-card"
+              data-testid="npc-ai-card"
               className={`rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} p-2.5 space-y-2`}
             >
               <div className="flex items-center justify-between gap-2">

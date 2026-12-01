@@ -211,6 +211,58 @@ async function startServer() {
     }
   });
 
+  // Non-streaming compatibility endpoint for the optional Firebase frontend.
+  app.post('/api/npc/converse', async (req, res) => {
+    const rate = limiter.check(clientAddress(req), npcRule);
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))));
+      return res.status(429).json({
+        error: 'Too many conversations. Take a breath and try again shortly.',
+        code: 'rate-limited',
+      });
+    }
+    if (!npcAi.configured) {
+      return res.status(503).json({
+        error: 'NPC dialogue is not configured on the server.',
+        code: 'ai-unavailable',
+      });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const speaker = (body.speaker && typeof body.speaker === 'object' ? body.speaker : {}) as Record<string, unknown>;
+    const bystander = (body.bystander && typeof body.bystander === 'object' ? body.bystander : null) as Record<string, unknown> | null;
+    const input = {
+      speaker: {
+        name: cleanStr(speaker.name, 60, 'Astrid'),
+        role: cleanStr(speaker.role, 60, 'Student'),
+        mbti: cleanStr(speaker.mbti, 8, 'ENFJ'),
+        mood: cleanStr(speaker.mood, 24, 'Lykkelig'),
+        recentMemories: Array.isArray(speaker.recentMemories)
+          ? speaker.recentMemories.slice(0, 4).map((m) => cleanStr(m, 110)).filter(Boolean)
+          : [],
+      },
+      partnerName: cleanStr(body.partnerName, 60, 'Student'),
+      playerMessage: cleanStr(body.playerMessage, 180, 'Hei!'),
+      bystander: bystander
+        ? { name: cleanStr(bystander.name, 50, 'Student'), role: cleanStr(bystander.role, 40, 'Student') }
+        : null,
+      weather: cleanStr(body.weather, 24, 'sun'),
+      simTimeLabel: cleanStr(body.simTimeLabel, 12, '10:30'),
+    };
+
+    try {
+      const outcome = await npcAi.streamReply(input, { onDelta: () => {} });
+      return res.json({ model: outcome.provider, provider: outcome.provider, result: outcome.result });
+    } catch (err) {
+      const e = err as { status?: number; code?: string; message?: string };
+      const status = typeof e?.status === 'number' && e.status >= 400 && e.status <= 599 ? e.status : 502;
+      return res.status(status).json({
+        error: cleanStr(e?.message, 240, 'The campus AI request failed.'),
+        code: typeof e?.code === 'string' ? e.code : 'ai-error',
+      });
+    }
+  });
+
   if (IS_PROD && process.env.SERVE_GAME === '1') {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));

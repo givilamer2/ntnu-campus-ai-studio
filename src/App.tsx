@@ -20,7 +20,7 @@ import {
   fetchNpcAiHealth,
   streamNpcConversation,
   type NpcReplyResult,
-} from './services/gemmaNpcService';
+} from './services/npcAiService';
 import { fetchAlesundWeather } from './services/weatherService';
 import {
   applyNpcConversationMeta,
