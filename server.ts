@@ -122,6 +122,12 @@ async function startServer() {
       npcActive: npc.active,
       npcQueued: npc.queued,
       npcMaxConcurrency: npc.maxConcurrency,
+      // Compatibility fields for the optional AI Studio Firebase frontend
+      // (firebase-game/), which reads the older Gemma-shaped health payload.
+      // The server still picks the NPC provider and model from config/npc-ai.json.
+      gemmaConfigured: npc.configured,
+      gemmaModels: ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
+      defaultGemmaModel: 'gemini-3.1-flash-lite',
       googleSignIn: Boolean(googleConfig),
       appleSignIn: Boolean(appleConfig),
       emailDelivery: isMailConfigured(mailer.config),

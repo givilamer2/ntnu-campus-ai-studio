@@ -6,7 +6,7 @@ SQLite, and a WebSocket player relay.
 - **Live:** https://ntnucampus.duckdns.org
 - **Working branch:** `t3` · **Deploy branch:** `main`
 - **Runtime deployment:** [`givilamer2/oracle-vm`](https://github.com/givilamer2/oracle-vm) (k3s + Argo CD, pull-based)
-- **Current backend:** `custom` (`config/game-backend.json`)
+- **Current backend:** `firebase` (AI Studio frontend in `firebase-game/`)
 
 This repository builds the game. It does **not** provision the VM, manage TLS,
 or deploy containers. Work on `t3`; a push, merge, or fast-forward to `main`
@@ -59,10 +59,13 @@ to the game, all on one HTTPS origin.
 
 ```json
 {
-  "backend": "custom",
+  "backend": "firebase",
   "firebaseImage": ""
 }
 ```
+
+Production currently selects `firebase`, so `https://ntnucampus.duckdns.org`
+serves the AI Studio frontend.
 
 - `custom` builds `Dockerfile.game`.
 - `firebase` builds `Dockerfile.game.firebase` from `firebase-game/`, or uses
