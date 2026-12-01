@@ -288,6 +288,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         items: [
           'Opening a dialogue, Quick Hi, or sending a message clears that NPC’s bulk plan and opens a 45-second live window.',
           'A Spark Thought action also clears the NPC’s bulk plan and opens a 30-second live window, so the player’s thought is not overwritten by the background director (integrated from feat/npc-ai `9c82c38`).',
+          'Closing the chat, switching NPCs, or sending a new message aborts the in-flight stream, so a closed panel cannot release or re-enter the conversation late (integrated from feat/npc-ai `237aad8`).',
           'AI-authored will and thought persist through arrival and state changes.',
         ],
       },
@@ -309,6 +310,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: '164381a', subject: 'Keep the NPC clock and live interaction window aligned' },
       { sha: '15de8d5', subject: 'Harden the AI director: retries, validation, and narrative persistence' },
       { sha: '19cbc56', subject: 'Let player-sparked thoughts preempt the AI director' },
+      { sha: 'HEAD', subject: 'Abort in-flight NPC streams when closing or switching chat' },
     ],
   },
   {

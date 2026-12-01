@@ -48,6 +48,7 @@ export interface NpcConversationParams {
 export interface NpcStreamHandlers {
   onDelta?: (field: 'replyNo' | 'replyEn', text: string) => void;
   onQueued?: (position: number) => void;
+  signal?: AbortSignal;
 }
 
 export async function fetchGemmaHealth(): Promise<GemmaHealthStatus> {
@@ -173,6 +174,7 @@ export async function requestNpcGemmaConversationStream(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(buildNpcPayload(params)),
+      signal: handlers.signal,
     });
     if (!res.ok) {
       let error = `Request failed (${res.status})`;
@@ -272,6 +274,9 @@ export async function requestNpcGemmaConversationStream(
       result: streamState.done.result,
     };
   } catch (err) {
+    if (handlers.signal?.aborted) {
+      return { ok: false, error: 'NPC conversation cancelled.', code: 'ABORTED' };
+    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Network error calling the NPC AI',

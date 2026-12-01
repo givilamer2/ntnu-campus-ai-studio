@@ -103,9 +103,13 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
   const [activeSubPanel, setActiveSubPanel] = useState<'none' | 'gifts' | 'date'>('none');
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
 
   // Reset inline conversation cleanly whenever switching to a different NPC in-world
   useEffect(() => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    setSending(false);
     const introNo = npc.speechNo || '';
     const introEn = npc.speechEn || '';
     setMessages(
@@ -128,6 +132,10 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
       'You look great today 😉',
     ]);
   }, [npc.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => () => {
+    streamAbortRef.current?.abort();
+  }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -179,6 +187,10 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
         text: (m.textEn || m.textNo).slice(0, 55),
       }));
 
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
     const npcBubbleId = `n_${Date.now()}`;
     setMessages((prev) => [
       ...prev,
@@ -199,7 +211,9 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
         history: compactHistory,
       },
       {
+        signal: controller.signal,
         onDelta: (field, deltaText) => {
+          if (streamAbortRef.current !== controller || controller.signal.aborted) return;
           setErrorMsg(null);
           setMessages((prev) =>
             prev.map((m) =>
@@ -218,6 +232,8 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
     );
 
     const elapsedMs = Math.round(performance.now() - t0);
+    if (streamAbortRef.current !== controller || controller.signal.aborted) return;
+    streamAbortRef.current = null;
     setSending(false);
 
     if (!res.ok || !res.result) {
@@ -301,6 +317,12 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
     Engaged: 'bg-amber-500 text-slate-950',
   };
 
+  const handleClose = () => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    onClose();
+  };
+
   return (
     <div
       data-testid="in-game-npc-chat"
@@ -345,7 +367,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close NPC chat"
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
           >
@@ -453,7 +475,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
           disabled={!canWooHoo}
           onClick={() => {
             onTriggerWooHoo(npc.id, npc.name);
-            onClose();
+            handleClose();
           }}
           title={canWooHoo ? 'Private intimate cabin time (Sims-style WooHoo)' : 'Build 65%+ Romance or Dating tier first'}
           className={`ml-auto flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold transition ${
