@@ -1227,3 +1227,27 @@ test('weather changes keep a valid AI plan narrative instead of scripted thought
   assert.equal(npc.currentWillNo, plan.willNo);
   assert.ok(npc.thoughtTimer >= 120);
 });
+
+test('sparkNpcThought clears a bulk plan and starts a live-interaction window', () => {
+  const sim = createInitialSimulation(654);
+  const npc = sim.npcs[24];
+  const plan: NpcAiPlan = {
+    intent: 'study',
+    targetEntityId: 'bldg_ankeret',
+    willNo: 'AI-vil: studere',
+    willEn: 'AI will: study',
+    thoughtNo: 'AI-tanke: lese',
+    thoughtEn: 'AI thought: read',
+    durationSec: 120,
+    expiresAt: Date.now() + 60_000,
+    generatedAt: Date.now(),
+    source: 'bulk',
+  };
+  npc.aiPlan = plan;
+  npc.aiInteractionUntil = 0;
+  const before = Date.now();
+  const ok = sparkNpcThought(sim, npc.id, 'Spillerens tanke', 'Player thought', 'Inspirert');
+  assert.equal(ok, true);
+  assert.equal(npc.aiPlan, null);
+  assert.ok((npc.aiInteractionUntil ?? 0) >= before + 29_000);
+});

@@ -73,7 +73,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     ],
     commits: [
       { sha: 'b0d3955', subject: 'Clear campus vehicle lanes and fix campus interaction spots' },
-      { sha: 'HEAD', subject: 'Fix vehicle exit bounds and summoned car heading' },
+      { sha: 'e9dcd95', subject: 'Fix vehicle exit bounds and summoned car heading' },
     ],
   },
   {
@@ -183,6 +183,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         heading: 'Live interaction wins',
         items: [
           'Opening a dialogue, Quick Hi, or sending a message clears that NPC’s bulk plan and opens a 45-second live window.',
+          'A Spark Thought action also clears the NPC’s bulk plan and opens a 30-second live window, so the player’s thought is not overwritten by the background director (integrated from feat/npc-ai `9c82c38`).',
           'AI-authored will and thought persist through arrival and state changes.',
         ],
       },
@@ -203,6 +204,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: 'e71a7d4', subject: 'Keep AI-authored will, thought, and social voice through state changes' },
       { sha: '164381a', subject: 'Keep the NPC clock and live interaction window aligned' },
       { sha: '15de8d5', subject: 'Harden the AI director: retries, validation, and narrative persistence' },
+      { sha: 'HEAD', subject: 'Let player-sparked thoughts preempt the AI director' },
     ],
   },
   {

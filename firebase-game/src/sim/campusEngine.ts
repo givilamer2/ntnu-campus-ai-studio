@@ -2217,6 +2217,9 @@ export function sparkNpcThought(
   const cleanEn = (thoughtEnInput.trim() || thoughtNoInput.trim()).slice(0, 80);
   if (!cleanNo) return false;
 
+  // A direct player action wins over the background director for a short window.
+  npc.aiPlan = null;
+  npc.aiInteractionUntil = Math.max(npc.aiInteractionUntil ?? 0, Date.now() + 30_000);
   npc.thoughtNo = cleanNo;
   npc.thoughtEn = cleanEn;
   npc.thoughtTimer = 22;
