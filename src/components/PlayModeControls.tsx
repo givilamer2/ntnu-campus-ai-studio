@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Coins,
   FastForward,
   Feather,
   Hammer,
@@ -29,7 +28,6 @@ interface PlayModeControlsProps {
   onSendChat: (msg: string, audioDataUrl?: string | null, audioDurationMs?: number) => void;
   onChatFocusChange?: (focused: boolean) => void;
   nearbyNpcName?: string | null;
-  playerNok?: number;
   themeTokens: CampusThemeTokens;
 }
 
@@ -54,7 +52,6 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
   onSendChat,
   onChatFocusChange,
   nearbyNpcName,
-  playerNok,
   themeTokens,
 }) => {
   const heldBuildItem = player.heldBuildItem || null;
@@ -115,7 +112,7 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
       )}
 
       {/* Classic Club Penguin Glossy Blue Bottom Bar */}
-      <div className="cp-dock-bar pointer-events-auto flex w-[300px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2.5 py-1 flex-wrap sm:w-[500px]">
+      <div className="cp-dock-bar pointer-events-auto flex w-[270px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2 py-1 flex-wrap sm:w-[440px]">
         <CampusChatBox
           chats={chats}
           localPlayerId={player.playerId}
@@ -132,16 +129,6 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
           }
           themeTokens={themeTokens}
         />
-
-        {typeof playerNok === 'number' && (
-          <span
-            data-testid="hud-nok-wallet"
-            className="cp-btn-yellow flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-display font-bold whitespace-nowrap"
-          >
-            <Coins className="w-3.5 h-3.5" />
-            <span>{playerNok} kr</span>
-          </span>
-        )}
 
         {/* God Mode Hand Builder (only if Golden Dumpling unlocked) */}
         {player.godModeActive && (

@@ -2463,7 +2463,6 @@ export function CampusGame() {
                       }
                     }}
                     nearbyNpcName={nearbyNpcName}
-                    playerNok={gameplay.nok}
                     themeTokens={themeTokens}
                   />
 
