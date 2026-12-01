@@ -32,6 +32,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'gameplay-store-hardening',
+    date: '2026-12-01',
+    title: 'Corrupt saved gameplay no longer breaks the game',
+    source: 'mission',
+    request:
+      'Validate and normalise the persisted gameplay blob so a corrupt or hand-edited save cannot throw in sales, tycoon, or tuning code.',
+    groups: [
+      {
+        heading: 'Load path',
+        items: [
+          '`loadGameplayState` now parses `unknown`, rejects non-object blobs, and deep-normalises every field instead of shallow-merging.',
+          'Vending machines: null entries are skipped, partial machines merge by id over defaults, and slots, products, upgrades, recent sales, stock, prices, cash, revenue, and coordinates are validated and clamped.',
+          'Car tuning levels/enums and mini-game records fall back to defaults when corrupt; inventory, unlocks, romances, delivery, date, Gemini usage, and top-level numbers are normalised too.',
+          'An active delivery only resumes when its route id still exists; otherwise it is dropped cleanly.',
+          'Storage access is wrapped, so blocked or private `localStorage` cannot crash the load.',
+        ],
+      },
+      {
+        heading: 'Tests',
+        items: [
+          'New test feeds a corrupt/partial blob (null machines, bad tuning, null mini-game, invalid arrays) and asserts load succeeds, then `simulateVendingSaleTick` runs without throwing.',
+          'Firebase sim + gameplay now 49/49. Integrated from feat/backend (`0901640`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Normalise corrupt persisted gameplay state on load' },
+    ],
+  },
+  {
     id: 'guest-avatar-cleanup',
     date: '2026-12-01',
     title: 'No leftover guest avatar after signing in',
@@ -57,7 +87,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Retire the stale guest avatar on account sign-in' },
+      { sha: 'ebc8ead', subject: 'Retire the stale guest avatar on account sign-in' },
     ],
   },
   {

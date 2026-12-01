@@ -23,6 +23,7 @@ import {
   createInitialGameplayState,
   getVendingDemandMultiplier,
   getVendingMaxCapacity,
+  loadGameplayState,
   recordMiniGameResult,
   simulateVendingSaleTick,
   startDeliveryContract,
@@ -274,6 +275,56 @@ test('gameplayStore: vending sales, upgrades, romance tiers, deliveries, and arc
   // NOK & XP leveling
   state = addNokAndXp(state, 100, 300);
   assert.ok(state.level >= 2);
+});
+
+test('gameplayStore: corrupt persisted state is normalised instead of crashing', () => {
+  const corrupt = {
+    nok: 123,
+    vendingMachines: [
+      null,
+      {
+        id: 'vending_nmk',
+        owned: 'yes',
+        slots: [null, { productId: 'not-a-product', stock: 'many', priceNok: -5 }],
+        upgrades: ['chiller', 'not-an-upgrade'],
+        recentSales: [null, { timeLabel: 5, buyer: 'Test', item: 'Solo', nok: 'free' }],
+      },
+    ],
+    carTuning: { name: 5, spoiler: 'rocket', engineLevel: 'max', turboLevel: 99 },
+    miniGames: {
+      barista_catch: null,
+      fjord_surfer: { highScore: 'x', plays: -2, medal: 'Diamond' },
+    },
+    inventory: { solo_soda: 'many', roses: 3 },
+    unlockedSpoilers: ['none', 'rocket'],
+    romances: { npc_1: null, npc_2: { affinity: 'x', tier: 'Best' } },
+    activeDelivery: { route: null },
+    activeDate: { npcId: 5 },
+    geminiUsage: { calls: 'x', ecoMode: 'max' },
+  };
+  const storage = {
+    getItem: () => JSON.stringify(corrupt),
+  } as Pick<Storage, 'getItem'>;
+
+  const loaded = loadGameplayState('corrupt-test', storage);
+  assert.equal(loaded.nok, 123);
+  assert.ok(loaded.vendingMachines.every((machine) => machine && machine.slots.length === 4));
+  assert.equal(loaded.vendingMachines[0].id, 'vending_ankeret');
+  assert.equal(loaded.vendingMachines[1].id, 'vending_nmk');
+  assert.deepEqual(loaded.vendingMachines[1].upgrades, ['chiller']);
+  assert.equal(loaded.carTuning.name, DEFAULT_CAR_TUNING.name);
+  assert.equal(loaded.carTuning.engineLevel, DEFAULT_CAR_TUNING.engineLevel);
+  assert.equal(loaded.miniGames.barista_catch.highScore, 0);
+  assert.equal(loaded.miniGames.fjord_surfer.medal, 'None');
+  assert.equal(loaded.inventory.solo_soda, 2);
+  assert.equal(loaded.inventory.roses, 3);
+  assert.deepEqual(loaded.unlockedSpoilers, ['none']);
+  assert.equal(loaded.romances.npc_2.affinity, 10);
+  assert.equal(loaded.romances.npc_2.tier, 'Stranger');
+  assert.equal(loaded.activeDelivery, null);
+  assert.equal(loaded.activeDate, null);
+  assert.equal(loaded.geminiUsage.ecoMode, 'flash-lite');
+  assert.doesNotThrow(() => simulateVendingSaleTick(loaded, '12:00', 'Test'));
 });
 
 test('npcBackstories: all 36 NPCs have unique backstories and all 16 MBTI types have voice hints', () => {

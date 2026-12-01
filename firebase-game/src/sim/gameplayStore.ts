@@ -636,24 +636,351 @@ export function recordMiniGameResult(
   };
 }
 
-export function loadGameplayState(storageKey: string): CampusGameplayState {
-  const fallback = createInitialGameplayState();
-  if (typeof window === 'undefined') return fallback;
+const SPOILERS: readonly SpoilerStyle[] = ['none', 'lip', 'gt_wing', 'rally'];
+const UNDERGLOWS: readonly UnderglowColor[] = [
+  'none',
+  'cyan',
+  'magenta',
+  'gold',
+  'emerald',
+  'red',
+];
+const RIMS: readonly RimStyle[] = ['stock', 'alloy', 'gold_mesh', 'chrome_deep'];
+const ROOF_MODS: readonly RoofModStyle[] = ['none', 'hood_scoop', 'roof_rack', 'taxi_sign'];
+const MINI_GAME_IDS: readonly MiniGameId[] = [
+  'barista_catch',
+  'fjord_surfer',
+  'waffletron',
+  'snowball_toss',
+];
+const MEDALS: readonly MiniGameRecord['medal'][] = ['None', 'Bronze', 'Silver', 'Gold'];
+const ROMANCE_TIERS: readonly RomanceTier[] = [
+  'Stranger',
+  'Friend',
+  'Crush',
+  'Dating',
+  'Partner',
+  'Engaged',
+];
+const VENDING_PRODUCT_IDS = VENDING_PRODUCTS.map((product) => product.id);
+const VENDING_UPGRADE_IDS = VENDING_UPGRADES.map((upgrade) => upgrade.id);
+const GIFT_IDS = SHOP_ITEMS.map((item) => item.id);
+const DATE_VENUE_IDS = DATE_VENUES.map((venue) => venue.id);
+
+function getSafeStorage(
+  storage?: Pick<Storage, 'getItem'> | null,
+): Pick<Storage, 'getItem'> | null {
+  if (storage) return storage;
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(`ntnu_campus_gameplay_v2_${storageKey}`);
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readString(value: unknown, fallback: string, maxLength: number): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  return (trimmed || fallback).slice(0, maxLength);
+}
+
+function readNumber(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function readInt(value: unknown, fallback: number, min: number, max: number): number {
+  return Math.round(readNumber(value, fallback, min, max));
+}
+
+function readBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function readEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+function readEnumArray<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fallback: readonly T[],
+): T[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const result = Array.from(
+    new Set(
+      value.filter(
+        (entry): entry is T =>
+          typeof entry === 'string' && (allowed as readonly string[]).includes(entry),
+      ),
+    ),
+  );
+  return result.length > 0 ? result : [...fallback];
+}
+
+function readStringArray(
+  value: unknown,
+  fallback: readonly string[],
+  maxItems: number,
+  maxLength: number,
+): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const result = Array.from(
+    new Set(
+      value
+        .filter((entry): entry is string => typeof entry === 'string')
+        .map((entry) => entry.trim().slice(0, maxLength))
+        .filter(Boolean)
+        .slice(0, maxItems),
+    ),
+  );
+  return result.length > 0 ? result : [...fallback];
+}
+
+function normalizeInventory(
+  raw: unknown,
+  fallback: Record<GiftItemId, number>,
+): Record<GiftItemId, number> {
+  const source = isRecord(raw) ? raw : {};
+  const result = { ...fallback };
+  for (const id of GIFT_IDS) {
+    result[id] = readInt(source[id], fallback[id], 0, 9_999);
+  }
+  return result;
+}
+
+function normalizeVendingSlot(raw: unknown, fallback: VendingSlotState): VendingSlotState {
+  const source = isRecord(raw) ? raw : {};
+  return {
+    productId: readEnum(source.productId, VENDING_PRODUCT_IDS, fallback.productId),
+    stock: readInt(source.stock, fallback.stock, 0, 9_999),
+    priceNok: readInt(source.priceNok, fallback.priceNok, 0, 99_999),
+    soldCount: readInt(source.soldCount, fallback.soldCount, 0, 9_999_999),
+  };
+}
+
+function normalizeVendingMachines(raw: unknown): VendingMachineUnit[] {
+  const defaults = createInitialVendingMachines();
+  if (!Array.isArray(raw)) return defaults;
+  const byId = new Map(defaults.map((machine) => [machine.id, machine]));
+
+  for (let i = 0; i < raw.length && i < defaults.length; i++) {
+    const source = raw[i];
+    if (!isRecord(source)) continue;
+    const base = defaults.find((machine) => machine.id === source.id) ?? defaults[i];
+    const slotSource = Array.isArray(source.slots) ? source.slots : null;
+    const slots = base.slots.map((slot, index) =>
+      normalizeVendingSlot(slotSource?.[index], slot),
+    );
+    const upgrades = Array.isArray(source.upgrades)
+      ? Array.from(
+          new Set(
+            source.upgrades.filter(
+              (upgrade): upgrade is VendingUpgradeId =>
+                typeof upgrade === 'string' &&
+                (VENDING_UPGRADE_IDS as readonly string[]).includes(upgrade),
+            ),
+          ),
+        )
+      : base.upgrades;
+    const recentSales = Array.isArray(source.recentSales)
+      ? source.recentSales
+          .slice(0, 10)
+          .map((sale) => {
+            if (!isRecord(sale)) return null;
+            return {
+              timeLabel: readString(sale.timeLabel, '', 16),
+              buyer: readString(sale.buyer, '', 48),
+              item: readString(sale.item, '', 80),
+              nok: readInt(sale.nok, 0, 0, 99_999),
+            };
+          })
+          .filter(
+            (sale): sale is { timeLabel: string; buyer: string; item: string; nok: number } =>
+              Boolean(sale),
+          )
+      : base.recentSales;
+
+    byId.set(base.id, {
+      ...base,
+      label: readString(source.label, base.label, 80),
+      location: readString(source.location, base.location, 120),
+      x: readNumber(source.x, base.x, -130, 130),
+      z: readNumber(source.z, base.z, -130, 130),
+      owned: readBoolean(source.owned, base.owned),
+      purchasePriceNok: readInt(source.purchasePriceNok, base.purchasePriceNok, 0, 9_999_999),
+      footTrafficMult: readNumber(source.footTrafficMult, base.footTrafficMult, 0, 10),
+      cashboxNok: readInt(source.cashboxNok, base.cashboxNok, 0, 999_999_999),
+      totalRevenueNok: readInt(source.totalRevenueNok, base.totalRevenueNok, 0, 999_999_999),
+      slots,
+      upgrades,
+      recentSales,
+    });
+  }
+
+  return defaults.map((machine) => byId.get(machine.id) ?? machine);
+}
+
+function normalizeCarTuning(raw: unknown): CarTuningConfig {
+  const source = isRecord(raw) ? raw : {};
+  return {
+    name: readString(source.name, DEFAULT_CAR_TUNING.name, 60),
+    paintColor: readString(source.paintColor, DEFAULT_CAR_TUNING.paintColor, 24),
+    spoiler: readEnum(source.spoiler, SPOILERS, DEFAULT_CAR_TUNING.spoiler),
+    underglow: readEnum(source.underglow, UNDERGLOWS, DEFAULT_CAR_TUNING.underglow),
+    rims: readEnum(source.rims, RIMS, DEFAULT_CAR_TUNING.rims),
+    roofMod: readEnum(source.roofMod, ROOF_MODS, DEFAULT_CAR_TUNING.roofMod),
+    engineLevel: readInt(source.engineLevel, DEFAULT_CAR_TUNING.engineLevel, 1, 4),
+    turboLevel: readInt(source.turboLevel, DEFAULT_CAR_TUNING.turboLevel, 0, 3),
+    tiresLevel: readInt(source.tiresLevel, DEFAULT_CAR_TUNING.tiresLevel, 1, 3),
+    brakesLevel: readInt(source.brakesLevel, DEFAULT_CAR_TUNING.brakesLevel, 1, 3),
+    nitrousLevel: readInt(source.nitrousLevel, DEFAULT_CAR_TUNING.nitrousLevel, 0, 3),
+  };
+}
+
+function normalizeMiniGames(
+  raw: unknown,
+  fallback: Record<MiniGameId, MiniGameRecord>,
+): Record<MiniGameId, MiniGameRecord> {
+  const source = isRecord(raw) ? raw : {};
+  const result = {} as Record<MiniGameId, MiniGameRecord>;
+  for (const id of MINI_GAME_IDS) {
+    const entry = isRecord(source[id]) ? source[id] : {};
+    result[id] = {
+      highScore: readInt(entry.highScore, fallback[id].highScore, 0, 9_999_999),
+      plays: readInt(entry.plays, fallback[id].plays, 0, 9_999_999),
+      totalNokEarned: readInt(entry.totalNokEarned, fallback[id].totalNokEarned, 0, 999_999_999),
+      medal: readEnum(entry.medal, MEDALS, fallback[id].medal),
+    };
+  }
+  return result;
+}
+
+function normalizeGeminiUsage(
+  raw: unknown,
+  fallback: GeminiTokenUsageStats,
+): GeminiTokenUsageStats {
+  const source = isRecord(raw) ? raw : {};
+  return {
+    calls: readInt(source.calls, fallback.calls, 0, 9_999_999),
+    promptTokens: readInt(source.promptTokens, fallback.promptTokens, 0, 999_999_999),
+    outputTokens: readInt(source.outputTokens, fallback.outputTokens, 0, 999_999_999),
+    cacheHits: readInt(source.cacheHits, fallback.cacheHits, 0, 9_999_999),
+    ecoMode: readEnum(source.ecoMode, ['flash-lite', 'hydrogen'] as const, fallback.ecoMode),
+  };
+}
+
+function normalizeRomances(raw: unknown): Record<string, NpcRomanceRecord> {
+  if (!isRecord(raw)) return {};
+  const result: Record<string, NpcRomanceRecord> = {};
+  for (const [key, value] of Object.entries(raw).slice(0, 200)) {
+    if (!key || key.length > 80 || !isRecord(value)) continue;
+    const npcId = readString(value.npcId, key, 80);
+    if (!npcId) continue;
+    result[npcId] = {
+      npcId,
+      affinity: readInt(value.affinity, 10, 0, 100),
+      romance: readInt(value.romance, 0, 0, 100),
+      tier: readEnum(value.tier, ROMANCE_TIERS, 'Stranger'),
+      datesCompleted: readInt(value.datesCompleted, 0, 0, 9_999),
+      giftsGiven: readInt(value.giftsGiven, 0, 0, 9_999),
+      woohooCount: readInt(value.woohooCount, 0, 0, 9_999),
+      lastTalkAtMs: readNumber(value.lastTalkAtMs, 0, 0, Number.MAX_SAFE_INTEGER),
+    };
+  }
+  return result;
+}
+
+function normalizeActiveDelivery(raw: unknown): ActiveDeliveryState | null {
+  if (!isRecord(raw)) return null;
+  const routeRaw = isRecord(raw.route) ? raw.route : null;
+  if (!routeRaw) return null;
+  const route = CAMPUS_DELIVERY_ROUTES.find((candidate) => candidate.id === routeRaw.id);
+  if (!route) return null;
+  return {
+    route,
+    phase: readEnum(raw.phase, ['to_pickup', 'to_dropoff'] as const, 'to_pickup'),
+    timeRemainingSec: readNumber(raw.timeRemainingSec, route.timeLimitSec, 0, 3_600),
+    integrity: readNumber(raw.integrity, 100, 0, 100),
+    startedAtMs: readNumber(raw.startedAtMs, Date.now(), 0, Number.MAX_SAFE_INTEGER),
+  };
+}
+
+function normalizeActiveDate(raw: unknown): ActiveDateSession | null {
+  if (!isRecord(raw)) return null;
+  const npcId = readString(raw.npcId, '', 80);
+  if (!npcId) return null;
+  return {
+    npcId,
+    npcName: readString(raw.npcName, 'Campus Crush', 48),
+    venueId: readEnum(raw.venueId, DATE_VENUE_IDS, DATE_VENUE_IDS[0]),
+    chemistry: readInt(raw.chemistry, 50, 0, 100),
+    step: readInt(raw.step, 0, 0, 3),
+    completed: readBoolean(raw.completed, false),
+  };
+}
+
+export function loadGameplayState(
+  storageKey: string,
+  storage?: Pick<Storage, 'getItem'> | null,
+): CampusGameplayState {
+  const fallback = createInitialGameplayState();
+  const store = getSafeStorage(storage);
+  if (!store) return fallback;
+  try {
+    const raw = store.getItem(`ntnu_campus_gameplay_v2_${storageKey}`);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<CampusGameplayState>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRecord(parsed)) return fallback;
     return {
-      ...fallback,
-      ...parsed,
-      inventory: { ...fallback.inventory, ...(parsed.inventory || {}) },
-      carTuning: { ...fallback.carTuning, ...(parsed.carTuning || {}) },
-      miniGames: { ...fallback.miniGames, ...(parsed.miniGames || {}) },
-      geminiUsage: { ...fallback.geminiUsage, ...(parsed.geminiUsage || {}) },
-      vendingMachines:
-        Array.isArray(parsed.vendingMachines) && parsed.vendingMachines.length > 0
-          ? parsed.vendingMachines
-          : fallback.vendingMachines,
+      nok: readInt(parsed.nok, fallback.nok, 0, 999_999_999),
+      totalEarnedNok: readInt(parsed.totalEarnedNok, fallback.totalEarnedNok, 0, 999_999_999),
+      xp: readInt(parsed.xp, fallback.xp, 0, 999_999_999),
+      level: readInt(parsed.level, fallback.level, 1, 99_999),
+      inventory: normalizeInventory(parsed.inventory, fallback.inventory),
+      vendingMachines: normalizeVendingMachines(parsed.vendingMachines),
+      carTuning: normalizeCarTuning(parsed.carTuning),
+      unlockedColors: readStringArray(parsed.unlockedColors, fallback.unlockedColors, 60, 24),
+      unlockedSpoilers: readEnumArray(
+        parsed.unlockedSpoilers,
+        SPOILERS,
+        fallback.unlockedSpoilers,
+      ),
+      unlockedUnderglows: readEnumArray(
+        parsed.unlockedUnderglows,
+        UNDERGLOWS,
+        fallback.unlockedUnderglows,
+      ),
+      unlockedRims: readEnumArray(parsed.unlockedRims, RIMS, fallback.unlockedRims),
+      unlockedRoofMods: readEnumArray(
+        parsed.unlockedRoofMods,
+        ROOF_MODS,
+        fallback.unlockedRoofMods,
+      ),
+      activeDelivery: normalizeActiveDelivery(parsed.activeDelivery),
+      deliveriesCompleted: readInt(
+        parsed.deliveriesCompleted,
+        fallback.deliveriesCompleted,
+        0,
+        999_999,
+      ),
+      romances: normalizeRomances(parsed.romances),
+      activeDate: normalizeActiveDate(parsed.activeDate),
+      miniGames: normalizeMiniGames(parsed.miniGames, fallback.miniGames),
+      geminiUsage: normalizeGeminiUsage(parsed.geminiUsage, fallback.geminiUsage),
+      afterglowUntilMs: readNumber(
+        parsed.afterglowUntilMs,
+        fallback.afterglowUntilMs,
+        0,
+        Number.MAX_SAFE_INTEGER,
+      ),
     };
   } catch {
     return fallback;
