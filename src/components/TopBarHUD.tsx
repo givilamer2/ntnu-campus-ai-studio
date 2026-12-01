@@ -288,7 +288,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 onClick={() => setMobileStatsOpen((open) => !open)}
                 aria-label="Toggle character needs"
                 aria-expanded={mobileStatsOpen}
-                className="cp-btn-ice ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full p-0 sm:hidden"
+                className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-[#004A94] bg-[#D6EEFF] p-0 text-[#072B52] sm:hidden"
               >
                 <ChevronDown
                   className={`h-3 w-3 transition-transform ${mobileStatsOpen ? 'rotate-180' : ''}`}
@@ -583,6 +583,52 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                     <Users className="h-3.5 w-3.5" />
                     Friends & inbox
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      onToggleStories();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Journal & guestbook
+                  </button>
+                  {isAdmin && onOpenAdminPanel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        onOpenAdminPanel();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    >
+                      <Shield className="h-3.5 w-3.5" />
+                      Admin control
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      onOpenAuthModal();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                  >
+                    {userDisplayName ? <UserCheck className="h-3.5 w-3.5" /> : <LogIn className="h-3.5 w-3.5" />}
+                    {userDisplayName ? 'Account' : 'Sign in'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      onToggleZen();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                  >
+                    <EyeOff className="h-3.5 w-3.5" />
+                    Hide HUD
+                  </button>
                 </div>
               )}
             </div>
@@ -611,6 +657,70 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               <Gamepad2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{localPlayer ? `Play ${playerFirstName}` : 'Play Mode'}</span>
             </button>
+
+            <div ref={mobileActionsRef} className="relative sm:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileActionsOpen((open) => !open)}
+                aria-label="More campus actions"
+                aria-expanded={mobileActionsOpen}
+                className={`flex items-center justify-center rounded-full p-2 transition-all ${
+                  mobileActionsOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
+                }`}
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
+              {mobileActionsOpen && (
+                <div className="cp-card absolute right-0 top-full z-30 mt-2 w-44 rounded-2xl p-1.5 text-[#072B52]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      onToggleStories();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Journal & guestbook
+                  </button>
+                  {isAdmin && onOpenAdminPanel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        onOpenAdminPanel();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                    >
+                      <Shield className="h-3.5 w-3.5" />
+                      Admin control
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      onOpenAuthModal();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                  >
+                    {userDisplayName ? <UserCheck className="h-3.5 w-3.5" /> : <LogIn className="h-3.5 w-3.5" />}
+                    {userDisplayName ? 'Account' : 'Sign in'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      onToggleZen();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold hover:bg-[#D6EEFF]"
+                  >
+                    <EyeOff className="h-3.5 w-3.5" />
+                    Hide HUD
+                  </button>
+                </div>
+              )}
+            </div>
           </>
         )}
 
@@ -620,7 +730,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           aria-label="Toggle campus journal and guestbook"
           aria-pressed={storiesOpen}
           title="Campus Journal & Guestbook"
-          className={`flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`hidden items-center gap-1 px-2 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 sm:flex ${
             storiesOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
           }`}
         >
@@ -634,7 +744,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             onClick={onOpenAdminPanel}
             aria-label="Open Admin Control Center"
             title="Admin Control Center"
-            className="cp-btn-yellow flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            className="cp-btn-yellow hidden items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 sm:flex"
           >
             <Shield className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Admin</span>
@@ -646,7 +756,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             type="button"
             onClick={onOpenAuthModal}
             aria-label={`Account: ${userDisplayName}`}
-            className="cp-btn-ice flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            className="cp-btn-ice hidden items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 sm:flex"
           >
             <UserCheck className="w-3 h-3 text-[#0074D9]" />
             <span className="max-w-[72px] truncate hidden sm:inline">{userDisplayName}</span>
@@ -657,7 +767,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             onClick={onOpenAuthModal}
             aria-label="Sign in or create account"
             title="Sign in or create account"
-            className="cp-btn-ice flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            className="cp-btn-ice hidden items-center gap-1 px-2 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 sm:flex"
           >
             <LogIn className="w-3.5 h-3.5 text-[#0074D9]" />
             <span className="hidden 2xl:inline">Sign In</span>
@@ -669,7 +779,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           onClick={onToggleZen}
           aria-label="Hide HUD"
           title="Hide HUD [H]"
-          className="cp-btn-ice flex items-center justify-center p-1.5 rounded-full cursor-pointer shrink-0"
+          className="cp-btn-ice hidden items-center justify-center p-1.5 rounded-full cursor-pointer shrink-0 sm:flex"
         >
           <EyeOff className="w-3.5 h-3.5" />
         </button>

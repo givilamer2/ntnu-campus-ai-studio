@@ -115,7 +115,7 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
       )}
 
       {/* Classic Club Penguin Glossy Blue Bottom Bar */}
-      <div className="cp-dock-bar pointer-events-auto flex w-[500px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2.5 py-1 flex-wrap">
+      <div className="cp-dock-bar pointer-events-auto flex w-[300px] max-w-[calc(100vw-16px)] items-center justify-center gap-1.5 rounded-full px-2.5 py-1 flex-wrap sm:w-[500px]">
         <CampusChatBox
           chats={chats}
           localPlayerId={player.playerId}
@@ -124,6 +124,7 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
           modalBlocking={modalBlocking}
           canQuickEmote={true}
           docked
+          alwaysShowInput
           placeholder={
             nearbyNpcName
               ? `Chat with ${nearbyNpcName} [Enter]...`
