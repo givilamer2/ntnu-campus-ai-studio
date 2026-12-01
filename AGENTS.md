@@ -12,7 +12,7 @@
 
 ## Protocol
 - One owner per file. Do not edit outside your globs; report cross-lane needs.
-- Worker notifications: `steer` only to the integrator. Integrator buffers 2–3 units or one batch before integrating.
+- Worker notifications: `steer` to the integrator. If it is idle and rejects the steer, use `auto` **once** to wake it, then steer. Never `queue`. The integrator buffers 2–3 units or one batch before integrating.
 - Integrator has full autonomy: integrate, deploy playable batches, verify live. No upward reports.
 - Coordinator assigns user-driven tasks to lanes.
 - No worker↔worker messages.
