@@ -50,6 +50,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'The game image revalidates `sw.js`, `registerSW.js`, and the web manifest, so a new deploy is picked up immediately instead of after a stale service-worker cache.',
           'Signing in mid-session now hands the guest character to the new account (`pl_acct_*`), instead of leaving a guest-owned player the backend refuses to update; the adoption decision is unit-tested.',
           'Production now selects the self-hosted backend (`config/game-backend.json` → `custom`), so the release image is the root client with our own API.',
+          'Live document subscriptions re-query after a WebSocket reconnect, so changes missed while offline arrive immediately instead of on the next unrelated update.',
         ],
       },
       {
@@ -65,7 +66,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: 'ac04629', subject: 'Inject GIT_SHA into the custom game image' },
       { sha: '3811e2d', subject: 'Revalidate PWA entry files in the game image' },
       { sha: '5a1e5cc', subject: 'Adopt the guest character when a player signs in' },
-      { sha: 'HEAD', subject: 'Switch production to the self-hosted backend' },
+      { sha: '088494d', subject: 'Switch production to the self-hosted backend' },
+      { sha: 'HEAD', subject: 'Refresh live subscriptions after a WebSocket reconnect' },
     ],
   },
   {

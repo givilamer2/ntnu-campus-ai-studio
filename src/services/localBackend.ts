@@ -74,6 +74,8 @@ interface Subscription {
   query: DocQuery;
   listener: DocListener;
   lastSerialized: string;
+  refreshing: boolean;
+  dirty: boolean;
 }
 
 function readStoredToken(): string | null {
@@ -506,7 +508,13 @@ class LocalBackend {
    * again whenever a matching document changes, mirroring onSnapshot.
    */
   subscribe(query: DocQuery, listener: DocListener): () => void {
-    const sub: Subscription = { query, listener, lastSerialized: '' };
+    const sub: Subscription = {
+      query,
+      listener,
+      lastSerialized: '',
+      refreshing: false,
+      dirty: false,
+    };
     this.subscriptions.add(sub);
     const socket = this.socket;
     if (socket && socket.readyState === WebSocket.OPEN) {
@@ -519,6 +527,11 @@ class LocalBackend {
   }
 
   private async refreshSubscription(sub: Subscription): Promise<void> {
+    if (sub.refreshing) {
+      sub.dirty = true;
+      return;
+    }
+    sub.refreshing = true;
     try {
       const docs = await this.queryDocs(sub.query);
       const serialized = JSON.stringify(docs);
@@ -526,7 +539,13 @@ class LocalBackend {
       sub.lastSerialized = serialized;
       if (this.subscriptions.has(sub)) sub.listener(docs);
     } catch {
-      // Transient failures are retried on the next change notification.
+      // Transient failures are retried on the next change notification or reconnect.
+    } finally {
+      sub.refreshing = false;
+      if (sub.dirty) {
+        sub.dirty = false;
+        if (this.subscriptions.has(sub)) void this.refreshSubscription(sub);
+      }
     }
   }
 
@@ -552,6 +571,8 @@ class LocalBackend {
       if (collections.length > 0) {
         socket.send(JSON.stringify({ type: 'subscribe', collections }));
       }
+      // The socket does not replay changes missed while it was offline.
+      for (const sub of this.subscriptions) void this.refreshSubscription(sub);
       // A reconnecting banned session is still holding a token locally.
       if (this.token) void this.refreshUser().catch(() => {});
     };
