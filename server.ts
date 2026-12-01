@@ -330,8 +330,6 @@ async function startServer() {
           dialect: cleanStr(n.dialect, 60),
           lifeDetail: cleanStr(n.lifeDetail, 140),
           signatureTopic: cleanStr(n.signatureTopic, 100),
-          backstory: cleanStr(n.backstory, 260),
-          quirk: cleanStr(n.quirk, 140),
           x: readCampusNumber(n.x, 0, -500, 500),
           z: readCampusNumber(n.z, 0, -500, 500),
           needs: {

@@ -106,8 +106,6 @@ export interface NpcPlanInput {
     dialect?: string;
     lifeDetail?: string;
     signatureTopic?: string;
-    backstory?: string;
-    quirk?: string;
     x: number;
     z: number;
     needs: {
@@ -580,8 +578,9 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
     'At night (22:00–07:00), most NPCs should use intent sleep, targetId a house or building, and mention sleep in will/thought. Outside that window, never use sleep.',
     'targetId must be one of the provided POI ids, or null. Use the POI that fits the intent.',
     'targetNpcId must be one of the provided NPC ids and only for social plans; otherwise null.',
-    'willNo and thoughtNo are everyday Norwegian, at most 12 words. willEn and thoughtEn are faithful English, at most 12 words.',
-    'For social plans add sayNo/sayEn: a natural short spoken greeting or remark, at most 10 words each. Omit sayNo/sayEn for non-social plans.',
+    'willNo and thoughtNo are everyday Norwegian, at most 8 words. willEn and thoughtEn are faithful English, at most 8 words.',
+    'For social plans add sayNo/sayEn: a natural short spoken greeting or remark, at most 8 words each. Omit sayNo/sayEn for non-social plans.',
+    'Keep each plan compact; total output must stay under the token budget even with many NPCs.',
     'mood must be one of Lykkelig, Inspirert, Stressa, Kaffetørst, Forelsket, Yr, Grumpy, Koselig.',
     'durationSec is an integer from 60 to 120.',
     'Respect the time of day, weather, needs, mood, and current activity. Give different NPCs different plans; pair social NPCs sensibly.',
@@ -607,8 +606,6 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
       npc.dialect ?? '',
       npc.lifeDetail ?? '',
       npc.signatureTopic ?? '',
-      npc.backstory ?? '',
-      npc.quirk ?? '',
     ].join('|');
   });
   const poiLines = input.pois.map((poi) =>
@@ -617,7 +614,7 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
   const user = [
     `Time: ${input.simTimeLabel}. Weather: ${input.weather}.`,
     `Return exactly ${input.npcs.length} plans, one per NPC.`,
-    'NPCs (id|name|role|mbti|mood|activity|pos|needs energy/hunger/social/knowledge/nature/caffeine|hometown|dialect|life detail|signature topic|backstory|quirk):',
+    'NPCs (id|name|role|mbti|mood|activity|pos|needs energy/hunger/social/knowledge/nature/caffeine|hometown|dialect|life detail|signature topic):',
     ...npcLines,
     'POIs (id|kind|label|interaction pos):',
     ...poiLines,

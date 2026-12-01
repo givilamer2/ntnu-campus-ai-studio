@@ -26,8 +26,6 @@ export interface NpcPlanRequest {
     dialect?: string;
     lifeDetail?: string;
     signatureTopic?: string;
-    backstory?: string;
-    quirk?: string;
     x: number;
     z: number;
     needs: {
