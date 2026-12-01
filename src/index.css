@@ -59,6 +59,19 @@ button,
     min-height: 2.5rem;
   }
 
+  /* Keep the expanded chat composer inside narrow phones. */
+  [data-testid='bottom-bar'] .cp-dock-bar {
+    max-width: 100%;
+  }
+
+  [data-testid='campus-chatbox'] form {
+    gap: 0.1875rem;
+  }
+
+  [data-testid='campus-chatbox'] input {
+    width: 9rem;
+  }
+
   /* Transient App.tsx banners start at top-16; clear the taller mobile HUD. */
   [class~='fixed'][class~='top-16'][class~='left-1/2'] {
     top: 12rem;

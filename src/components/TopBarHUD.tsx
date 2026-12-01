@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Armchair,
+  Bike,
   BookOpen,
+  Building2,
+  Bus,
+  Car,
   ChevronDown,
+  CircleDot,
   Coffee,
   Crown,
   Eye,
@@ -14,11 +20,13 @@ import {
   Search,
   Shield,
   Shirt,
+  ShoppingBag,
   Sparkles,
   UserCheck,
   Users,
   Utensils,
   Zap,
+  type LucideIcon,
 } from 'lucide-react';
 import { DEFAULT_PLAYER_NEEDS } from '../sim/campusEngine';
 import { floorCode, type BuildingInteriorSpec } from '../sim/interiorCatalog';
@@ -70,30 +78,33 @@ const WEATHERS: { id: WeatherType; label: string; emoji: string }[] = [
   { id: 'aurora', label: 'Aurora', emoji: '🌌' },
 ];
 
-function describePlayerActivity(activity: PlayerActivityState): string {
+function describePlayerActivity(activity: PlayerActivityState): {
+  label: string;
+  icon: LucideIcon;
+} {
   switch (activity) {
     case 'arriving_car':
-      return '🚗 Arriving at Ankeret...';
+      return { label: 'Arriving at Ankeret...', icon: Car };
     case 'driving_car':
-      return '🚘 Driving Car';
+      return { label: 'Driving Car', icon: Car };
     case 'riding_bus':
-      return '🚌 Riding Bus';
+      return { label: 'Riding Bus', icon: Bus };
     case 'riding_bike':
-      return '🚲 Cycling Loop';
+      return { label: 'Cycling Loop', icon: Bike };
     case 'inside_building':
-      return '🏛️ Indoors';
+      return { label: 'Indoors', icon: Building2 };
     case 'using_vending':
-      return '🍫 Vending';
+      return { label: 'Vending', icon: ShoppingBag };
     case 'drinking_coffee':
-      return '☕ Coffee';
+      return { label: 'Coffee', icon: Coffee };
     case 'eating_dumpling':
-      return '🥟 Eating Dumpling';
+      return { label: 'Eating Dumpling', icon: Utensils };
     case 'sitting':
-      return '🪑 Relaxing';
+      return { label: 'Relaxing', icon: Armchair };
     case 'playing_ping_pong':
-      return '🏓 Ping-Pong';
+      return { label: 'Ping-Pong', icon: CircleDot };
     default:
-      return '✨ Exploring';
+      return { label: 'Exploring', icon: Sparkles };
   }
 }
 
@@ -167,6 +178,15 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       ? { ...currentWeather, label: 'Clear night', emoji: '🌙' }
       : currentWeather;
   const playerFirstName = localPlayer ? localPlayer.name.split(' ')[0] : '';
+  const playerActivity = localPlayer
+    ? localPlayer.activity === 'inside_building' && insideBuildingSpec
+      ? {
+          label: `${insideBuildingSpec.title} · ${floorCode(localPlayer.insideFloor ?? 0)}`,
+          icon: Building2,
+        }
+      : describePlayerActivity(localPlayer.activity)
+    : null;
+  const PlayerActivityIcon = playerActivity?.icon;
   const needs = localPlayer?.needs || DEFAULT_PLAYER_NEEDS;
   const needMeters = [
     { key: 'hunger', label: 'Hunger', val: needs.hunger, color: '#ff8a1f', icon: Utensils },
@@ -187,12 +207,12 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       <div
         data-testid="top-left-bar"
         ref={weatherRef}
-        className="cp-card relative pointer-events-auto flex flex-col items-start gap-1.5 rounded-3xl px-3 py-2 text-[#072B52] max-w-[49vw]"
+        className={`cp-card relative pointer-events-auto flex flex-col items-start gap-1.5 rounded-3xl px-3 py-2 text-[#072B52] max-w-[49vw] ${playModeActive && localPlayer ? 'w-full sm:w-[28rem]' : ''}`}
       >
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex w-full flex-nowrap items-center gap-1.5">
           <span
             data-testid="hud-day-time"
-            className="font-display font-mono-tabular px-2 py-0.5 rounded-full bg-[#0077DB] text-white border-2 border-[#003E7E] text-[11px] font-bold whitespace-nowrap shadow-[inset_0_1.5px_0_rgba(255,255,255,0.4)]"
+            className="flex h-10 shrink-0 items-center rounded-full border-2 border-[#003E7E] bg-[#0077DB] px-1.5 text-[10px] font-bold font-mono-tabular text-white whitespace-nowrap shadow-[inset_0_1.5px_0_rgba(255,255,255,0.4)] sm:h-auto sm:px-2 sm:text-[11px]"
             title="Real local date and time in Ålesund; the sky and stars follow this clock"
           >
             {liveDateLabel} · {liveTimeLabel}
@@ -203,26 +223,25 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             onClick={() => setWeatherMenuOpen((o) => !o)}
             aria-label={`Weather: ${displayWeather.label}. Click to change weather`}
             aria-expanded={weatherMenuOpen}
-            className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap sm:px-2.5 ${
               weatherMenuOpen ? 'cp-btn-blue' : 'cp-btn-ice'
             }`}
           >
-            <span>{displayWeather.emoji}</span>
+            <span aria-hidden="true">{displayWeather.emoji}</span>
             <span className="hidden sm:inline">{displayWeather.label}</span>
             {alesundLiveWeather && alesundTempC !== null && (
               <span className="font-mono-tabular text-[10px] opacity-90">
                 {Math.round(alesundTempC)}°C
               </span>
             )}
-            <ChevronDown className="w-3 h-3 opacity-80" />
+            <ChevronDown className="hidden h-3 w-3 opacity-80 sm:block" />
           </button>
-
         </div>
 
         {/* Play Mode Compact Student Badge, Needs & Indoor Floor Switcher */}
         {playModeActive && localPlayer && (
           <div className="flex items-center gap-2 flex-wrap border-t-2 border-[#004A94]/15 pt-1.5 w-full">
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
               <span
                 className="w-6 h-6 rounded-full border-2 border-[#003E7E] flex items-center justify-center shrink-0 relative overflow-hidden shadow-sm"
                 style={{ backgroundColor: localPlayer.appearance.jacketColor }}
@@ -242,10 +261,17 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   God
                 </span>
               )}
-              <span className={`text-[10px] font-extrabold ${themeTokens.inkMuted} whitespace-nowrap`}>
-                {localPlayer.activity === 'inside_building' && insideBuildingSpec
-                  ? `${insideBuildingSpec.title} · ${floorCode(localPlayer.insideFloor ?? 0)}`
-                  : describePlayerActivity(localPlayer.activity)}
+              {PlayerActivityIcon && (
+                <PlayerActivityIcon
+                  className="hidden h-3.5 w-3.5 shrink-0 text-[#005BB5] sm:block"
+                  aria-hidden="true"
+                />
+              )}
+              <span
+                title={playerActivity?.label}
+                className={`min-w-0 truncate text-[11px] font-extrabold ${themeTokens.inkMuted}`}
+              >
+                {playerActivity?.label}
               </span>
             </div>
 
@@ -282,22 +308,43 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 </span>
               </div>
             ) : (
-              <div aria-label="Character needs" className="flex items-center gap-1.5 flex-wrap">
+              <div
+                aria-label="Character needs"
+                className="grid w-full grid-cols-5 gap-1.5 border-t border-[#004A94]/15 pt-1.5 sm:gap-2"
+              >
                 {needMeters.map((m) => {
                   const Icon = m.icon;
+                  const pct = Math.round(m.val);
                   const low = m.val < 28;
                   return (
                     <div
                       key={m.key}
-                      className="flex items-center gap-0.5"
-                      title={`${m.label}: ${Math.round(m.val)}%`}
+                      className="flex min-w-0 flex-col gap-1"
+                      title={`${m.label}: ${pct}%`}
+                      aria-label={`${m.label}: ${pct}%`}
                     >
-                      <Icon className={`w-3 h-3 ${low ? 'text-rose-600' : 'text-[#005BB5]'}`} />
-                      <div className="w-8 h-2 rounded-full bg-[#B5DCFA] border border-[#004A94]/60 overflow-hidden">
+                      <div className="flex min-w-0 items-center justify-center gap-1 lg:justify-between">
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${low ? 'text-rose-600' : 'text-[#005BB5]'}`}
+                          strokeWidth={2.5}
+                          aria-hidden="true"
+                        />
+                        <span className="hidden truncate text-[9px] font-extrabold uppercase tracking-wide text-[#0b5a86]/80 lg:inline">
+                          {m.label}
+                        </span>
+                        <span
+                          className={`hidden font-mono-tabular text-[9px] font-extrabold lg:inline ${
+                            low ? 'text-rose-600' : 'text-[#0b5a86]/70'
+                          }`}
+                        >
+                          {pct}%
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#004A94]/50 bg-[#B5DCFA]">
                         <div
                           className="h-full rounded-full transition-all duration-300"
                           style={{
-                            width: `${Math.max(8, Math.min(100, Math.round(m.val)))}%`,
+                            width: `${Math.max(8, Math.min(100, pct))}%`,
                             backgroundColor: low ? '#ef4444' : m.color,
                           }}
                         />
@@ -416,7 +463,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         data-testid="top-right-bar"
         role="group"
         aria-label="Campus actions and utilities"
-        className="cp-dock-bar pointer-events-auto flex items-center gap-1 flex-wrap justify-end rounded-full px-2 py-1.5 max-w-[56vw]"
+        className="cp-dock-bar pointer-events-auto flex max-w-[56vw] flex-wrap items-center justify-center gap-1 rounded-[1.75rem] px-2 py-1.5 sm:justify-end sm:rounded-full"
       >
         {playModeActive && localPlayer ? (
           <>

@@ -90,7 +90,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Make nights dark with lit windows and street lamps' },
+      { sha: '8334838', subject: 'Make nights dark with lit windows and street lamps' },
       { sha: 'b753508', subject: 'Play Mode input, jump, selection, and logoff fixes' },
       { sha: 'bc15721', subject: 'Repair damaged save data instead of crashing' },
       { sha: 'ebc8ead', subject: 'Remove the leftover guest character after sign-in' },
@@ -114,6 +114,9 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       {
         heading: 'Highlights',
         items: [
+          'The top bar is easier to read on phones: date and weather share one row, the needs strip fits, and the activity icon is a real icon instead of a blank box.',
+          'The chat box fits a phone screen without sideways scrolling, and the top-right dock is a tidy rounded panel.',
+          'Release-note dates read like “1 Dec 2026”.',
           'The mobile HUD, panels, dialogs, and chat composer fit phones with larger touch targets.',
           'The build badge opens player-facing release notes and shows the deployed version.',
           'Release notes are grouped by area, with build details collapsed.',
@@ -123,6 +126,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
+      { sha: 'HEAD', subject: 'Tighten the phone and desktop HUD' },
       { sha: '87b369e', subject: 'Polish the mobile HUD and panels' },
       { sha: '8a7ac3e', subject: 'Make mobile dialog controls easier to tap' },
       { sha: 'fbd2171', subject: 'Add clickable build notes' },
