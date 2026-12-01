@@ -123,7 +123,8 @@ pushes to `t3`/`main` (except docs-only pushes) and on manual dispatch:
 
 1. type-check, Nakama tests, server/simulation tests, production build;
 2. push `<sha>-api` to GHCR;
-3. push `<sha>-game` (custom, Firebase, or configured prebuilt image).
+3. push `<sha>-game` (custom or Firebase build; a configured prebuilt image is
+   retagged as `<sha>-game` so it shares the API release SHA).
 
 The API image is pushed first. The `-game` tag is the release marker for
 `givilamer2/oracle-vm`, which derives the API tag from the same SHA and rolls

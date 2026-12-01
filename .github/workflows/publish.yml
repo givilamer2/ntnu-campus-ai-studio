@@ -113,6 +113,14 @@ jobs:
                 exit 1
               fi
               echo "Using prebuilt Firebase game image: $game_ref"
+              # The Oracle release marker must share this repository's API SHA.
+              # Retag the selected prebuilt image as <current-sha>-game so API
+              # and game still roll together atomically.
+              source_game_ref="$game_ref"
+              game_ref="${image_base}:${GITHUB_SHA}-game"
+              docker buildx imagetools create \
+                --tag "$game_ref" \
+                "$source_game_ref"
             else
               game_ref="${image_base}:${GITHUB_SHA}-game"
               docker buildx build \

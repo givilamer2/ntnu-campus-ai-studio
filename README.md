@@ -33,7 +33,8 @@ GHCR; the Kubernetes cluster pulls the new release tag from `oracle-vm`.
 
 1. type-check, Nakama tests, server/simulation tests, production build;
 2. build and push `ghcr.io/givilamer2/ntnu-campus-ai-studio:<sha>-api`;
-3. build and push `<sha>-game` (custom, Firebase, or a configured prebuilt image).
+3. build and push `<sha>-game` (custom or Firebase build; a configured
+   prebuilt image is retagged as `<sha>-game` so it shares the API release SHA).
 
 The API image is pushed first, then the game image. The game tag is the release
 marker for `oracle-vm`: a new `-game` tag proves that both images exist for that
@@ -63,7 +64,9 @@ to the game, all on one HTTPS origin.
 - `custom` builds `Dockerfile.game`.
 - `firebase` builds `Dockerfile.game.firebase` from `firebase-game/`, or uses
   `firebaseImage` when it is an immutable ARM64 `ghcr.io/...:<full-sha>-game`
-  image that follows the contract above.
+  image that follows the contract above. The publish workflow retags that
+  image as this repository's `<current-sha>-game`, keeping the release marker
+  and API image on the same commit.
 
 Commit the one-line change and push; the publish workflow tags the result.
 
