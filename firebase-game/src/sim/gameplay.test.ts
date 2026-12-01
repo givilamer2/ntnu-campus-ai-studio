@@ -464,6 +464,76 @@ test('movement: exiting every interior lands dry and clear of solid geometry', (
   }
 });
 
+test('movement: stepping off the bus on the north-west loop keeps the player beside the bus', () => {
+  const sim = createInitialSimulation(4242);
+  const stats = randomizePlayerStats('Man', 23);
+  const player = spawnHumanPlayer(
+    sim,
+    { playerId: 'pl_bus_exit', name: 'Bus Exit', gender: 'Man', ...stats },
+    'guest',
+    true,
+  );
+  const bus = sim.buses[0];
+  bus.x = -105.9;
+  bus.z = -73.4;
+  bus.angle = 0;
+  bus.routeIndex = 0;
+
+  player.activity = 'riding_bus';
+  player.activityTargetId = bus.id;
+  player.x = bus.x;
+  player.z = bus.z;
+
+  const result = executePlayerInteraction(sim, player);
+  assert.equal(result.performed, true);
+  assert.equal(player.activity, 'walking');
+  assert.equal(isWaterPoint(player.x, player.z), false);
+
+  const distance = Math.hypot(player.x - bus.x, player.z - bus.z);
+  assert.ok(distance >= 1 && distance <= 3.5, `Expected player beside bus, got ${distance.toFixed(2)}m`);
+});
+
+test('vehicles: summoned personal car points along its road lane', () => {
+  const sim = createInitialSimulation(20261202);
+  const stats = randomizePlayerStats('Woman', 31);
+  const player = spawnHumanPlayer(
+    sim,
+    { playerId: 'pl_car_heading', name: 'Car Heading', gender: 'Woman', ...stats },
+    'guest',
+    true,
+  );
+  player.activity = 'walking';
+  player.x = 4;
+  player.z = 36;
+
+  const car = summonPlayerPersonalCar(sim, player, '#dc2626');
+  assert.ok(car);
+
+  let nearestDistance = Infinity;
+  let nearestAngle = 0;
+  for (const route of [BUS_LANE_POINTS, CAR_EAST_LANE_POINTS]) {
+    for (let i = 0; i < route.length; i++) {
+      const a = route[i];
+      const b = route[(i + 1) % route.length];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const lenSq = dx * dx + dz * dz;
+      const t = lenSq > 0 ? Math.max(0, Math.min(1, ((car.x - a.x) * dx + (car.z - a.z) * dz) / lenSq)) : 0;
+      const distance = Math.hypot(car.x - (a.x + dx * t), car.z - (a.z + dz * t));
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestAngle = Math.atan2(dz, dx);
+      }
+    }
+  }
+
+  const alignment = Math.cos(car.angle) * Math.cos(nearestAngle) + Math.sin(car.angle) * Math.sin(nearestAngle);
+  assert.ok(
+    alignment > 0.95,
+    `Summoned car heading ${car.angle.toFixed(2)} is not aligned with its lane ${nearestAngle.toFixed(2)}`,
+  );
+});
+
 test('interactions: all interaction spots are dry and parked-car spots are not inside another car', () => {
   const hitboxes = buildCampusHitboxes();
   for (const hb of hitboxes.filter((h) => h.interactable)) {

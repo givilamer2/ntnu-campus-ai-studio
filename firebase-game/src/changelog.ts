@@ -55,15 +55,25 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         ],
       },
       {
+        heading: 'Follow-up',
+        items: [
+          'Vehicle exit spots now clamp to campus walkable bounds (±125), so west/north-loop bus exits stay beside the bus instead of teleporting inland.',
+          'Summoned cars use the same atan2(dz, dx) heading convention as vehicle movement, so they spawn aligned with their lane.',
+          'Added regressions for north-west bus exit distance and summoned-car lane heading.',
+          'Integrated from feat/game-mechanics (`b90013d`).',
+        ],
+      },
+      {
         heading: 'Tests',
         items: [
-          'Added route, layout, interaction, and floor regressions in gameplay.test.ts (13/13).',
+          'Added route, layout, interaction, and floor regressions in gameplay.test.ts (13/13, then 15/15 with the follow-up).',
           'Integrated from feat/game-mechanics (`f819a25`, `1e49c0c`).',
         ],
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Clear campus vehicle lanes and fix campus interaction spots' },
+      { sha: 'b0d3955', subject: 'Clear campus vehicle lanes and fix campus interaction spots' },
+      { sha: 'HEAD', subject: 'Fix vehicle exit bounds and summoned car heading' },
     ],
   },
   {
