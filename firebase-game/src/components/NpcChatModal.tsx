@@ -23,7 +23,7 @@ import {
   type RomanceTier,
 } from '../sim/gameplayStore';
 import {
-  requestNpcGemmaConversation,
+  requestNpcGemmaConversationStream,
   type GemmaConversationResult,
   type GemmaModelId,
 } from '../services/gemmaNpcService';
@@ -37,6 +37,7 @@ interface ChatBubble {
   cached?: boolean;
   tokens?: number;
   latencyMs?: number;
+  typing?: boolean;
 }
 
 interface NpcChatModalProps {
@@ -168,51 +169,79 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
         text: (m.textEn || m.textNo).slice(0, 55),
       }));
 
-    const res = await requestNpcGemmaConversation({
-      speaker: npc,
-      partnerName: playerName,
-      playerMessage: text,
-      bystander: bystander || null,
-      weather,
-      simTimeLabel,
-      model: activeModel,
-      romanceTier: romance.tier,
-      romanceScore: romance.romance,
-      history: compactHistory,
-    });
+    const npcBubbleId = `n_${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      { id: npcBubbleId, sender: 'npc', textNo: '', textEn: '', typing: true },
+    ]);
+
+    const res = await requestNpcGemmaConversationStream(
+      {
+        speaker: npc,
+        partnerName: playerName,
+        playerMessage: text,
+        bystander: bystander || null,
+        weather,
+        simTimeLabel,
+        model: activeModel,
+        romanceTier: romance.tier,
+        romanceScore: romance.romance,
+        history: compactHistory,
+      },
+      {
+        onDelta: (field, deltaText) => {
+          setErrorMsg(null);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === npcBubbleId
+                ? {
+                    ...m,
+                    ...(field === 'replyNo'
+                      ? { textNo: m.textNo + deltaText }
+                      : { textEn: m.textEn + deltaText }),
+                  }
+                : m,
+            ),
+          );
+        },
+      },
+    );
 
     const elapsedMs = Math.round(performance.now() - t0);
     setSending(false);
 
     if (!res.ok || !res.result) {
-      setErrorMsg(res.error || 'Gemini API error. Check your GEMINI_API_KEY configuration.');
+      setMessages((prev) => prev.filter((m) => m.id !== npcBubbleId));
+      setErrorMsg(res.error || 'The campus NPC AI did not answer. Try again in a moment.');
       return;
     }
 
     const r = res.result;
-    const totalTokens = (res.usage?.promptTokens || 0) + (res.usage?.outputTokens || 0);
     onApplyConversation(npc.id, r, bystander?.id || null, {
-      promptTokens: res.usage?.promptTokens || 0,
-      outputTokens: res.usage?.outputTokens || 0,
-      cached: Boolean(res.cached),
+      promptTokens: 0,
+      outputTokens: 0,
+      cached: false,
     });
 
     if ((r.romanceDelta || 0) > 2) {
       soundFx.playRomanceChime();
     }
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `n_${Date.now()}`,
-        sender: 'npc',
-        textNo: r.replyNo,
-        textEn: r.replyEn,
-        cached: res.cached,
-        tokens: totalTokens,
-        latencyMs: elapsedMs,
-      },
-    ]);
+    // The deltas already typed the line; snap to the final structured result
+    // in case the stream's partial JSON missed a character at the very end.
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === npcBubbleId
+          ? {
+              ...m,
+              textNo: r.replyNo,
+              textEn: r.replyEn,
+              typing: false,
+              latencyMs: elapsedMs,
+            }
+          : m,
+      ),
+    );
 
     if (r.suggestedReplies && r.suggestedReplies.length > 0) {
       setSuggestedReplies(r.suggestedReplies);
@@ -502,9 +531,12 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
               </div>
             ) : (
               <div className="max-w-[90%] rounded-xl rounded-bl-sm border border-slate-700 bg-slate-800/95 px-2.5 py-1.5 shadow">
-                <p className="text-xs font-semibold text-white leading-snug">{m.textEn || m.textNo}</p>
+                <p className="text-xs font-semibold text-white leading-snug">
+                  {m.textNo || m.textEn}
+                  {m.typing && <span className="ml-0.5 inline-block animate-pulse text-sky-300">▍</span>}
+                </p>
                 {m.textNo && m.textEn && m.textNo !== m.textEn && (
-                  <p className="mt-0.5 text-[10px] italic text-amber-200/80 leading-snug">“{m.textNo}”</p>
+                  <p className="mt-0.5 text-[10px] italic text-amber-200/80 leading-snug">“{m.textEn}”</p>
                 )}
                 {(m.cached || m.tokens !== undefined) && (
                   <div className="mt-0.5 flex items-center gap-1.5 text-[9px] text-slate-400">
