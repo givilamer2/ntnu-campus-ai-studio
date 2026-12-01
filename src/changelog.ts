@@ -46,6 +46,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'Only the backend layer stays local: the `firebase.ts` shim, the local sync hook, the local auth modal, and `localBackend.ts`; no `firebase` import remains in `src/`.',
           'The simulation keeps the local live-pose path (`applyLivePlayerPose`, `removeRemotePlayer`, `preferLiveNet`) that the WebSocket feed needs.',
           'The build badge and changelog now ship in the production client, with `__GIT_SHA__` injected at build time.',
+          'The custom game image takes `GIT_SHA` as a build arg, so the badge shows the deployed SHA instead of `dev`.',
         ],
       },
       {
@@ -57,7 +58,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Port the production client to the self-hosted backend' },
+      { sha: 'e531167', subject: 'Port the production client to the self-hosted backend' },
+      { sha: 'HEAD', subject: 'Inject GIT_SHA into the custom game image' },
     ],
   },
   {

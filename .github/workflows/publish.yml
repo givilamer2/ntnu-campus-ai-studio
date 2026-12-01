@@ -85,6 +85,7 @@ jobs:
             docker buildx build \
               --platform linux/arm64 \
               --file Dockerfile.game \
+              --build-arg GIT_SHA="${GITHUB_SHA}" \
               --cache-from type=gha,scope=game \
               --cache-to type=gha,mode=max,scope=game \
               --tag "$game_ref" \
