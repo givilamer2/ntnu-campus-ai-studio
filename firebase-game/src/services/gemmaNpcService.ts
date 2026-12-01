@@ -1,4 +1,4 @@
-import type { MoodType, NpcAgent, WeatherType } from '../sim/types';
+import type { MoodType, NpcAgent } from '../sim/types';
 import { getNpcLore, MBTI_VOICE_HINTS } from '../sim/npcBackstories';
 import type { RomanceTier } from '../sim/gameplayStore';
 
@@ -69,7 +69,7 @@ export async function requestNpcGemmaConversation(params: {
   partnerName: string;
   playerMessage: string;
   bystander?: NpcAgent | null;
-  weather: WeatherType;
+  weather: string;
   simTimeLabel: string;
   model?: GemmaModelId;
   romanceTier?: RomanceTier;

@@ -12,7 +12,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { NpcAgent, WeatherType } from '../sim/types';
+import type { NpcAgent } from '../sim/types';
 import { MOOD_TRANSLATIONS } from '../sim/types';
 import { getNpcLore, MBTI_VOICE_HINTS, type DateVenueId, type GiftItemId } from '../sim/npcBackstories';
 import {
@@ -42,7 +42,7 @@ interface ChatBubble {
 interface NpcChatModalProps {
   npc: NpcAgent;
   playerName: string;
-  weather: WeatherType;
+  weather: string;
   simTimeLabel: string;
   bystander?: NpcAgent | null;
   gameplay: CampusGameplayState;

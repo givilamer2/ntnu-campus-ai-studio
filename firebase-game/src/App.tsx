@@ -29,7 +29,7 @@ import {
   type GemmaModelId,
 } from './services/gemmaNpcService';
 import { soundFx } from './services/soundFx';
-import { getAlesundMinuteOfDay } from './services/astronomy';
+import { getAlesundMinuteOfDay, getSkyState } from './services/astronomy';
 import { fetchAlesundWeather } from './services/weatherService';
 import {
   applyGemmaConversation,
@@ -128,6 +128,13 @@ import type {
 } from './sim/types';
 import { CAMPUS_THEMES } from './theme';
 import { CampusViewport, type PlayWorldClickHit } from './three/CampusViewport';
+
+// Clear-sky weather is shown as "sun" by the WMO mapper; at night the AI should
+// hear what the sky is actually doing, not a sunny label.
+function aiWeatherLabel(weather: string): string {
+  if (weather !== 'sun') return weather;
+  return getSkyState(new Date()).sun.altitude < -2 ? 'clear night' : weather;
+}
 
 function CampusSimulatorApp() {
   const autostart =
@@ -1076,8 +1083,8 @@ function CampusSimulatorApp() {
         speaker: npc,
         partnerName,
         playerMessage: 'Hi!',
-        weather: simRef.current.weather,
-        simTimeLabel: formatSimTime(simRef.current.simMinuteOfDay),
+        weather: aiWeatherLabel(simRef.current.weather),
+        simTimeLabel: formatSimTime(getAlesundMinuteOfDay()),
         model: gemmaModel,
       })
         .then((res) => {
@@ -1198,8 +1205,8 @@ function CampusSimulatorApp() {
           partnerName: player.name,
           playerMessage: clean,
           bystander,
-          weather: simRef.current.weather,
-          simTimeLabel: formatSimTime(simRef.current.simMinuteOfDay),
+          weather: aiWeatherLabel(simRef.current.weather),
+          simTimeLabel: formatSimTime(getAlesundMinuteOfDay()),
           model: gemmaModel,
           romanceTier: rel?.tier,
           romanceScore: rel?.romance,
@@ -2230,7 +2237,7 @@ function CampusSimulatorApp() {
 
           <TopBarHUD
             simTimeLabel={formatSimTime(sim.simMinuteOfDay)}
-        liveTimeLabel={liveSkyLabel}
+            liveTimeLabel={liveSkyLabel}
             dayCount={sim.dayCount}
             weather={sim.weather}
             onSelectWeather={handleSelectWeather}
@@ -2745,8 +2752,8 @@ function CampusSimulatorApp() {
               <NpcChatModal
                 npc={targetNpc}
                 playerName={localPlayer?.name || fbStatus.user?.displayName || 'Student'}
-                weather={sim.weather}
-                simTimeLabel={formatSimTime(sim.simMinuteOfDay)}
+                weather={aiWeatherLabel(sim.weather)}
+                simTimeLabel={formatSimTime(getAlesundMinuteOfDay())}
                 bystander={bystanderNpc}
                 gameplay={gameplay}
                 geminiConfigured={gemmaConfigured}
