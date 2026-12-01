@@ -104,14 +104,20 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
 
   // Reset inline conversation cleanly whenever switching to a different NPC in-world
   useEffect(() => {
-    setMessages([
-      {
-        id: `intro_${npc.id}`,
-        sender: 'npc',
-        textNo: npc.speechNo || `Hei ${playerName.split(' ')[0]}! Godt å se deg på campus.`,
-        textEn: npc.speechEn || `Hey ${playerName.split(' ')[0]}! Good to see you on campus.`,
-      },
-    ]);
+    const introNo = npc.speechNo || '';
+    const introEn = npc.speechEn || '';
+    setMessages(
+      introNo || introEn
+        ? [
+            {
+              id: `intro_${npc.id}`,
+              sender: 'npc',
+              textNo: introNo || introEn,
+              textEn: introEn || undefined,
+            },
+          ]
+        : [],
+    );
     setErrorMsg(null);
     setActiveSubPanel('none');
     setSuggestedReplies([

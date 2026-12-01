@@ -25,7 +25,7 @@ import { WardrobeTentModal } from './components/WardrobeTentModal';
 import { useCampusFirebaseSync } from './hooks/useCampusFirebaseSync';
 import {
   fetchGemmaHealth,
-  requestNpcGemmaConversation,
+  requestNpcGemmaConversationStream,
   type GemmaModelId,
 } from './services/gemmaNpcService';
 import { soundFx } from './services/soundFx';
@@ -316,6 +316,38 @@ function CampusSimulatorApp() {
   const handleHudTick = useCallback(() => {
     setHudVersion((v) => (v + 1) % 100000);
   }, []);
+
+  // Stream an AI reply straight into the NPC's 3D speech bubble. The final
+  // structured result still goes through applyGemmaConversation at the callers.
+  const streamNpcSpeech = useCallback(
+    (
+      request: Parameters<typeof requestNpcGemmaConversationStream>[0],
+      npcId: string,
+    ) => {
+      const target = simRef.current.npcs.find((n) => n.id === npcId);
+      if (target) {
+        target.speechNo = '';
+        target.speechEn = '';
+        target.speechTimer = 0;
+        target.willSource = 'gemma4';
+      }
+      return requestNpcGemmaConversationStream(request, {
+        onDelta: (field, text) => {
+          const npc = simRef.current.npcs.find((n) => n.id === npcId);
+          if (!npc) return;
+          if (field === 'replyNo') {
+            npc.speechNo = `${npc.speechNo ?? ''}${text}`.slice(0, 95);
+          } else {
+            npc.speechEn = `${npc.speechEn ?? ''}${text}`.slice(0, 95);
+          }
+          npc.speechTimer = 30;
+          npc.willSource = 'gemma4';
+          handleHudTick();
+        },
+      });
+    },
+    [handleHudTick],
+  );
 
   const showFeedback = useCallback((msg: string) => {
     setPlayFeedback(msg);
@@ -1081,32 +1113,50 @@ function CampusSimulatorApp() {
       gemmaInFlightRef.current = true;
       setGemmaBusyNpcId(npcId);
       setGemmaError(null);
-      void requestNpcGemmaConversation({
-        speaker: npc,
-        partnerName,
-        playerMessage: 'Hi!',
-        weather: aiWeatherLabel(simRef.current.weather),
-        simTimeLabel: formatSimTime(getAlesundMinuteOfDay()),
-        model: gemmaModel,
-      })
+      void streamNpcSpeech(
+        {
+          speaker: npc,
+          partnerName,
+          playerMessage: 'Hi!',
+          weather: aiWeatherLabel(simRef.current.weather),
+          simTimeLabel: formatSimTime(getAlesundMinuteOfDay()),
+          model: gemmaModel,
+        },
+        npc.id,
+      )
         .then((res) => {
           if (res.ok && res.result) {
             applyGemmaConversation(simRef.current, npc.id, partnerName, res.result);
             syncLatestStory();
             handleHudTick();
-          } else if (res.error) {
-            setGemmaError(res.error);
+          } else {
+            npc.speechNo = null;
+            npc.speechEn = null;
+            npc.speechTimer = 0;
+            if (res.error) setGemmaError(res.error);
           }
         })
         .catch((err: unknown) => {
-          setGemmaError(err instanceof Error ? err.message : 'Gemini reply failed');
+          npc.speechNo = null;
+          npc.speechEn = null;
+          npc.speechTimer = 0;
+          setGemmaError(err instanceof Error ? err.message : 'NPC AI reply failed');
         })
         .finally(() => {
           gemmaInFlightRef.current = false;
           setGemmaBusyNpcId(null);
         });
     },
-    [fbStatus.user, gemmaConfigured, gemmaModel, handleHudTick, localPlayerId, playModeActive, syncLatestStory],
+    [
+      fbStatus.user,
+      gemmaConfigured,
+      gemmaModel,
+      handleHudTick,
+      localPlayerId,
+      playModeActive,
+      streamNpcSpeech,
+      syncLatestStory,
+    ],
   );
 
   const handleSendPlayChat = useCallback(
@@ -1202,18 +1252,21 @@ function CampusSimulatorApp() {
             text: c.message,
           }));
 
-        void requestNpcGemmaConversation({
-          speaker,
-          partnerName: player.name,
-          playerMessage: clean,
-          bystander,
-          weather: aiWeatherLabel(simRef.current.weather),
-          simTimeLabel: formatSimTime(getAlesundMinuteOfDay()),
-          model: gemmaModel,
-          romanceTier: rel?.tier,
-          romanceScore: rel?.romance,
-          history,
-        })
+        void streamNpcSpeech(
+          {
+            speaker,
+            partnerName: player.name,
+            playerMessage: clean,
+            bystander,
+            weather: aiWeatherLabel(simRef.current.weather),
+            simTimeLabel: formatSimTime(getAlesundMinuteOfDay()),
+            model: gemmaModel,
+            romanceTier: rel?.tier,
+            romanceScore: rel?.romance,
+            history,
+          },
+          speaker.id,
+        )
           .then((res) => {
             if (res.ok && res.result) {
               applyGemmaConversation(
@@ -1245,7 +1298,7 @@ function CampusSimulatorApp() {
               syncLatestStory();
               handleHudTick();
             } else {
-              // Fast local fallback if Gemini key is absent/rate-limited
+              // AI-only: never invent a scripted line when the provider fails.
               greetNpcFromPlayer(
                 simRef.current,
                 speaker.id,
@@ -1253,9 +1306,6 @@ function CampusSimulatorApp() {
                 player.name,
               );
               speaker.pauseForPlayerTimer = Math.max(speaker.pauseForPlayerTimer ?? 0, 18.0);
-              const fallbackText = speaker.speechEn || speaker.speechNo || 'Hei! Hyggelig å prate!';
-              pushNpcReplyToChat(fallbackText);
-              maybeTriggerDateAndRomance(3, isFlirty ? 6 : 0);
               if (res.error) setGemmaError(res.error);
               handleHudTick();
             }
@@ -1268,10 +1318,7 @@ function CampusSimulatorApp() {
               player.name,
             );
             speaker.pauseForPlayerTimer = Math.max(speaker.pauseForPlayerTimer ?? 0, 18.0);
-            const fallbackText = speaker.speechEn || speaker.speechNo || 'Hei! Hyggelig å prate!';
-            pushNpcReplyToChat(fallbackText);
-            maybeTriggerDateAndRomance(3, isFlirty ? 6 : 0);
-            setGemmaError(err instanceof Error ? err.message : 'Gemini reply failed');
+            setGemmaError(err instanceof Error ? err.message : 'NPC AI reply failed');
             handleHudTick();
           })
           .finally(() => {
@@ -1288,6 +1335,7 @@ function CampusSimulatorApp() {
       localPlayerId,
       sendCampusChat,
       showFeedback,
+      streamNpcSpeech,
       syncLatestStory,
     ],
   );
