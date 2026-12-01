@@ -30,9 +30,9 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
       >
         <header className="cp-card-header flex items-center justify-between gap-3 px-3.5 py-2.5 text-white sm:px-4">
           <div className="min-w-0">
-            <h2 className="font-display text-base font-bold leading-tight sm:text-lg">Changelog</h2>
+            <h2 className="font-display text-base font-bold leading-tight sm:text-lg">What’s new</h2>
             <p className="font-mono-tabular text-[10px] font-bold opacity-90 sm:text-[11px]">
-              Build v{__GIT_SHA__} · {CHANGELOG_ENTRIES.length} prompt groups
+              Build v{__GIT_SHA__} · {CHANGELOG_ENTRIES.length} updates
             </p>
           </div>
           <button
@@ -59,8 +59,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                       {entry.title}
                     </span>
                     <span className="mt-0.5 block text-[10px] font-bold text-[#0b5a86]/75">
-                      {entry.date} · {entry.commits.length} commit
-                      {entry.commits.length === 1 ? '' : 's'}
+                      {entry.date}
                     </span>
                   </span>
                   <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-70 transition-transform group-open:rotate-180" />
@@ -69,21 +68,10 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 <div className="mt-2 flex flex-col gap-2 border-t-2 border-[#004A94]/10 pt-2">
                   <p className="rounded-xl bg-[#e8f6ff] px-2.5 py-1.5 text-[11px] font-semibold leading-snug text-[#0b4a73]">
                     <span className="mr-1 font-bold uppercase tracking-wide text-[#0077DB]">
-                      {entry.source === 'mission' ? 'Mission' : 'Request'}
+                      Update
                     </span>
                     {entry.request}
                   </p>
-
-                  {entry.requestFull && (
-                    <details className="text-[10px]">
-                      <summary className="cursor-pointer font-bold text-[#0b5a86]/75">
-                        Full request
-                      </summary>
-                      <p className="mt-1 rounded-xl bg-[#f3fbff] px-2.5 py-1.5 font-medium leading-snug text-[#0b4a73]/85">
-                        {entry.requestFull}
-                      </p>
-                    </details>
-                  )}
 
                   <div className="flex flex-col gap-1.5">
                     {entry.groups.map((group) => (
@@ -108,7 +96,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
 
                   <details className="text-[10px]">
                     <summary className="cursor-pointer font-bold text-[#0b5a86]/75">
-                      Commits ({entry.commits.length})
+                      Build details ({entry.commits.length})
                     </summary>
                     <ul className="mt-1 space-y-0.5">
                       {entry.commits.map((commit) => (
@@ -116,7 +104,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                           key={`${entry.id}-${commit.sha}-${commit.subject}`}
                           className="flex gap-1.5"
                         >
-                          <span className="shrink-0 rounded bg-[#071a2f] px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-[#bfe8ff]">
+                          <span className="shrink-0 rounded bg-[#071a2f]/10 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-[#072B52]/60">
                             {commit.sha === 'HEAD' ? __GIT_SHA__ : commit.sha}
                           </span>
                           <span className="text-[10px] font-medium text-[#0b3f63]/80">
