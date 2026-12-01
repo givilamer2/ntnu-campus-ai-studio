@@ -44,6 +44,8 @@ export interface NpcPlan {
   willEn: string;
   thoughtNo: string;
   thoughtEn: string;
+  sayNo?: string;
+  sayEn?: string;
   mood?: MoodType;
   durationSec: number;
 }

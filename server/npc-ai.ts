@@ -112,6 +112,8 @@ export interface NpcPlan {
   willEn: string;
   thoughtNo: string;
   thoughtEn: string;
+  sayNo?: string;
+  sayEn?: string;
   mood?: string;
   durationSec: number;
 }
@@ -532,6 +534,7 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
     'targetId must be one of the provided POI ids, or null. Use the POI that fits the intent.',
     'targetNpcId must be one of the provided NPC ids and only for social plans; otherwise null.',
     'willNo and thoughtNo are everyday Norwegian, at most 12 words. willEn and thoughtEn are faithful English, at most 12 words.',
+    'For social plans add sayNo/sayEn: a natural short spoken greeting or remark, at most 10 words each. Omit sayNo/sayEn for non-social plans.',
     'mood must be one of Lykkelig, Inspirert, Stressa, Kaffetørst, Forelsket, Yr, Grumpy, Koselig.',
     'durationSec is an integer from 60 to 120.',
     'Respect the time of day, weather, needs, mood, and current activity. Give different NPCs different plans; pair social NPCs sensibly.',
@@ -618,6 +621,8 @@ function normalisePlans(payload: unknown, input: NpcPlanInput): NpcPlan[] {
     if (!willNo || !willEn) continue;
     const thoughtNo = cleanStr(item.thoughtNo, 96, willNo);
     const thoughtEn = cleanStr(item.thoughtEn, 96, willEn);
+    const sayNo = intent === 'social' ? cleanStr(item.sayNo, 96) : '';
+    const sayEn = intent === 'social' ? cleanStr(item.sayEn, 96) : '';
     const targetEntityId = cleanStr(item.targetEntityId ?? item.targetId, 80);
     const targetNpcId = cleanStr(item.targetNpcId, 48);
     const mood = cleanStr(item.mood, 24);
@@ -633,6 +638,8 @@ function normalisePlans(payload: unknown, input: NpcPlanInput): NpcPlan[] {
       willEn,
       thoughtNo,
       thoughtEn,
+      sayNo: sayNo && sayEn ? sayNo : undefined,
+      sayEn: sayNo && sayEn ? sayEn : undefined,
       mood: (MOODS as readonly string[]).includes(mood) ? mood : undefined,
       durationSec: Math.round(readNumber(item.durationSec, 100, 60, 120)),
     });
@@ -710,6 +717,8 @@ function npcPlanSchema(): Record<string, unknown> {
             willEn: { type: Type.STRING },
             thoughtNo: { type: Type.STRING },
             thoughtEn: { type: Type.STRING },
+            sayNo: { type: Type.STRING },
+            sayEn: { type: Type.STRING },
             mood: { type: Type.STRING, enum: [...MOODS] },
             durationSec: { type: Type.INTEGER },
           },

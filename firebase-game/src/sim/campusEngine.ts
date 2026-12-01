@@ -839,7 +839,7 @@ const AI_PLAN_KINDS: Record<NpcAiIntent, EntityHitbox['kind'][]> = {
   vending: ['vending'],
   study: ['building', 'house'],
   social: [],
-  fjord: ['boathouse', 'boat', 'terrace'],
+  fjord: ['boathouse', 'boat', 'terrace', 'bench'],
   bus: ['bus_stop'],
   bench: ['bench'],
   explore: ['building', 'house', 'tree', 'boat', 'boathouse', 'bench', 'terrace', 'build_prop', 'vending', 'plaza', 'bus_stop'],
@@ -1871,6 +1871,25 @@ function startSocialInteraction(state: SimulationState, a: NpcAgent, b: NpcAgent
     trust: Math.max(0, Math.min(100, (b.relationships[a.id]?.trust ?? 50) + 1)),
     label: nextLabel,
   };
+  // If the bulk director wrote a social line, use it; otherwise the meeting
+  // stays silent rather than falling back to a canned conversation.
+  const aSayNo = a.aiPlan?.intent === 'social' ? a.aiPlan.sayNo : undefined;
+  const aSayEn = a.aiPlan?.intent === 'social' ? a.aiPlan.sayEn : undefined;
+  const bSayNo = b.aiPlan?.intent === 'social' ? b.aiPlan.sayNo : undefined;
+  const bSayEn = b.aiPlan?.intent === 'social' ? b.aiPlan.sayEn : undefined;
+  if (aSayNo && aSayEn) {
+    a.speechNo = aSayNo.slice(0, 95);
+    a.speechEn = aSayEn.slice(0, 95);
+    a.speechPartnerId = b.id;
+    a.speechTimer = 8.5;
+  }
+  if (bSayNo && bSayEn) {
+    b.speechNo = bSayNo.slice(0, 95);
+    b.speechEn = bSayEn.slice(0, 95);
+    b.speechPartnerId = a.id;
+    b.speechTimer = 8.5;
+  }
+
   a.mood = evaluateMood(a);
   b.mood = evaluateMood(b);
 }

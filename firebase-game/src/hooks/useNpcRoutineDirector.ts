@@ -140,6 +140,8 @@ export function useNpcRoutineDirector({
             willEn: plan.willEn,
             thoughtNo: plan.thoughtNo,
             thoughtEn: plan.thoughtEn,
+            sayNo: plan.sayNo,
+            sayEn: plan.sayEn,
             mood,
             durationSec: Math.max(60, Math.min(120, Math.round(plan.durationSec || 100))),
             expiresAt: now + validMs,
