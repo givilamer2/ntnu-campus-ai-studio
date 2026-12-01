@@ -50,6 +50,8 @@ function getGemmaClient(): GoogleGenAI | null {
       headers: {
         'User-Agent': 'aistudio-build',
       },
+      // Keep a stalled upstream request from hanging the NPC chat forever.
+      timeout: 60_000,
     },
   });
 }
