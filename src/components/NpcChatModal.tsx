@@ -331,13 +331,13 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
   return (
     <div
       data-testid="in-game-npc-chat"
-      className="pointer-events-auto fixed bottom-24 left-2 right-2 top-28 z-30 mx-auto flex w-[min(94vw,420px)] flex-col overflow-hidden rounded-3xl border-[3px] border-[#003E7E] bg-gradient-to-b from-white to-[#EAF7FF] text-[#072B52] shadow-[0_6px_0_rgba(0,56,114,0.38),0_18px_36px_rgba(0,44,92,0.3)] sm:top-auto sm:bottom-24 sm:left-3 sm:right-auto sm:mx-0 sm:max-h-[72vh]"
+      className="pointer-events-auto fixed bottom-32 sm:bottom-24 left-3 z-30 flex w-[380px] max-w-[94vw] max-h-[max(12rem,calc(100vh-340px))] sm:max-h-[72vh] flex-col overflow-hidden rounded-2xl border-2 border-amber-400/60 bg-[#121824]/95 text-slate-100 shadow-2xl backdrop-blur-md"
     >
       {/* COMPACT IN-GAME HEADER */}
-      <div className="cp-card-header flex shrink-0 items-center justify-between gap-2 border-b-2 border-[#003E7E] px-3 py-2">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-700/80 bg-[#0d121c] px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
           <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-white/70 text-xs font-black text-white shadow-md"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 text-xs font-black text-white shadow"
             style={{ backgroundColor: npc.appearance.jacketColor }}
           >
             {npc.name.slice(0, 2).toUpperCase()}
@@ -345,14 +345,14 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h2 className="truncate text-xs font-black text-white">{npc.name}</h2>
-              <span className="rounded bg-white/20 px-1.5 py-0.5 text-[9px] font-black text-white">
+              <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black text-amber-300">
                 {npc.personality.mbti}
               </span>
               <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${tierColors[romance.tier]}`}>
                 {romance.tier}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-[10px] text-[#D6EEFF] truncate">
+            <div className="flex items-center gap-1.5 text-[10px] text-slate-400 truncate">
               <span>{moodInfo.emoji} {moodInfo.en}</span>
               <span>·</span>
               <span className="truncate">{npc.role}</span>
@@ -365,18 +365,16 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
             type="button"
             onClick={() => setShowBio((v) => !v)}
             aria-label="Toggle NPC backstory and meters"
-            title="Backstory and relationship"
-            className="cp-btn-ice flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold cursor-pointer"
+            className="rounded-lg bg-slate-800 px-1.5 py-1 text-[10px] font-bold text-slate-300 hover:bg-slate-700 cursor-pointer flex items-center gap-0.5"
           >
             <User className="h-3 w-3" />
-            <span className="hidden sm:inline">Bio</span>
             {showBio ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
           </button>
           <button
             type="button"
             onClick={handleClose}
             aria-label="Close NPC chat"
-            className="cp-btn-red flex h-8 w-8 items-center justify-center rounded-full cursor-pointer"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -385,29 +383,29 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
 
       {/* EXPANDABLE COMPACT BIO + ROMANCE BARS + ECO TOKEN SWITCH */}
       {showBio && (
-        <div className="shrink-0 max-h-24 overflow-y-auto border-b-2 border-[#B9E2FF] bg-white/85 px-3 py-2 space-y-1.5 text-[11px] text-[#123B62] sm:max-h-36">
-          <p className="leading-snug">{lore.backstoryEn}</p>
-          <div className="flex items-center justify-between gap-2 text-[10px] text-[#0B5C9E]">
+        <div className="border-b border-slate-800 bg-[#101622] px-3 py-2 space-y-1.5 text-[11px]">
+          <p className="text-slate-200 leading-snug">{lore.backstoryEn}</p>
+          <div className="flex items-center justify-between gap-2 text-[10px] text-amber-300">
             <span className="truncate font-semibold">🎯 {npc.lifeGoalEn}</span>
-            <span className="shrink-0 text-[#5B7F9E]">({mbtiVoice.split(',')[0]})</span>
+            <span className="shrink-0 text-slate-400">({mbtiVoice.split(',')[0]})</span>
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-0.5">
             <div>
-              <div className="flex justify-between text-[9px] font-bold text-[#0B5C9E]">
+              <div className="flex justify-between text-[9px] font-bold text-sky-300">
                 <span>Friendship</span>
                 <span>{romance.affinity}%</span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#CFE8FA]">
-                <div className="h-full bg-[#0EA5E9] transition-all" style={{ width: `${romance.affinity}%` }} />
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div className="h-full bg-sky-400 transition-all" style={{ width: `${romance.affinity}%` }} />
               </div>
             </div>
             <div>
-              <div className="flex justify-between text-[9px] font-bold text-pink-700">
+              <div className="flex justify-between text-[9px] font-bold text-pink-300">
                 <span>Romance ❤️</span>
                 <span>{romance.romance}%</span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#FDE2EA]">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                 <div className="h-full bg-gradient-to-r from-pink-500 to-rose-400 transition-all" style={{ width: `${romance.romance}%` }} />
               </div>
             </div>
@@ -416,7 +414,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
           <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px]">
             <div className="flex items-center gap-1">
               <span className={`inline-block h-1.5 w-1.5 rounded-full ${geminiConfigured ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-              <span className="font-bold text-[#3F6D9C]">
+              <span className="font-bold text-slate-300">
                 {gameplay.geminiUsage.promptTokens + gameplay.geminiUsage.outputTokens} tok
                 {gameplay.geminiUsage.cacheHits > 0 ? ` · ${gameplay.geminiUsage.cacheHits}⚡` : ''}
               </span>
@@ -426,25 +424,29 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
       )}
 
       {/* INLINE ACTION BAR: Gift, Date, Official/Propose, WooHoo */}
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b-2 border-[#B9E2FF] bg-[#DFF3FF] px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center gap-1 border-b border-slate-800 bg-[#131a27] px-2.5 py-1.5">
         <button
           type="button"
           onClick={() => setActiveSubPanel((p) => (p === 'gifts' ? 'none' : 'gifts'))}
-          className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold cursor-pointer ${
-            activeSubPanel === 'gifts' ? 'cp-btn-yellow' : 'cp-btn-ice'
+          className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-extrabold cursor-pointer ${
+            activeSubPanel === 'gifts'
+              ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+              : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:border-slate-500'
           }`}
         >
-          <Gift className="h-3 w-3 text-[#9A5B00]" /> Gift ({gameplay.nok} kr)
+          <Gift className="h-3 w-3 text-amber-300" /> Gift ({gameplay.nok} kr)
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSubPanel((p) => (p === 'date' ? 'none' : 'date'))}
-          className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold cursor-pointer ${
-            activeSubPanel === 'date' ? 'cp-btn-yellow' : 'cp-btn-ice'
+          className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-extrabold cursor-pointer ${
+            activeSubPanel === 'date'
+              ? 'border-pink-400 bg-pink-500/20 text-pink-200'
+              : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:border-slate-500'
           }`}
         >
-          <MapPin className="h-3 w-3 text-pink-600" /> Date
+          <MapPin className="h-3 w-3 text-pink-400" /> Date
         </button>
 
         {canAskOfficial && (
@@ -454,7 +456,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
               onAdvanceRelationship(npc.id, 'Dating');
               soundFx.playRomanceChime();
             }}
-            className="flex items-center gap-1 rounded-lg border-2 border-rose-700 bg-gradient-to-r from-pink-500 to-rose-500 px-2 py-1 text-[10px] font-extrabold text-white shadow-[0_2px_0_#750c17] cursor-pointer"
+            className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-pink-600 to-rose-500 px-2 py-1 text-[10px] font-extrabold text-white cursor-pointer"
           >
             <Heart className="h-3 w-3 fill-current" /> Go Official
           </button>
@@ -467,7 +469,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
               onAdvanceRelationship(npc.id, 'Engaged');
               soundFx.playWooHooFanfare();
             }}
-            className="flex items-center gap-1 rounded-lg border-2 border-[#7C4900] bg-gradient-to-r from-amber-300 to-pink-400 px-2 py-1 text-[10px] font-extrabold text-[#072B52] shadow-[0_2px_0_#7C4900] cursor-pointer"
+            className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-amber-400 to-pink-500 px-2 py-1 text-[10px] font-extrabold text-slate-950 cursor-pointer"
           >
             💍 Propose
           </button>
@@ -483,8 +485,8 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
           title={canWooHoo ? 'Private intimate cabin time (Sims-style WooHoo)' : 'Build 65%+ Romance or Dating tier first'}
           className={`ml-auto flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold transition ${
             canWooHoo
-              ? 'border-2 border-rose-800 bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white shadow-[0_2px_0_#750c17] cursor-pointer'
-              : 'border-2 border-[#A8CBE4] bg-white/60 text-[#5F7F9B] cursor-not-allowed'
+              ? 'bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white shadow cursor-pointer'
+              : 'border border-slate-700 bg-slate-900 text-slate-500 cursor-not-allowed'
           }`}
         >
           <Flame className="h-3 w-3" /> {canWooHoo ? 'WooHoo ❤️‍🔥' : 'WooHoo 65%'}
@@ -493,7 +495,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
 
       {/* INLINE GIFT OR SCENIC DATE DRAWER */}
       {activeSubPanel === 'gifts' && (
-        <div className="shrink-0 border-b-2 border-[#B9E2FF] bg-[#F5FBFF] p-2">
+        <div className="border-b border-amber-400/30 bg-[#1a2232] p-2">
           <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
             {SHOP_ITEMS.map((item) => {
               const owned = gameplay.inventory[item.id] || 0;
@@ -503,13 +505,13 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleGiftClick(item.id)}
-                  className="flex items-center justify-between gap-1 rounded-lg border border-[#9DCBE8] bg-white px-2 py-1 text-left text-[10px] text-[#072B52] hover:border-[#0074D9] cursor-pointer"
+                  className="flex items-center justify-between gap-1 rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1 text-left text-[10px] hover:border-amber-400 cursor-pointer"
                 >
-                  <span className="truncate font-bold text-[#123B62]">
+                  <span className="truncate font-bold text-slate-100">
                     {item.emoji} {item.name}
                     {isFav && <span className="ml-1 text-pink-400">★2x</span>}
                   </span>
-                  <span className="shrink-0 font-mono text-[9px] text-[#0B5C9E]">
+                  <span className="shrink-0 font-mono text-[9px] text-amber-300">
                     {owned > 0 ? `x${owned}` : `${item.priceNok}kr`}
                   </span>
                 </button>
@@ -520,7 +522,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
       )}
 
       {activeSubPanel === 'date' && (
-        <div className="shrink-0 border-b-2 border-[#B9E2FF] bg-[#FFF5FA] p-2">
+        <div className="border-b border-pink-400/30 bg-[#1e1628] p-2">
           <div className="grid grid-cols-2 gap-1.5">
             {DATE_VENUES.map((v) => (
               <button
@@ -531,12 +533,12 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
                   soundFx.playRomanceChime();
                   setActiveSubPanel('none');
                 }}
-                className="flex flex-col items-start rounded-lg border border-pink-300 bg-white p-1.5 text-left text-[#072B52] hover:border-pink-500 cursor-pointer"
+                className="flex flex-col items-start rounded-lg border border-pink-400/30 bg-slate-900/85 p-1.5 text-left hover:border-pink-400 cursor-pointer"
               >
-                <span className="text-[10px] font-bold text-[#072B52]">
+                <span className="text-[10px] font-bold text-white">
                   💖 {v.name}
                 </span>
-                <span className="text-[9px] font-semibold text-pink-600">+{v.bonusRomance} Romance</span>
+                <span className="text-[9px] font-semibold text-pink-300">+{v.bonusRomance} Romance</span>
               </button>
             ))}
           </div>
@@ -544,7 +546,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
       )}
 
       {/* LIVE IN-GAME DIALOGUE STREAM */}
-      <div ref={scrollRef} className="min-h-[56px] flex-1 space-y-2 overflow-y-auto bg-[#F7FCFF] px-3 py-2 sm:max-h-48">
+      <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto px-3 py-2 max-h-48 min-h-[110px]">
         {messages.map((m) => (
           <div
             key={m.id}
@@ -557,26 +559,26 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
             }`}
           >
             {m.sender === 'system' ? (
-              <div className="rounded-lg border border-[#E3B341] bg-[#FFF4C2] px-2.5 py-0.5 text-[10px] font-bold text-[#5B4300] text-center">
+              <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-200 text-center">
                 {m.textNo}
               </div>
             ) : m.sender === 'player' ? (
-              <div className="max-w-[85%] rounded-xl rounded-br-sm border-2 border-[#003E7E] bg-[#0074D9] px-2.5 py-1.5 text-xs font-semibold text-white shadow-[0_2px_0_rgba(0,56,112,0.3)]">
+              <div className="max-w-[85%] rounded-xl rounded-br-sm bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white shadow">
                 {m.textNo}
               </div>
             ) : (
-              <div className="max-w-[90%] rounded-xl rounded-bl-sm border-2 border-[#8FC9EA] bg-white px-2.5 py-1.5 shadow-[0_2px_0_rgba(0,62,126,0.12)]">
-                <p className="text-xs font-semibold text-[#072B52] leading-snug">
+              <div className="max-w-[90%] rounded-xl rounded-bl-sm border border-slate-700 bg-slate-800/95 px-2.5 py-1.5 shadow">
+                <p className="text-xs font-semibold text-white leading-snug">
                   {m.textNo || m.textEn}
-                  {m.typing && <span className="ml-0.5 inline-block animate-pulse text-[#0074D9]">▍</span>}
+                  {m.typing && <span className="ml-0.5 inline-block animate-pulse text-sky-300">▍</span>}
                 </p>
                 {m.textNo && m.textEn && m.textNo !== m.textEn && (
-                  <p className="mt-0.5 text-[10px] italic text-[#4A7092] leading-snug">“{m.textEn}”</p>
+                  <p className="mt-0.5 text-[10px] italic text-amber-200/80 leading-snug">“{m.textEn}”</p>
                 )}
                 {(m.cached || m.tokens !== undefined) && (
-                  <div className="mt-0.5 flex items-center gap-1.5 text-[9px] text-[#5B7F9E]">
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[9px] text-slate-400">
                     {m.cached ? (
-                      <span className="text-emerald-700 font-bold">⚡ Instant cache (0 tok)</span>
+                      <span className="text-emerald-400 font-bold">⚡ Instant cache (0 tok)</span>
                     ) : (
                       <span>{m.tokens} tok{m.latencyMs ? ` · ${m.latencyMs}ms` : ''}</span>
                     )}
@@ -588,28 +590,28 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
         ))}
 
         {sending && (
-          <div className="flex items-center gap-1.5 text-[11px] text-[#0074D9]">
+          <div className="flex items-center gap-1.5 text-[11px] text-amber-300">
             <Sparkles className="h-3.5 w-3.5 animate-spin" />
             <span>{npc.name.split(' ')[0]} is replying...</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="rounded-lg border border-rose-400 bg-rose-50 px-2.5 py-1.5 text-[10px] font-semibold text-rose-700">
+          <div className="rounded-lg border border-rose-500/40 bg-rose-950/70 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200">
             {errorMsg}
           </div>
         )}
       </div>
 
       {/* QUICK PROMPT CHIPS */}
-      <div className="flex shrink-0 gap-1 overflow-x-auto border-t-2 border-[#B9E2FF] bg-[#EAF7FF] px-2.5 py-1.5">
+      <div className="flex gap-1 overflow-x-auto border-t border-slate-800/80 bg-[#0f1520] px-2.5 py-1.5">
         {suggestedReplies.map((s) => (
           <button
             key={s}
             type="button"
             disabled={sending}
             onClick={() => void sendMessage(s)}
-            className="cp-btn-ice shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-extrabold disabled:opacity-50 cursor-pointer"
+            className="shrink-0 rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-semibold text-slate-200 hover:border-amber-400 hover:text-amber-200 disabled:opacity-50 cursor-pointer"
           >
             {s}
           </button>
@@ -622,7 +624,7 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
           e.preventDefault();
           void sendMessage(draft);
         }}
-        className="flex shrink-0 items-center gap-1.5 border-t-2 border-[#B9E2FF] bg-white/90 p-2"
+        className="flex items-center gap-1.5 border-t border-slate-700/80 bg-[#0b1019] p-2"
       >
         <input
           ref={inputRef}
@@ -631,16 +633,15 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
           onChange={(e) => setDraft(e.target.value)}
           placeholder={`Talk to ${npc.name.split(' ')[0]} in-game...`}
           maxLength={140}
-          className="min-w-0 flex-1 rounded-full border-2 border-[#003E7E] bg-white px-3 py-1.5 text-xs font-bold text-[#072B52] placeholder:text-[#3F6D9C] shadow-[inset_0_2px_4px_rgba(0,62,126,0.12)] focus:outline-none focus:ring-2 focus:ring-[#FFE45E]"
+          className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
         />
         <button
           type="submit"
           disabled={sending || !draft.trim()}
           aria-label="Send message"
-          className="cp-btn-yellow flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-black disabled:opacity-40 cursor-pointer"
+          className="flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-40 cursor-pointer"
         >
           <Send className="h-3.5 w-3.5" />
-          <span>Send</span>
         </button>
       </form>
     </div>

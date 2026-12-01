@@ -36,7 +36,6 @@ import {
 import { BRIGHT_STARS, type StarRecord } from '../services/starCatalog';
 import {
   MOOD_TRANSLATIONS,
-  presentationForGender,
   type BuiltItemType,
   type SelectedEntityRef,
   type SimulationState,
@@ -2689,11 +2688,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     // 36 Articulated Campus Citizens
     const npcVisuals = new Map<string, { rig: NpcRig; hitProxy: THREE.Mesh }>();
     for (const npc of sim.npcs) {
-      const rig = buildNpcRig(
-        npc.appearance,
-        textures.shadowDisc,
-        presentationForGender(npc.gender),
-      );
+      const rig = buildNpcRig(npc.appearance, textures.shadowDisc);
       scene.add(rig.root);
       const hitProxy = registerHitProxy({ type: 'npc', id: npc.id }, npc.x, 1.0, npc.z, 1.2, 2.1, 1.2);
       npcVisuals.set(npc.id, { rig, hitProxy });
@@ -2729,11 +2724,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const nextAppKey = JSON.stringify(p.appearance);
         const existingPv = playerVisuals.get(p.playerId);
         if (!existingPv) {
-          const rig = buildNpcRig(
-            p.appearance,
-            textures.shadowDisc,
-            presentationForGender(p.gender),
-          );
+          const rig = buildNpcRig(p.appearance, textures.shadowDisc);
           rig.moodGroup.visible = false;
           applyCartoonToonStyle(rig.root);
           scene.add(rig.root);
@@ -2751,11 +2742,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           });
         } else if (existingPv.appearanceKey !== nextAppKey) {
           scene.remove(existingPv.rig.root);
-          const newRig = buildNpcRig(
-            p.appearance,
-            textures.shadowDisc,
-            presentationForGender(p.gender),
-          );
+          const newRig = buildNpcRig(p.appearance, textures.shadowDisc);
           newRig.moodGroup.visible = false;
           newRig.root.position.copy(existingPv.rig.root.position);
           newRig.root.rotation.copy(existingPv.rig.root.rotation);
@@ -4572,17 +4559,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         nv.rig.root.position.set(npc.x, groundY, npc.z);
         nv.rig.root.rotation.y = npc.facing;
         nv.hitProxy.position.set(npc.x, groundY + 1.0, npc.z);
-
-        // Faces and belts are tiny at campus zoom. Hide those extra meshes when
-        // the camera is far away so phones do not pay for detail they cannot see.
-        if (nv.rig.feminineDetails.length > 0) {
-          const detailDx = npc.x - camera.position.x;
-          const detailDz = npc.z - camera.position.z;
-          const showFeminineDetails = detailDx * detailDx + detailDz * detailDz < 28 * 28;
-          for (let detailIdx = 0; detailIdx < nv.rig.feminineDetails.length; detailIdx++) {
-            nv.rig.feminineDetails[detailIdx].visible = showFeminineDetails;
-          }
-        }
 
         const moodInfo = MOOD_TRANSLATIONS[npc.mood];
         nv.rig.moodMat.color.set(moodInfo.color);

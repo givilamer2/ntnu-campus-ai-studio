@@ -74,7 +74,6 @@ import type {
   SimulationState,
   WeatherType,
 } from './types';
-import { presentationForGender } from './types';
 
 export const MAX_OUTSIDE_WALKERS = 20;
 
@@ -253,9 +252,6 @@ const CITIZEN_SEEDS: CitizenSeed[] = [
   { name: 'Håkon Pettersen', gender: 'Non-binary', orientation: 'Asexual', birthday: 'Dec 21, 2001', age: 25, roleIdx: 3, mbti: 'INFJ' },
 ];
 
-const HAIR_COLORS = ['#d4a359', '#5c3a21', '#271911', '#9c4221', '#e2c275', '#18181b'];
-const SKIN_COLORS = ['#f3cbb4', '#e8b99d', '#d9a180', '#f7d8c4', '#c58c6c'];
-
 const JACKET_COLORS = [
   '#c84b31',
   '#2d6a8e',
@@ -273,144 +269,17 @@ const JACKET_COLORS = [
 
 const ACCENT_COLORS = ['#fbbf24', '#ec4899', '#38bdf8', '#34d399', '#a78bfa', '#fb7185'];
 const PANTS_COLORS = ['#1e293b', '#334155', '#475569', '#292524', '#1f2937'];
+const HAIR_COLORS = ['#d4a359', '#5c3a21', '#271911', '#9c4221', '#e2c275', '#18181b'];
+const SKIN_COLORS = ['#f3cbb4', '#e8b99d', '#d9a180', '#f7d8c4', '#c58c6c'];
 
-/**
- * Feminine citizen styling palettes. These are intentionally richer and more
- * contrasty than the legacy shared palette, while staying tasteful and
- * campus-appropriate: wool coats, knits, blazers, tailored trousers and
- * knee-length skirts in Nordic berry/teal/camel tones.
- */
-export const FEMININE_JACKET_COLORS = [
-  '#34506b',
-  '#b98a5e',
-  '#6d7f6b',
-  '#c98b6b',
-  '#8fa3a8',
-  '#d8c3a3',
-  '#2f6f6a',
-  '#a34b5e',
-  '#4b6b8f',
-  '#3a3f4b',
-  '#7a5c8f',
-  '#2f4f5f',
-  '#5b3a5e',
-  '#8c3b55',
-  '#3e6b5e',
-];
-
-const FEMININE_PANTS_COLORS = [
-  '#232a33',
-  '#2b2f36',
-  '#3b3f4a',
-  '#4a3f3a',
-  '#4b3b4f',
-  '#23303a',
-  '#5b4636',
-];
-
-const FEMININE_ACCENT_COLORS = [
-  '#e3c58f',
-  '#f2e3cc',
-  '#d9b7a3',
-  '#a5c9e8',
-  '#e8a0a8',
-  '#c4b5fd',
-  '#9fd3c7',
-  '#f4b860',
-  '#d9c6a5',
-];
-
-/** Chocolate, copper, platinum, ash, black, auburn, honey and warm brown. */
-const FEMININE_HAIR_COLORS = [
-  '#3b2a20',
-  '#6b3f26',
-  '#a0522d',
-  '#e6dcc3',
-  '#8a8378',
-  '#141210',
-  '#6f2f22',
-  '#c49a6c',
-  '#503a2c',
-];
-
-/** Existing inclusive skin range plus two deeper tones. */
-const FEMININE_SKIN_COLORS = [
-  '#f7d8c4',
-  '#f3cbb4',
-  '#e8b99d',
-  '#d9a180',
-  '#c58c6c',
-  '#b07a55',
-  '#7d4e35',
-];
-
-interface FeminineOutfitColors {
-  jacketColor: string;
-  pantsColor: string;
-  accentColor: string;
-}
-
-/** Three curated, contrast-checked colourways per FashionStyle. */
-const FEMININE_OUTFITS_BY_STYLE: Record<FashionStyle, FeminineOutfitColors[]> = {
-  nordic_chic: [
-    { jacketColor: '#34506b', pantsColor: '#232a33', accentColor: '#e3c58f' },
-    { jacketColor: '#b98a5e', pantsColor: '#2f2a2a', accentColor: '#f2e3cc' },
-    { jacketColor: '#6d7f6b', pantsColor: '#3a3f45', accentColor: '#d9b7a3' },
-  ],
-  cozy_knit: [
-    { jacketColor: '#c98b6b', pantsColor: '#38414d', accentColor: '#f1d7b5' },
-    { jacketColor: '#8fa3a8', pantsColor: '#2f3742', accentColor: '#e8d5c4' },
-    { jacketColor: '#d8c3a3', pantsColor: '#4a3f3a', accentColor: '#9c6b5a' },
-  ],
-  sporty: [
-    { jacketColor: '#2f6f6a', pantsColor: '#1f2937', accentColor: '#f4b860' },
-    { jacketColor: '#a34b5e', pantsColor: '#2b2f36', accentColor: '#e9e2d0' },
-    { jacketColor: '#4b6b8f', pantsColor: '#262b33', accentColor: '#f0c987' },
-  ],
-  classic_blazer: [
-    { jacketColor: '#3a3f4b', pantsColor: '#4b3b4f', accentColor: '#d9c6a5' },
-    { jacketColor: '#7a5c8f', pantsColor: '#2a2d36', accentColor: '#e6c9a8' },
-    { jacketColor: '#2f4f5f', pantsColor: '#3d4048', accentColor: '#c9a07a' },
-  ],
-  arts_alt: [
-    { jacketColor: '#5b3a5e', pantsColor: '#2b2b33', accentColor: '#a5c9e8' },
-    { jacketColor: '#8c3b55', pantsColor: '#33323a', accentColor: '#d9b48f' },
-    { jacketColor: '#3e6b5e', pantsColor: '#2e2a2f', accentColor: '#e8a0a8' },
-  ],
-  streetwear: [
-    { jacketColor: '#374151', pantsColor: '#1f2937', accentColor: '#f4b860' },
-    { jacketColor: '#2d6a8e', pantsColor: '#292524', accentColor: '#e8a0a8' },
-    { jacketColor: '#52796f', pantsColor: '#23303a', accentColor: '#f2e3cc' },
-  ],
-};
-
-/** New feminine hair primitives; the legacy styles stay valid for everyone. */
-export const FEMININE_HAIR_STYLES: HairStyle[] = [
-  'long',
-  'layered_long',
-  'wavy_bob',
-  'bob',
-  'ponytail',
-  'braid',
-  'curly',
-  'bun',
-  'beanie',
-];
-
-/**
- * Subset surfaced by the current player customizer UI. The extra feminine NPC
- * styles deliberately stay out of player randomization until the UI lists them.
- */
-const PLAYER_FEMININE_HAIR_STYLES: HairStyle[] = ['long', 'bob', 'ponytail', 'curly', 'beanie'];
-
-export const FASHION_BY_TRAITS: Record<GenderIdentity, FashionStyle[]> = {
+const FASHION_BY_TRAITS: Record<GenderIdentity, FashionStyle[]> = {
   Woman: ['nordic_chic', 'cozy_knit', 'sporty', 'classic_blazer', 'arts_alt'],
   Man: ['streetwear', 'nordic_chic', 'sporty', 'classic_blazer', 'cozy_knit'],
   'Non-binary': ['arts_alt', 'streetwear', 'cozy_knit', 'nordic_chic'],
 };
 
-export const HAIR_BY_GENDER: Record<GenderIdentity, HairStyle[]> = {
-  Woman: FEMININE_HAIR_STYLES,
+const HAIR_BY_GENDER: Record<GenderIdentity, HairStyle[]> = {
+  Woman: ['long', 'bob', 'ponytail', 'curly', 'beanie'],
   Man: ['short', 'curly', 'beanie', 'short'],
   'Non-binary': ['bob', 'curly', 'ponytail', 'beanie', 'short'],
 };
@@ -512,58 +381,6 @@ function getSafeWalkPoint(rng: () => number, hitboxes: EntityHitbox[]): { x: num
   return { x: 16, z: 42 };
 }
 
-/**
- * Deterministic, purely cosmetic appearance for a woman citizen. A private PRNG
- * keeps hair/outfit variety per seed without consuming the simulation RNG, so
- * NPC positions, speeds, needs and behavior stay exactly as before.
- */
-export function buildFeminineCitizenAppearance(
-  seed: number,
-  idx: number,
-): Omit<NpcAppearance, 'heightScale'> {
-  // Offset depends only on the seed, so the per-citizen index cycles through
-  // every style/colourway; flags use a separate per-NPC stream.
-  const offset = Math.floor(mulberry32(seed >>> 0)() * 4096);
-  const rng = mulberry32(((seed >>> 0) ^ Math.imul(idx + 1, 0x9e3779b1)) >>> 0);
-
-  const fashionOptions = FASHION_BY_TRAITS.Woman;
-  const fashionStyle = fashionOptions[(idx + offset) % fashionOptions.length];
-  const hairStyle = FEMININE_HAIR_STYLES[(idx * 5 + offset) % FEMININE_HAIR_STYLES.length];
-  const outfits = FEMININE_OUTFITS_BY_STYLE[fashionStyle];
-  const colors = outfits[(idx + offset) % outfits.length];
-
-  // Tasteful knee-length skirts for the tailored/Nordic looks only; sporty and
-  // streetwear stay in trousers. No midriff or body-revealing geometry.
-  const skirtChance =
-    fashionStyle === 'nordic_chic'
-      ? 0.7
-      : fashionStyle === 'classic_blazer'
-        ? 0.55
-        : fashionStyle === 'arts_alt'
-          ? 0.6
-          : fashionStyle === 'cozy_knit'
-            ? 0.3
-            : 0;
-  const hasSkirt = skirtChance > 0 && rng() < skirtChance;
-  const hasBackpack =
-    fashionStyle === 'sporty' || fashionStyle === 'streetwear' ? rng() < 0.8 : rng() < 0.45;
-  const hasScarf =
-    fashionStyle === 'cozy_knit' || fashionStyle === 'nordic_chic' || rng() < 0.25;
-
-  return {
-    ...colors,
-    hairColor: FEMININE_HAIR_COLORS[(idx * 4 + offset * 3) % FEMININE_HAIR_COLORS.length],
-    skinColor: FEMININE_SKIN_COLORS[(idx * 2 + offset) % FEMININE_SKIN_COLORS.length],
-    hasBackpack,
-    hasBeanie: hairStyle === 'beanie',
-    hasScarf,
-    hasSkirt,
-    fashionStyle,
-    hairStyle,
-    presentation: 'feminine',
-  };
-}
-
 export function createInitialSimulation(seed = 20261119): SimulationState {
   const rng = mulberry32(seed);
   const hitboxes = buildCampusHitboxes();
@@ -586,24 +403,6 @@ export function createInitialSimulation(seed = 20261119): SimulationState {
       fashionStyle === 'nordic_chic' ||
       cSeed.orientation === 'Bisexual' ||
       cSeed.orientation === 'Pansexual';
-    const legacyAppearance = {
-      jacketColor: JACKET_COLORS[idx % JACKET_COLORS.length],
-      pantsColor: PANTS_COLORS[idx % PANTS_COLORS.length],
-      hairColor: HAIR_COLORS[(idx * 3) % HAIR_COLORS.length],
-      skinColor: SKIN_COLORS[(idx * 2) % SKIN_COLORS.length],
-      accentColor: ACCENT_COLORS[idx % ACCENT_COLORS.length],
-      hasBackpack: cSeed.roleIdx !== 6 && idx % 5 !== 0,
-      hasBeanie,
-      hasScarf,
-      hasSkirt,
-      fashionStyle,
-      hairStyle,
-      presentation: 'neutral' as const,
-    };
-    const appearanceData =
-      cSeed.gender === 'Woman'
-        ? buildFeminineCitizenAppearance(seed, idx)
-        : legacyAppearance;
 
     const npc: NpcAgent = {
       id: `npc_${idx}`,
@@ -618,7 +417,17 @@ export function createInitialSimulation(seed = 20261119): SimulationState {
       role: role.en,
       roleNo: role.no,
       appearance: {
-        ...appearanceData,
+        jacketColor: JACKET_COLORS[idx % JACKET_COLORS.length],
+        pantsColor: PANTS_COLORS[idx % PANTS_COLORS.length],
+        hairColor: HAIR_COLORS[(idx * 3) % HAIR_COLORS.length],
+        skinColor: SKIN_COLORS[(idx * 2) % SKIN_COLORS.length],
+        accentColor: ACCENT_COLORS[idx % ACCENT_COLORS.length],
+        hasBackpack: cSeed.roleIdx !== 6 && idx % 5 !== 0,
+        hasBeanie,
+        hasScarf,
+        hasSkirt,
+        fashionStyle,
+        hairStyle,
         heightScale: 0.94 + rng() * 0.12,
       },
       x: pos.x,
@@ -2876,30 +2685,21 @@ export function randomizeAppearance(
   seed?: number,
 ): NpcAppearance {
   const rng = mulberry32(seed ?? Math.floor(Math.random() * 1e9));
-  const isFeminine = gender === 'Woman';
   const fashionStyle = randPick(FASHION_BY_TRAITS[gender] || FASHION_BY_TRAITS['Non-binary'], rng);
-  const hairStyle = randPick(
-    isFeminine ? PLAYER_FEMININE_HAIR_STYLES : HAIR_BY_GENDER[gender] || HAIR_BY_GENDER['Non-binary'],
-    rng,
-  );
+  const hairStyle = randPick(HAIR_BY_GENDER[gender] || HAIR_BY_GENDER['Non-binary'], rng);
   return {
-    jacketColor: randPick(isFeminine ? FEMININE_JACKET_COLORS : JACKET_COLORS, rng),
-    pantsColor: randPick(isFeminine ? FEMININE_PANTS_COLORS : PANTS_COLORS, rng),
-    hairColor: randPick(isFeminine ? FEMININE_HAIR_COLORS : HAIR_COLORS, rng),
-    skinColor: randPick(isFeminine ? FEMININE_SKIN_COLORS : SKIN_COLORS, rng),
-    accentColor: randPick(isFeminine ? FEMININE_ACCENT_COLORS : ACCENT_COLORS, rng),
+    jacketColor: randPick(JACKET_COLORS, rng),
+    pantsColor: randPick(PANTS_COLORS, rng),
+    hairColor: randPick(HAIR_COLORS, rng),
+    skinColor: randPick(SKIN_COLORS, rng),
+    accentColor: randPick(ACCENT_COLORS, rng),
     hasBackpack: rng() < 0.75,
     hasBeanie: hairStyle === 'beanie' || rng() < 0.25,
     hasScarf: fashionStyle === 'cozy_knit' || rng() < 0.35,
-    hasSkirt: isFeminine
-      ? fashionStyle !== 'sporty' && fashionStyle !== 'streetwear' && rng() < 0.46
-      : gender === 'Non-binary'
-        ? rng() < 0.2
-        : false,
+    hasSkirt: gender === 'Woman' ? rng() < 0.38 : gender === 'Non-binary' ? rng() < 0.2 : false,
     fashionStyle,
     hairStyle,
     heightScale: Math.round((0.95 + rng() * 0.1) * 100) / 100,
-    presentation: presentationForGender(gender),
   };
 }
 
