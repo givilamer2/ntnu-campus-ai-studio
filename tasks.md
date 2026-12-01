@@ -129,7 +129,7 @@ These are not code gaps. They only need credentials or provider setup.
       or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`.
 - [ ] **NPC AI** — keep the NTNU IDUN SSH tunnel up on the Oracle node and
       `NTNU_LLM_API_KEY` in `/etc/ntnu-campus.env`. The model is chosen only in
-      `config/npc-ai.json`; players never see a picker. Up to 3 concurrent
+      `config/npc-ai.json`; players never see a picker. Up to 2 concurrent
       streams. Gemini is the fallback.
 - [ ] **Email delivery** — set `RESEND_API_KEY` or `SMTP_URL`/`SMTP_*` plus
       `MAIL_FROM` for real verification and reset emails. Without it, links are

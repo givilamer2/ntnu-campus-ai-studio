@@ -1,6 +1,6 @@
 {
   "primary": "ntnu",
-  "maxConcurrency": 3,
+  "maxConcurrency": 2,
   "ntnu": {
     "baseUrl": "https://llm.hpc.ntnu.no:18443",
     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-instant",

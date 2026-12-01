@@ -40,7 +40,7 @@ Caddy Service (k3s, automatic TLS)
   │                         ├── /api/docs/*    document CRUD + scoped reads
   │                         ├── /api/admin/*   roles, bans, kicks, moves, backups
   │                         ├── /api/npc/*     NTNU DeepSeek Flash primary, Gemini
-│                         │                   fallback; max 3 concurrent; SSE typing
+│                         │                   fallback; max 2 concurrent; SSE typing
   │                         └── SQLite  /var/lib/ntnu-campus/db/campus.sqlite
   │                                           (50 GB OCI block volume)
   ├── /ws* (custom) ───►  API :3000  scoped doc:change + player relay

@@ -32,6 +32,28 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'ai-session-cap',
+    date: '2026-12-01',
+    title: 'Cap AI sessions at two',
+    request: 'Limit the AI sessions for the game to 2.',
+    requestFull:
+      'merge the backend and game mechanics, too much threads being used, and also limit the ai sessions for the game to 2',
+    groups: [
+      {
+        heading: 'Capacity',
+        items: [
+          '`config/npc-ai.json` sets `maxConcurrency` to 2, so at most two live NPC conversations stream at once; the server reads this at runtime and no code constant changed.',
+          'The bulk routine planner keeps its own serial lane, so it never uses one of the live conversation slots.',
+          'Docs and the planner comment now say two streams: `agent.md`, `tasks.md`, `work.md`, and `server/npc-plan.ts`.',
+          'Integrated from feat/backend (`e994417`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Cap NPC AI sessions at two' },
+    ],
+  },
+  {
     id: 'campus-layout-fixes',
     date: '2026-12-01',
     title: 'Clear vehicle lanes and reachable interaction spots',
@@ -175,7 +197,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       {
         heading: 'Dedicated lane',
         items: [
-          'The planner runs serially on its own limiter, so it never consumes the 3 live conversation slots.',
+          'The planner runs serially on its own limiter, so it never consumes a live conversation slot.',
           'The next plan is prefetched before the current one expires.',
         ],
       },
@@ -204,7 +226,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: 'e71a7d4', subject: 'Keep AI-authored will, thought, and social voice through state changes' },
       { sha: '164381a', subject: 'Keep the NPC clock and live interaction window aligned' },
       { sha: '15de8d5', subject: 'Harden the AI director: retries, validation, and narrative persistence' },
-      { sha: 'HEAD', subject: 'Let player-sparked thoughts preempt the AI director' },
+      { sha: '19cbc56', subject: 'Let player-sparked thoughts preempt the AI director' },
     ],
   },
   {

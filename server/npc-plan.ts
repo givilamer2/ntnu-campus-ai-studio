@@ -42,7 +42,7 @@ function inflightKey(worldId: string, signature: string): string {
 
 /**
  * Serialized bulk-routine lane. Live conversations have their own limiter in
- * NpcAiService, so planning 36 NPCs can never steal one of the three chat slots.
+ * NpcAiService, so planning 36 NPCs can never steal a live chat slot.
  * The interval refreshes the last snapshot before it expires, but snapshots and
  * their cache are dropped once no client has asked for that world for a while.
  */
