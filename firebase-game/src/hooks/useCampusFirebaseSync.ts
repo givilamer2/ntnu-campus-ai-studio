@@ -850,7 +850,7 @@ export function useCampusFirebaseSync(
             const lagSec = Math.min(3.0, Math.max(0, (Date.now() - data.updatedAt.toMillis()) / 1000));
             const steps = Math.floor(lagSec / 0.05);
             for (let k = 0; k < steps; k++) {
-              stepSimulation(simRef.current, 0.05, data.timeScale ?? 1);
+              stepSimulation(simRef.current, 0.05, 1);
             }
           }
 

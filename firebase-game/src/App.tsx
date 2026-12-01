@@ -153,7 +153,6 @@ function CampusSimulatorApp() {
   const [isPlaying, setIsPlaying] = useState(
     autostart || Boolean(initialSavedSessionRef.current),
   );
-  const [timeScale, setTimeScale] = useState(1);
   const [liveSkyLabel, setLiveSkyLabel] = useState(() => formatSimTime(getAlesundMinuteOfDay()));
   const [liveSkyIsNight, setLiveSkyIsNight] = useState(
     () => getSkyState(new Date()).sun.altitude < -2,
@@ -318,10 +317,6 @@ function CampusSimulatorApp() {
     setHudVersion((v) => (v + 1) % 100000);
   }, []);
 
-  const handleRemoteTimeScale = useCallback((nextScale: number) => {
-    setTimeScale(nextScale);
-  }, []);
-
   const showFeedback = useCallback((msg: string) => {
     setPlayFeedback(msg);
     if (feedbackTimerRef.current !== null) {
@@ -425,9 +420,9 @@ function CampusSimulatorApp() {
     simRef,
     isPlaying,
     playModeActive,
-    timeScale,
+    1,
     localPlayerId,
-    handleRemoteTimeScale,
+    undefined,
     handleHudTick,
     handleAccountPlayerLoaded,
     handleRemoteSessionTakeover,
@@ -2081,14 +2076,6 @@ function CampusSimulatorApp() {
     [broadcastWorldSnapshot, handleHudTick],
   );
 
-  const handleChangeTimeScale = useCallback(
-    (nextScale: number) => {
-      setTimeScale(nextScale);
-      void broadcastWorldSnapshot(true, nextScale);
-    },
-    [broadcastWorldSnapshot],
-  );
-
   const handleTriggerEvent = useCallback(
     (ev: CampusEventType) => {
       triggerCampusEvent(simRef.current, ev);
@@ -2202,7 +2189,7 @@ function CampusSimulatorApp() {
       <CampusViewport
         simRef={simRef}
         isPlaying={isPlaying}
-        timeScale={timeScale}
+        timeScale={1}
         selectedRef={selectedRef}
         followSelected={followSelected}
         playModeActive={playModeActive}
@@ -2253,8 +2240,6 @@ function CampusSimulatorApp() {
             onToggleAlesundLive={() => setAlesundLiveWeather((v) => !v)}
             alesundTempC={alesundTempC}
             alesundCondition={alesundCondition}
-            timeScale={timeScale}
-            onChangeTimeScale={handleChangeTimeScale}
             playModeActive={playModeActive}
             localPlayer={localPlayer}
             insideBuildingSpec={

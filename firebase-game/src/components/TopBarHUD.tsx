@@ -9,9 +9,7 @@ import {
   Gamepad2,
   LogIn,
   LogOut,
-  Pause,
   Pencil,
-  Play,
   Radio,
   Search,
   Shield,
@@ -39,8 +37,6 @@ interface TopBarHUDProps {
   onToggleAlesundLive?: () => void;
   alesundTempC?: number | null;
   alesundCondition?: string | null;
-  timeScale: number;
-  onChangeTimeScale: (scale: number) => void;
   playModeActive: boolean;
   localPlayer: HumanPlayerState | null;
   insideBuildingSpec: BuildingInteriorSpec | null;
@@ -114,8 +110,6 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onToggleAlesundLive,
   alesundTempC = null,
   alesundCondition = null,
-  timeScale,
-  onChangeTimeScale,
   playModeActive,
   localPlayer,
   insideBuildingSpec,
@@ -235,41 +229,6 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             <ChevronDown className="w-3 h-3 opacity-80" />
           </button>
 
-          <div
-            role="group"
-            aria-label="Time controls"
-            className="flex items-center gap-0.5 rounded-full bg-[#CBEBFF] border-2 border-[#004A94] p-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => onChangeTimeScale(timeScale === 0 ? 1 : 0)}
-              aria-label={timeScale === 0 ? 'Resume simulation' : 'Pause simulation'}
-              className={`p-1 rounded-full transition-colors cursor-pointer ${
-                timeScale === 0 ? 'cp-btn-red' : 'hover:bg-white/75 text-[#072B52]'
-              }`}
-            >
-              {timeScale === 0 ? (
-                <Play className="w-3 h-3 fill-current" />
-              ) : (
-                <Pause className="w-3 h-3" />
-              )}
-            </button>
-            {[1, 2, 4].map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                onClick={() => onChangeTimeScale(spd)}
-                aria-label={`Set simulation speed ${spd}x`}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-mono-tabular font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  timeScale === spd
-                    ? 'cp-btn-yellow'
-                    : 'text-[#072B52] hover:bg-white/70'
-                }`}
-              >
-                {spd}x
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* Play Mode Compact Student Badge, Needs & Indoor Floor Switcher */}

@@ -1358,7 +1358,8 @@ export function stepSimulation(
   state.tickCount += 1;
   const rng = mulberry32(1337 + state.tickCount * 7919);
 
-  state.simMinuteOfDay += simDt * 0.4;
+  // Real time: one real second advances one real minute of campus time.
+  state.simMinuteOfDay += simDt / 60;
   if (state.simMinuteOfDay >= 1440) {
     state.simMinuteOfDay -= 1440;
     state.dayCount += 1;
