@@ -1909,7 +1909,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const naustSpecs = [
       { id: 'naust_1', x: -96, z: 14, wc: 0xdca03c, rc: 0x3a3d42 },
       { id: 'naust_2', x: -97, z: 27, wc: 0xdfa745, rc: 0x454950 },
-      { id: 'naust_3', x: -99, z: 42, wc: 0xa64632, rc: 0x3b3e45 },
+      { id: 'naust_3', x: -97, z: 42, wc: 0xa64632, rc: 0x3b3e45 },
     ];
     const pierMat = new THREE.MeshStandardMaterial({ color: 0x8d6e4c, roughness: 0.9 });
     for (const ns of naustSpecs) {

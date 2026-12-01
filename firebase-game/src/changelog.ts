@@ -32,6 +32,41 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'campus-layout-fixes',
+    date: '2026-12-01',
+    title: 'Clear vehicle lanes and reachable interaction spots',
+    source: 'mission',
+    request:
+      'Audit campus routes, vehicle lanes, interiors, and interaction spots for clipping or unreachable geometry, then add layout regressions.',
+    groups: [
+      {
+        heading: 'Vehicles',
+        items: [
+          'The bus loop no longer cuts through bldg_nmk_north or the roundabout island; stop_nmk_north is within boarding reach.',
+          'The car arc is wider around the roundabout; the bike loop is rerouted around parked cars and trees.',
+        ],
+      },
+      {
+        heading: 'Layout',
+        items: [
+          'Roadside and stop trees removed from roads and parking rows; the Fogdegården nav node is out of a bench.',
+          'naust_3 moved onto dry land; doorway markers pushed just outside walls so interiors exit dry and collision-free.',
+          'Boat interaction spots moved to shore; parked-car interaction spots respect rotation.',
+        ],
+      },
+      {
+        heading: 'Tests',
+        items: [
+          'Added route, layout, interaction, and floor regressions in gameplay.test.ts (13/13).',
+          'Integrated from feat/game-mechanics (`f819a25`, `1e49c0c`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Clear campus vehicle lanes and fix campus interaction spots' },
+    ],
+  },
+  {
     id: 'backend-hardening',
     date: '2026-12-01',
     title: 'API, realtime, planner, and CI hardening',
@@ -79,7 +114,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Harden backend security, realtime scoping, planner state, and CI coverage' },
+      { sha: 'd1b4766', subject: 'Harden backend security, realtime scoping, planner state, and CI coverage' },
     ],
   },
   {

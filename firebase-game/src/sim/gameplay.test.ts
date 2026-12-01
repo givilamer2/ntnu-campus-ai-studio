@@ -31,10 +31,22 @@ import { MBTI_VOICE_HINTS, NPC_LORE_BY_INDEX, getNpcLore } from './npcBackstorie
 import {
   createInitialSimulation,
   executePlayerInteraction,
+  exitIndoorBuilding,
   randomizePlayerStats,
   spawnHumanPlayer,
   summonPlayerPersonalCar,
 } from './campusEngine';
+import {
+  ARRIVAL_DROP_OFF_ROUTE,
+  BIKE_ROUTE_POINTS,
+  BUS_LANE_POINTS,
+  CAR_EAST_LANE_POINTS,
+  CAMPUS_NAV_NODES,
+  buildCampusHitboxes,
+  isPointOnRoad,
+} from './campusData';
+import { isWaterPoint, resolveWalkerAtPoint } from './collision';
+import { buildInteriorCatalog } from './interiorCatalog';
 
 test('drivingPhysics: automatic shifts up through gears under throttle and reverses under brake', () => {
   const tel = createInitialDrivingTelemetry('automatic');
@@ -342,4 +354,177 @@ test('campusEngine: holdNearbyNpcForChat pauses nearest NPC and turns them towar
   assert.ok((held.pauseForPlayerTimer ?? 0) >= 20);
 });
 
+test('layout: roads, bus/car/bike routes, and walkway nodes stay clear of solid hitboxes', () => {
+  const hitboxes = buildCampusHitboxes();
 
+  for (const tree of hitboxes.filter((h) => h.kind === 'tree')) {
+    assert.equal(
+      isPointOnRoad(tree.x, tree.z, 0),
+      false,
+      `Tree ${tree.id} must not be planted on a road`,
+    );
+  }
+
+  const sampleRoute = (
+    name: string,
+    points: { x: number; z: number }[],
+    closed: boolean,
+    radius: number,
+  ) => {
+    const segmentCount = closed ? points.length : points.length - 1;
+    for (let i = 0; i < segmentCount; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const steps = Math.max(1, Math.ceil(len / 0.6));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const x = a.x + (b.x - a.x) * t;
+        const z = a.z + (b.z - a.z) * t;
+        const resolved = resolveWalkerAtPoint(x, z, radius, 'route-audit', hitboxes, [], [], [], [], []);
+        assert.equal(
+          resolved.collidedWithId,
+          null,
+          `${name} route at (${x.toFixed(1)}, ${z.toFixed(1)}) hits ${resolved.collidedWithId}`,
+        );
+      }
+    }
+  };
+
+  sampleRoute('bus', BUS_LANE_POINTS, true, 1.28);
+  sampleRoute('car', CAR_EAST_LANE_POINTS, true, 0.98);
+  sampleRoute('arrival', ARRIVAL_DROP_OFF_ROUTE, false, 1.05);
+  sampleRoute('bike', BIKE_ROUTE_POINTS, true, 0.55);
+
+  for (const node of CAMPUS_NAV_NODES) {
+    const resolved = resolveWalkerAtPoint(node.x, node.z, 0.45, 'nav-audit', hitboxes, [], [], [], [], []);
+    assert.equal(
+      resolved.collidedWithId,
+      null,
+      `Walkway node (${node.x}, ${node.z}) overlaps ${resolved.collidedWithId}`,
+    );
+  }
+
+  for (const stop of hitboxes.filter((h) => h.kind === 'bus_stop')) {
+    const routeStop = BUS_LANE_POINTS.find((point) => point.stopId === stop.id);
+    assert.ok(routeStop, `Bus route must include ${stop.id}`);
+    const distance = Math.hypot(routeStop.x - stop.x, routeStop.z - stop.z);
+    assert.ok(
+      distance <= 8.5,
+      `${stop.id} route point is ${distance.toFixed(1)}m away, beyond the 8.5m boarding reach`,
+    );
+  }
+});
+
+test('movement: exiting every interior lands dry and clear of solid geometry', () => {
+  const sim = createInitialSimulation(20261201);
+  const stats = randomizePlayerStats('Woman', 17);
+  const player = spawnHumanPlayer(
+    sim,
+    { playerId: 'pl_exit_audit', name: 'Exit Audit', gender: 'Woman', ...stats },
+    'guest',
+    true,
+  );
+  const enterable = sim.hitboxes.filter(
+    (h) => h.kind === 'building' || h.kind === 'house' || h.kind === 'boathouse',
+  );
+
+  for (const hb of enterable) {
+    player.activity = 'inside_building';
+    player.activityTargetId = hb.id;
+    player.insideFloor = 0;
+    player.x = hb.x;
+    player.z = hb.z;
+
+    assert.equal(exitIndoorBuilding(sim, player), true);
+    assert.equal(player.activity, 'walking');
+    assert.equal(isWaterPoint(player.x, player.z), false, `${hb.id} exits onto dry land`);
+
+    const resolved = resolveWalkerAtPoint(
+      player.x,
+      player.z,
+      0.38,
+      player.playerId,
+      sim.hitboxes,
+      [],
+      [],
+      [],
+      [],
+      [],
+    );
+    assert.ok(
+      Math.hypot(resolved.x - player.x, resolved.z - player.z) < 0.05,
+      `${hb.id} exits into ${resolved.collidedWithId}`,
+    );
+
+    const doorDistance = Math.min(
+      ...(hb.entrances || []).map((door) => Math.hypot(door.x - player.x, door.z - player.z)),
+    );
+    assert.ok(doorDistance < 4.5, `${hb.id} exit should stay beside a doorway (got ${doorDistance.toFixed(1)}m)`);
+  }
+});
+
+test('interactions: all interaction spots are dry and parked-car spots are not inside another car', () => {
+  const hitboxes = buildCampusHitboxes();
+  for (const hb of hitboxes.filter((h) => h.interactable)) {
+    assert.equal(
+      isWaterPoint(hb.interactionSpotX, hb.interactionSpotZ),
+      false,
+      `${hb.id} interaction spot is in the fjord`,
+    );
+  }
+
+  const carHitboxes = hitboxes.filter((h) => h.kind === 'car');
+  for (const car of carHitboxes) {
+    const resolved = resolveWalkerAtPoint(
+      car.interactionSpotX,
+      car.interactionSpotZ,
+      0.38,
+      'spot-audit',
+      carHitboxes,
+      [],
+      [],
+      [],
+      [],
+      [],
+    );
+    assert.equal(
+      resolved.collidedWithId,
+      null,
+      `${car.id} interaction spot overlaps ${resolved.collidedWithId}`,
+    );
+  }
+});
+
+test('interiors: stair and elevator graph reaches every declared floor', () => {
+  const hitboxes = buildCampusHitboxes();
+  const catalog = buildInteriorCatalog(hitboxes);
+  const enterable = hitboxes.filter(
+    (h) => h.kind === 'building' || h.kind === 'house' || h.kind === 'boathouse',
+  );
+
+  for (const hb of enterable) {
+    const spec = catalog[hb.id];
+    assert.ok(spec, `Missing interior spec for ${hb.id}`);
+
+    const reachable = new Set<number>([0]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const floor of [...reachable]) {
+        for (const item of spec.levels[floor]?.furniture || []) {
+          if (typeof item.targetFloor === 'number' && spec.levels[item.targetFloor] && !reachable.has(item.targetFloor)) {
+            reachable.add(item.targetFloor);
+            changed = true;
+          }
+        }
+      }
+    }
+
+    assert.deepEqual(
+      [...reachable].sort((a, b) => a - b),
+      [...spec.availableFloors].sort((a, b) => a - b),
+      `${hb.id} has an unreachable floor`,
+    );
+  }
+});
