@@ -249,6 +249,8 @@ export function useCampusFirebaseSync(
   >(new Map());
   const publishedStoryIdsRef = useRef<Set<string>>(new Set());
   const createdPlayerIdsRef = useRef<Set<string>>(new Set());
+  const claimedSessionPlayerIdsRef = useRef<Set<string>>(new Set());
+  const localRemovalCheckRef = useRef<Set<string>>(new Set());
   const livePlayersRef = useRef<Map<string, LivePlayerPose>>(new Map());
   const lastLiveUpsertMsRef = useRef(0);
   const lastLiveUiMsRef = useRef(0);
@@ -369,10 +371,46 @@ export function useCampusFirebaseSync(
 
         const currentUid = backend.currentUser?.uid ?? null;
         const activePid = localPlayerIdRef.current;
+        mergeRemotePlayers(simRef.current, list, activePid, true);
+
+        // The merge intentionally keeps the local avatar when a document is
+        // deleted, so verify a missing own doc before leaving the stale avatar
+        // in Play Mode (admin delete / guest purge / another tab's cleanup).
+        if (
+          activePid &&
+          playModeActiveRef.current &&
+          createdPlayerIdsRef.current.has(activePid) &&
+          !list.some((p) => p.playerId === activePid) &&
+          !localRemovalCheckRef.current.has(activePid)
+        ) {
+          localRemovalCheckRef.current.add(activePid);
+          const safeId = activePid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+          void backend
+            .getDoc('campus_players', safeId)
+            .then((doc) => {
+              if (doc) {
+                localRemovalCheckRef.current.delete(activePid);
+                return;
+              }
+              createdPlayerIdsRef.current.delete(activePid);
+              createdPlayerIdsRef.current.delete(safeId);
+              claimedSessionPlayerIdsRef.current.delete(safeId);
+              if (localPlayerIdRef.current === activePid && playModeActiveRef.current) {
+                onPlayerKickedRef.current?.(
+                  'Your player record was removed by an administrator.',
+                );
+              }
+            })
+            .catch(() => {
+              localRemovalCheckRef.current.delete(activePid);
+            });
+        }
+
         if (currentUid && activePid && playModeActiveRef.current) {
           const mine = list.find((p) => p.playerId === activePid && p.ownerUid === currentUid);
           if (
             mine?.isHumanControlled &&
+            claimedSessionPlayerIdsRef.current.has(mine.playerId) &&
             mine.activeSessionId &&
             mine.activeSessionId !== clientIdRef.current
           ) {
@@ -387,8 +425,6 @@ export function useCampusFirebaseSync(
             onAccountPlayerLoadedRef.current?.(accountChar);
           }
         }
-
-        mergeRemotePlayers(simRef.current, list, localPlayerIdRef.current, true);
         for (const pose of live.values()) {
           applyLivePlayerPose(simRef.current, pose, localPlayerIdRef.current);
         }
@@ -941,7 +977,8 @@ export function useCampusFirebaseSync(
         createdMs: story.createdMs,
       });
     } catch {
-      // non-fatal
+      // Allow the next sync tick to retry a story after a transient failure.
+      publishedStoryIdsRef.current.delete(story.id);
     }
   }, []);
 
@@ -1073,6 +1110,11 @@ export function useCampusFirebaseSync(
             ...runtimeFields,
           });
           createdPlayerIdsRef.current.add(safeId);
+        }
+        if (player.isHumanControlled) {
+          claimedSessionPlayerIdsRef.current.add(safeId);
+        } else {
+          claimedSessionPlayerIdsRef.current.delete(safeId);
         }
       } catch (err) {
         setStatus((prev) => ({

@@ -32,6 +32,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'custom-client-hardening',
+    date: '2026-12-01',
+    title: 'Moving the live client off Firebase',
+    source: 'mission',
+    request:
+      'Run the game on our own stack: root client + local backend, with behaviour parity so the switch is invisible to players.',
+    groups: [
+      {
+        heading: 'Sync & sessions',
+        items: [
+          'The sync hook applies the remote player list before account auto-load and takeover checks, so control release targets an avatar that is really in the simulation.',
+          'A missing own player document is verified against the backend before Play Mode is dropped, which covers admin deletes and guest purges that only remove the doc.',
+          'A single-session takeover is reported only after this tab has claimed its own player document, so a reload is not mistaken for another device.',
+          'A campus story retries after a transient publish failure instead of staying suppressed for the session.',
+          'Integrated from feat/bugfix (`4989516`).',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Harden the custom sync hook against deleted players and stale sessions' },
+    ],
+  },
+  {
     id: 'profile-import',
     date: '2026-12-01',
     title: 'Profile import for the self-hosted backend',
@@ -51,7 +74,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Prepare Firestore profile import for the custom backend' },
+      { sha: 'f95a577', subject: 'Prepare Firestore profile import for the custom backend' },
     ],
   },
   {
