@@ -4,22 +4,26 @@ Living record of what has been built, what is running, and what is left.
 Update this file instead of keeping a separate handover document.
 
 - **Repository:** `givilamer2/ntnu-campus-ai-studio`
-- **Deployment branch:** `t3`
+- **Working branch:** `t3`
 - **Stable mirror:** `main`
+- **Runtime deployment:** `givilamer2/oracle-vm` (k3s + Argo CD)
 - **Live site:** https://ntnucampus.duckdns.org
 - **Last updated:** 2026-12-01
 - **Migrated from:** `givilamer2/NTNU-Campus-Oracle`; `givilamer2/NTNU-Campus` is the relic
 
 ### Migration status
 
-- The full deployment history and all workflows were moved into `t3` in this repository. `main` is a stable mirror. The old `deploy` and `feature-branch` branches are gone.
+- **Deployment split (2026-12-01).** Oracle VM infrastructure, Terraform,
+  cloud-init, Caddy, Beszel, backups, and the deploy/SSH workflows were extracted
+  to `givilamer2/oracle-vm`. The VM is now a pull-based k3s + Argo CD machine.
+  This repository only publishes ARM64 API/game images to GHCR.
+- The full game history and all game code are in `t3`; `main` is a stable mirror.
+  The old `deploy` and `feature-branch` branches are gone.
 - Repository variables were copied.
-- The deploy workflow reads deployment credentials from Google Secret Manager
-  via Workload Identity Federation. The GCP project, service account, WIF pool,
-  three secrets, and the three `GCP_*` repository variables are created.
-- `SSH_HOST_KEY_FINGERPRINT` is set in this repository.
-- Audit, backup, and full deploy have all run green from this repository.
-- Production now deploys from `givilamer2/ntnu-campus-ai-studio` `t3`; the Oracle and relic repos are no longer deployment sources.
+- Runtime credentials and OCI/GCP values now live on `givilamer2/oracle-vm`.
+  This repository does not read deployment secrets and has no SSH access.
+- Image publishing replaces the old deploy workflow. API is pushed first, then
+  the game image; the game tag is the release marker Argo CD Image Updater reads.
 
 ---
 
@@ -29,8 +33,8 @@ Update this file instead of keeping a separate handover document.
 Browser
   │  HTTPS + WSS (token in the WS query string)
   ▼
-Caddy (:443, automatic TLS)
-  ├── /api/* ──────────►  API container (:3001)
+Caddy Service (k3s, automatic TLS)
+  ├── /api/* ──────────►  API pod (:3000)
   │                         ├── /api/auth/*    scrypt, sessions, email tokens,
   │                         │                   Google/Apple OAuth, rate limits
   │                         ├── /api/docs/*    document CRUD + scoped reads
@@ -38,19 +42,19 @@ Caddy (:443, automatic TLS)
   │                         ├── /api/npc/*     Gemma 4 only (AI key required)
   │                         └── SQLite  /var/lib/ntnu-campus/db/campus.sqlite
   │                                           (50 GB OCI block volume)
-  ├── /ws* (custom) ───►  API :3001  scoped doc:change + player relay
+  ├── /ws* (custom) ───►  API :3000  scoped doc:change + player relay
   │   /ws* (firebase) ─►  no proxy; game returns 404
-  ├── everything else ──►  game container (:3000, nginx)
+  ├── everything else ──►  game pod (:80, nginx)
   │                           ├── custom: Vite build in src/
   │                           └── firebase: AI Studio snapshot in firebase-game/
   └── https://<domain>:9443 ─►  Beszel hub (:8090) + agent
 ```
 
-The API and game are separate Docker images. `Dockerfile.api` has no game
-bundle; `Dockerfile.game` has no server code or database. Caddy is the only
-public listener, so both game variants still use one origin. The custom game
-uses `/api` and `/ws`; the AI Studio Firebase game uses Firestore and only calls
-`/api` for NPC dialogue.
+The API and game are separate images. `Dockerfile.api` has no game bundle;
+`Dockerfile.game` has no server code or database. The Caddy Service in
+`givilamer2/oracle-vm` is the only public listener, so both game variants still
+use one origin. The custom game uses `/api` and `/ws`; the AI Studio Firebase
+game uses Firestore and only calls `/api` for NPC dialogue.
 
 **The current custom game is Firebase-free.** No Firestore, no RTDB, no Firebase
 Auth, no Google identity dependency. The `firebase` package is uninstalled from
@@ -85,49 +89,37 @@ Both the instance and the data volume have `prevent_destroy`.
 
 ### Deployment pipeline
 
-- GitHub Actions workflow `.github/workflows/deploy.yml` builds the ARM64 API image and the selected game image (current custom, vendored AI Studio Firebase, or configured prebuilt), pushes the applicable image(s) to GHCR,
-  applies Terraform, updates DuckDNS, deploys over SSH, and verifies public HTTPS.
-- Push-triggered deploys are working again (verified by runs `46485448113`,
-  `46322938342`, `46322583464`, `46321525034`, `46320611198`). Manual dispatch is no longer required.
-- Read-only Always Free audit: `gh workflow run deploy.yml --ref main -f audit_only=true`.
-- The deploy workflow's `backup` job runs daily at 02:17 UTC and on demand. It
-  creates a consistent SQLite backup inside the container, copies it off the
-  VM, and uploads it to OCI Object Storage. Run it explicitly with
-  `gh workflow run deploy.yml --ref main -f backup_only=true`.
-- Replace only the game with a prebuilt image:
-  `gh workflow run deploy-game.yml --ref main -f game_image=ghcr.io/OWNER/REPOSITORY:<sha>-game`.
-- Add an owner SSH key:
-  `gh workflow run add-ssh-key.yml --ref main -f public_key='ssh-ed25519 AAAA... user@example.com'`.
-- The VM's own daily local snapshots remain active through `server/backups.ts`.
+- `.github/workflows/publish.yml` builds the ARM64 API and selected game images
+  and pushes them to GHCR. It does not apply Terraform or touch the VM.
+- Push-triggered publishing runs on `t3`/`main`; manual publish is
+  `gh workflow run publish.yml --ref t3`.
+- Runtime backups, audit, SSH-key management, and Terraform now live in
+  `givilamer2/oracle-vm` (`backup.yml`, `audit.yml`, `add-ssh-key.yml`,
+  `terraform.yml`). The API's daily local snapshots remain active.
 
 ### Decoupled API and game
 
 - `Dockerfile.api` contains the Bun/Express backend only.
 - `Dockerfile.game` builds the current Vite app and serves it from nginx only.
 - `Dockerfile.game.firebase` builds the AI Studio Firebase frontend.
-- `infra/deploy-stack.sh` starts `ntnu-campus-api` on `127.0.0.1:3001` and
-  `ntnu-campus-game` on `127.0.0.1:3000`, writes the Caddy route split, and
-  rolls back both containers together if startup or health checks fail.
-- The API mounts the persistent data volume; the game container is stateless.
-- `compose.stack.yaml` runs the same two-container split locally behind Caddy
-  on `http://localhost:8080`.
+- `givilamer2/oracle-vm` runs the API and game pods, the Caddy Service, and the
+  Beszel pods. The API mounts the persistent data volume; the game pod is
+  stateless. Argo CD rolls both together from the same release SHA.
+- `compose.stack.yaml` runs the same two-container split locally behind Caddy on
+  `http://localhost:8080`; it is not a production deployment.
 - The game contract is port 80 and SPA fallback at `/`; `/healthz` is optional.
   An AI Studio build that uses Firebase can replace the game image without
   changing the API.
-- Beszel hub + agent provide CPU, memory, disk, network, load, and Docker
-  container charts with history at `https://<domain>:9443/`, behind Beszel's
-  built-in login. The admin panel in both game builds has a **VM Monitor**
-  button. Credentials live in the git-ignored local `.monitor-credentials` file
-  and the GitHub `MONITOR_PASSWORD` secret; login email is
+- Beszel hub + agent provide CPU, memory, disk, network, load, and container
+  charts with history at `https://<domain>:9443/`, behind Beszel's built-in
+  login. The admin panel in both game builds has a **VM Monitor** button. The
+  runtime Secret and `MONITOR_PASSWORD` live in `oracle-vm`; login email is
   `givilamer2@gmail.com`. The agent uses a shared socket and universal token and
   auto-registers as `ntnucampus`.
-- Production run `46485448113` deployed both images and exposed `127.0.0.1:3001`
-  (API) and `127.0.0.1:3000` (game). Public `/api/health` is served by Express,
-  `/` by nginx, and `/healthz` returns `ok`.
-- `deploy-game.yml` accepts a prebuilt `-game` image and replaces only the game
-  container, leaving the API and data volume untouched. Production run
-  `46486679208` replaced the game with the current `-game` image and reported
-  `API unchanged`.
+- The legacy Docker deployment ran API on `127.0.0.1:3001` and game on
+  `127.0.0.1:3000` behind Caddy. The current k3s runtime exposes the same split
+  through the `oracle-vm` Helm chart; `/api/health` is Express, `/` is nginx,
+  and `/healthz` returns `ok`.
 - `config/game-backend.json` is the single backend switch. `custom` builds the
   current game against `/api`; `firebase` builds the vendored AI Studio Firebase
   frontend in `firebase-game/` (or uses `firebaseImage` if set). The API stays
@@ -160,10 +152,9 @@ Both the instance and the data volume have `prevent_destroy`.
 
 1. **Public HTTPS unreachable.** Oracle's Ubuntu image ships an iptables `INPUT` chain that accepts
    only port 22 then `REJECT`s everything else, so Caddy's 80/443 never worked even though the OCI
-   security list allowed them. The deploy step now enforces an idempotent
-   `iptables -I INPUT 1 -p tcp -m multiport --dports 80,443 -j ACCEPT` and persists it.
-   *Do not move this into `cloud-init.yaml.tftpl`* — changing `user_data` forces instance
-   replacement, which `prevent_destroy` correctly blocks (failed run `46279389798`).
+   security list allowed them. The runtime repo (`givilamer2/oracle-vm`) now owns the
+   idempotent iptables rule and the `prevent_destroy` instance lifecycle. Do not add
+   runtime firewall setup to this repository.
 
 2. **Google sign-in failed.** `ntnucampus.duckdns.org` was missing from the Firebase authorized
    domains list. The custom backend no longer uses Firebase, but the AI Studio Firebase frontend does.
@@ -292,10 +283,10 @@ docker compose -f compose.stack.yaml up --build  # separated local stack
 bun run test                               # 41 tests
 bun scripts/load-test.mjs --players 250 --spread   # relay load test
 bun scripts/import-firebase.mjs --input export.json --db data/campus.sqlite
-gh workflow run deploy.yml --ref main
-gh workflow run deploy.yml --ref main -f backup_only=true
-gh workflow run deploy-game.yml --ref main -f game_image=ghcr.io/OWNER/REPOSITORY:<sha>-game
-gh workflow run add-ssh-key.yml --ref main -f public_key='ssh-ed25519 AAAA... user@example.com'
+gh workflow run publish.yml --ref t3
+# Runtime operations live in givilamer2/oracle-vm:
+# gh workflow run backup.yml --repo givilamer2/oracle-vm
+# gh workflow run add-ssh-key.yml --repo givilamer2/oracle-vm -f public_key='...'
 ```
 
 ---
@@ -313,6 +304,6 @@ gh workflow run add-ssh-key.yml --ref main -f public_key='ssh-ed25519 AAAA... us
 ## Conventions
 
 - Develop on `t3`; keep `main` as the verified mirror.
-- Deploy with `gh workflow run deploy.yml --ref main` (push deploys also work).
-- Never put firewall or volume setup in `cloud-init.yaml.tftpl` (forces instance replacement).
+- Publish with `gh workflow run publish.yml --ref t3` (push publishing also works).
+- Runtime firewall and volume setup belong in `givilamer2/oracle-vm`, not here.
 - Never ask for secrets in chat; configure them through GitHub or provider UI.

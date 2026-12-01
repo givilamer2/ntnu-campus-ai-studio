@@ -1,28 +1,103 @@
 # NTNU Ålesund — Campus Liv
 
-Production monorepo for the NTNU Ålesund campus game.
+The NTNU Ålesund campus game: React + Three.js frontend, Bun/Express API,
+SQLite, and a WebSocket player relay.
 
 - **Live:** https://ntnucampus.duckdns.org
-- **Working/deployment branch:** `t3`
-- **Stable mirror:** `main`
-- **Current backend:** `custom` (`config/game-backend.json`) — the custom game and API in the repository root
-- **AI Studio frontend:** retained under `firebase-game/` and selected with `"backend": "firebase"`
+- **Working branch:** `t3` · **Stable mirror:** `main`
+- **Runtime deployment:** [`givilamer2/oracle-vm`](https://github.com/givilamer2/oracle-vm) (k3s + Argo CD, pull-based)
+- **Current backend:** `custom` (`config/game-backend.json`)
+
+This repository builds the game. It does **not** provision the VM, manage TLS,
+or deploy containers. Pushes to `t3`/`main` publish ARM64 API and game images to
+GHCR; the Kubernetes cluster pulls the new release tag from `oracle-vm`.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `src/`, `server/`, `server.ts` | Custom game, API, WebSocket relay, and auth |
-| `firebase-game/` | AI Studio Firebase frontend (optional backend) |
-| `infra/` | Oracle VM, Caddy, Terraform, deploy, and monitoring scripts |
-| `.github/workflows/` | CI/CD, backup/audit, game-only deploy, SSH key helper |
-| `config/game-backend.json` | The only backend switch |
+| `src/`, `server/`, `server.ts` | Custom game, API, WebSocket relay, auth |
+| `firebase-game/` | Optional AI Studio Firebase frontend |
+| `nakama/` | Optional local Nakama prototype; not deployed |
+| `docker/` | nginx and local Caddy config used by the images |
+| `Dockerfile.api` | Bun/Express API image |
+| `Dockerfile.game` | Static custom game image (nginx) |
+| `Dockerfile.game.firebase` | Static AI Studio Firebase image |
+| `config/game-backend.json` | Backend switch: `custom` or `firebase` |
+| `compose.yaml` | Local Nakama prototype |
+| `compose.stack.yaml` | Local API + game + Caddy stack |
 
-## Deploy
+## Images
 
-Push to `t3`. GitHub Actions in this repository runs the tests, builds the API
-and selected game images, applies Terraform, deploys to the Oracle VM, and
-verifies the public site. Keep `main` fast-forwarded to the verified `t3` state.
+`.github/workflows/publish.yml` runs on pushes to `t3` and `main`:
 
-Deployment credentials live in Google Secret Manager through Workload Identity
-Federation. Do not commit secrets.
+1. type-check, Nakama tests, server/simulation tests, production build;
+2. build and push `ghcr.io/givilamer2/ntnu-campus-ai-studio:<sha>-api`;
+3. build and push `<sha>-game` (custom, Firebase, or a configured prebuilt image).
+
+The API image is pushed first, then the game image. The game tag is the release
+marker for `oracle-vm`: a new `-game` tag proves that both images exist for that
+commit, and the Helm chart derives the API tag from the same SHA.
+
+Image contract for any game build:
+
+- listen on container port `80`;
+- serve the SPA at `/` with history fallback;
+- optionally serve `GET /healthz`;
+- leave `/api` and `/ws` to the proxy.
+
+The production runtime routes `/api/*` and `/ws*` to the API and everything else
+to the game, all on one HTTPS origin.
+
+### Switching the game build
+
+`config/game-backend.json` is the only switch:
+
+```json
+{
+  "backend": "custom",
+  "firebaseImage": ""
+}
+```
+
+- `custom` builds `Dockerfile.game`.
+- `firebase` builds `Dockerfile.game.firebase` from `firebase-game/`, or uses
+  `firebaseImage` when it is an immutable ARM64 `ghcr.io/...:<full-sha>-game`
+  image that follows the contract above.
+
+Commit the one-line change and push; the publish workflow tags the result.
+
+## Local development
+
+```bash
+bun install
+bun run dev          # API + Vite dev server
+bun run lint         # tsc --noEmit
+bun run test         # tsx test harness (not `bun test`)
+bun run build
+```
+
+Two-container local stack:
+
+```bash
+docker compose -f compose.stack.yaml up --build
+# http://localhost:8080
+```
+
+Nakama prototype:
+
+```bash
+cp nakama/.env.example .env
+# set NAKAMA_DB_PASSWORD
+docker compose up --build postgres nakama
+```
+
+The Nakama stack is loopback only and is not part of production.
+
+## Deployment
+
+The VM, Caddy, TLS, SQLite volume, Beszel monitor, backups, and Argo CD live in
+`givilamer2/oracle-vm`. That repository pins this repository's image tag in
+`apps/ntnu-campus/values-prod.yaml` and updates it from GHCR automatically.
+
+A rollback is a Git revert of that one value, not a rebuild of the game.

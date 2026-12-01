@@ -1,0 +1,135 @@
+name: Publish container images
+
+on:
+  push:
+    branches:
+      - t3
+      - main
+    paths-ignore:
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-images
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Set up Node for server tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Nakama runtime dependencies
+        run: bun install --cwd nakama --frozen-lockfile
+
+      - name: Type-check
+        run: bun run lint
+
+      - name: Test Nakama runtime
+        run: bun run --cwd nakama test
+
+      - name: Test simulation and server
+        run: bun run test
+
+      - name: Verify production build
+        run: bun run build
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push API and game images
+        id: images
+        run: |
+          set -euo pipefail
+          image_base="ghcr.io/${GITHUB_REPOSITORY,,}"
+          api_ref="${image_base}:${GITHUB_SHA}-api"
+          backend="$(jq -r '.backend // empty' config/game-backend.json)"
+          if [ "$backend" != "custom" ] && [ "$backend" != "firebase" ]; then
+            echo "::error::config/game-backend.json backend must be 'custom' or 'firebase'."
+            exit 1
+          fi
+
+          # Build the API first. The game image is the release marker for the
+          # pull-based deployment: a new -game tag proves both images exist.
+          docker buildx build \
+            --platform linux/arm64 \
+            --file Dockerfile.api \
+            --cache-from type=gha,scope=api \
+            --cache-to type=gha,mode=max,scope=api \
+            --tag "$api_ref" \
+            --push .
+
+          if [ "$backend" = "custom" ]; then
+            game_ref="${image_base}:${GITHUB_SHA}-game"
+            docker buildx build \
+              --platform linux/arm64 \
+              --file Dockerfile.game \
+              --cache-from type=gha,scope=game \
+              --cache-to type=gha,mode=max,scope=game \
+              --tag "$game_ref" \
+              --push .
+          else
+            game_ref="$(jq -r '.firebaseImage // empty' config/game-backend.json)"
+            if [ -n "$game_ref" ]; then
+              if [[ ! "$game_ref" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+:[a-f0-9]{40}-game$ ]]; then
+                echo "::error::firebaseImage must be an immutable ghcr.io/owner/repository:<full-commit-sha>-game image when set."
+                exit 1
+              fi
+              echo "Using prebuilt Firebase game image: $game_ref"
+            else
+              game_ref="${image_base}:${GITHUB_SHA}-game"
+              docker buildx build \
+                --platform linux/arm64 \
+                --file Dockerfile.game.firebase \
+                --cache-from type=gha,scope=firebase-game \
+                --cache-to type=gha,mode=max,scope=firebase-game \
+                --tag "$game_ref" \
+                --push .
+            fi
+          fi
+
+          {
+            echo "### Published images"
+            echo
+            echo "- API: \`$api_ref\`"
+            echo "- Game: \`$game_ref\`"
+            echo
+            echo "The Oracle VM pulls these from GHCR. This workflow never touches the VM."
+          } >> "$GITHUB_STEP_SUMMARY"

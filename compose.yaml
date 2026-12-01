@@ -18,7 +18,7 @@ services:
 
   nakama:
     build:
-      context: ./infra/nakama
+      context: ./nakama
       dockerfile: Dockerfile
     image: ntnu-campus-nakama:local
     restart: unless-stopped
