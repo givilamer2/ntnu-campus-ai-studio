@@ -48,12 +48,13 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'The build badge and changelog now ship in the production client, with `__GIT_SHA__` injected at build time.',
           'The custom game image takes `GIT_SHA` as a build arg, so the badge shows the deployed SHA instead of `dev`.',
           'The game image revalidates `sw.js`, `registerSW.js`, and the web manifest, so a new deploy is picked up immediately instead of after a stale service-worker cache.',
+          'Signing in mid-session now hands the guest character to the new account (`pl_acct_*`), instead of leaving a guest-owned player the backend refuses to update; the adoption decision is unit-tested.',
         ],
       },
       {
         heading: 'Tests',
         items: [
-          'Root `bun run test` now runs the simulation, gameplay, session-store, account-migration, error-boundary, and server suites: 85/85.',
+          'Root `bun run test` now runs the simulation, gameplay, session-store, account-migration, error-boundary, and server suites: 87/87.',
           'Integrated from feat/bugfix (`02af764`), with the stale `ErrorBoundary` and `usePWAInstall` copies replaced by the fixed versions and their test restored.',
         ],
       },
@@ -61,7 +62,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     commits: [
       { sha: 'e531167', subject: 'Port the production client to the self-hosted backend' },
       { sha: 'ac04629', subject: 'Inject GIT_SHA into the custom game image' },
-      { sha: 'HEAD', subject: 'Revalidate PWA entry files in the game image' },
+      { sha: '3811e2d', subject: 'Revalidate PWA entry files in the game image' },
+      { sha: 'HEAD', subject: 'Adopt the guest character when a player signs in' },
     ],
   },
   {

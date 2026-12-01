@@ -16,3 +16,24 @@ export function retiredGuestDocId(
   const safeId = currentLocal.playerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
   return safeId || null;
 }
+
+/** Account-owned player id derived from the signed-in uid. */
+export function accountPlayerIdFor(uid: string): string {
+  return `pl_acct_${uid.slice(0, 12)}`;
+}
+
+/**
+ * True when the local avatar is still this tab's active guest character, i.e.
+ * the case where signing in should hand the character to the new account.
+ */
+export function isAdoptableGuest(
+  currentLocal: Pick<HumanPlayerState, 'playerId' | 'ownerUid'> | null | undefined,
+  localPlayerId: string | null | undefined,
+): boolean {
+  return Boolean(
+    currentLocal &&
+      localPlayerId &&
+      currentLocal.playerId === localPlayerId &&
+      currentLocal.ownerUid === 'guest',
+  );
+}

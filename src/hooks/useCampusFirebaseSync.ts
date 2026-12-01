@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { accountPlayerIdFor, isAdoptableGuest } from './accountMigration';
 import { backend, type LocalDoc, type LocalUser } from '../services/localBackend';
 import {
   applyLivePlayerPose,
@@ -1674,6 +1675,44 @@ export function useCampusFirebaseSync(
       setPlayerHumanControl(simRef.current, localPlayerId, playModeActive);
     }
   }, [localPlayerId, playModeActive, simRef]);
+
+  // Promote a guest character to the signed-in account once auth settles, so a
+  // player who registers mid-session keeps playing instead of holding a
+  // guest-owned doc that the backend refuses to update.
+  useEffect(() => {
+    const uid = status.user?.uid ?? null;
+    if (!uid || hydratedAccountUidRef.current === uid) return;
+    const activeId = localPlayerIdRef.current;
+    if (!activeId) return;
+    const currentLocal = simRef.current.players.find((p) => p.playerId === activeId);
+    if (!currentLocal || !isAdoptableGuest(currentLocal, activeId)) return;
+
+    hydratedAccountUidRef.current = uid;
+    const existingAccountChar = status.remotePlayers.find((p) => p.ownerUid === uid);
+    if (existingAccountChar) {
+      localPlayerIdRef.current = existingAccountChar.playerId;
+      onAccountPlayerLoadedRef.current?.(existingAccountChar);
+      return;
+    }
+
+    const nextPlayerId = accountPlayerIdFor(uid);
+    const adopted: HumanPlayerState = {
+      ...currentLocal,
+      playerId: nextPlayerId,
+      ownerUid: uid,
+      activeSessionId: clientIdRef.current,
+      updatedMs: Date.now(),
+    };
+    simRef.current.players = [
+      ...simRef.current.players.filter(
+        (p) => p.playerId !== activeId && p.playerId !== nextPlayerId,
+      ),
+      adopted,
+    ];
+    localPlayerIdRef.current = nextPlayerId;
+    void publishOrUpdatePlayer(adopted, true);
+    onAccountPlayerLoadedRef.current?.(adopted);
+  }, [localPlayerId, publishOrUpdatePlayer, status.remotePlayers, status.user]);
 
   return {
     status,
