@@ -143,6 +143,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   themeTokens,
 }) => {
   const [weatherMenuOpen, setWeatherMenuOpen] = useState(false);
+  const [mobileStatsOpen, setMobileStatsOpen] = useState(false);
   const weatherRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -275,6 +276,20 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               </span>
             </div>
 
+            {!inSetupCabin && (
+              <button
+                type="button"
+                onClick={() => setMobileStatsOpen((open) => !open)}
+                aria-label="Toggle character needs"
+                aria-expanded={mobileStatsOpen}
+                className="cp-btn-ice ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full p-0 sm:hidden"
+              >
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform ${mobileStatsOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+            )}
+
             {inSetupCabin ? (
               <div className="flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
                 <span
@@ -310,7 +325,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             ) : (
               <div
                 aria-label="Character needs"
-                className="grid w-full grid-cols-5 gap-1.5 border-t border-[#004A94]/15 pt-1.5 sm:gap-2"
+                className={`${mobileStatsOpen ? 'grid' : 'hidden'} w-full grid-cols-5 gap-1.5 border-t border-[#004A94]/15 pt-1.5 sm:grid sm:gap-2`}
               >
                 {needMeters.map((m) => {
                   const Icon = m.icon;
