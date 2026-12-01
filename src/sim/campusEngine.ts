@@ -814,6 +814,23 @@ function setWalkingTarget(
 }
 
 
+const SLEEP_START_MINUTE = 22 * 60;
+const SLEEP_END_MINUTE = 7 * 60;
+
+function minuteOfDay(value: number): number {
+  return ((value % 1440) + 1440) % 1440;
+}
+
+function isSleepTime(simMinuteOfDay: number): boolean {
+  const minute = minuteOfDay(simMinuteOfDay);
+  return minute >= SLEEP_START_MINUTE || minute < SLEEP_END_MINUTE;
+}
+
+function minutesUntilWake(simMinuteOfDay: number): number {
+  const minute = minuteOfDay(simMinuteOfDay);
+  return minute < SLEEP_END_MINUTE ? SLEEP_END_MINUTE - minute : 1440 - minute + SLEEP_END_MINUTE;
+}
+
 const AI_PLAN_KINDS: Record<NpcAiIntent, EntityHitbox['kind'][]> = {
   coffee: ['plaza', 'vending'],
   vending: ['vending'],
@@ -823,6 +840,7 @@ const AI_PLAN_KINDS: Record<NpcAiIntent, EntityHitbox['kind'][]> = {
   bus: ['bus_stop'],
   bench: ['bench'],
   explore: ['building', 'house', 'tree', 'boat', 'boathouse', 'bench', 'terrace', 'build_prop', 'vending', 'plaza', 'bus_stop'],
+  sleep: ['house', 'building'],
 };
 
 function planOffset(seed: string): { x: number; z: number } {
@@ -858,8 +876,13 @@ function tryApplyAiPlan(
   hitboxes: EntityHitbox[],
   allNpcs: NpcAgent[],
   rng: () => number,
+  simMinuteOfDay: number,
 ): boolean {
   if (!plan.willNo || !plan.willEn) return false;
+  if (plan.intent === 'sleep' && !isSleepTime(simMinuteOfDay)) {
+    npc.aiPlan = null;
+    return false;
+  }
   const allowedKinds = AI_PLAN_KINDS[plan.intent] || [];
   let targetHb: EntityHitbox | null = null;
   let socialTarget: NpcAgent | null = null;
@@ -939,7 +962,12 @@ export function chooseNextGoal(
   const liveInteraction =
     (npc.pauseForPlayerTimer ?? 0) > 0 || (npc.aiInteractionUntil ?? 0) > Date.now();
   const plan = npc.aiPlan;
-  if (!liveInteraction && plan && plan.expiresAt > Date.now() && tryApplyAiPlan(npc, plan, hitboxes, allNpcs, rng)) {
+  if (
+    !liveInteraction &&
+    plan &&
+    plan.expiresAt > Date.now() &&
+    tryApplyAiPlan(npc, plan, hitboxes, allNpcs, rng, simMinuteOfDay)
+  ) {
     return;
   }
 
@@ -1516,8 +1544,13 @@ export function stepSimulation(
 
     if (npc.state === 'inside_building') {
       npc.stateTimer -= simDt;
-      npc.needs.knowledge = Math.min(100, npc.needs.knowledge + simDt * 4.5);
-      npc.needs.energy = Math.min(100, npc.needs.energy + simDt * 4.0);
+      const sleeping = npc.aiPlan?.intent === 'sleep';
+      if (sleeping) {
+        npc.needs.energy = Math.min(100, npc.needs.energy + simDt * 8.0);
+      } else {
+        npc.needs.knowledge = Math.min(100, npc.needs.knowledge + simDt * 4.5);
+        npc.needs.energy = Math.min(100, npc.needs.energy + simDt * 4.0);
+      }
       if (npc.stateTimer <= 0) {
         if (countOutdoorWalkers(state.npcs) < MAX_OUTSIDE_WALKERS) {
           const bldg = state.hitboxes.find((h) => h.id === npc.insideBuildingId);
@@ -1683,8 +1716,9 @@ export function stepSimulation(
           npc.thoughtEn = react.en;
           npc.thoughtTimer = 12;
         } else if (hb.kind === 'building' || hb.kind === 'house') {
-          // Enter building/house ~58% of the time
-          if (rng() < 0.58) {
+          const sleepPlan = npc.aiPlan?.intent === 'sleep' && isSleepTime(state.simMinuteOfDay);
+          // Enter building/house ~58% of the time; sleep always enters and stays.
+          if (sleepPlan || rng() < 0.58) {
             npc.state = 'inside_building';
             npc.insideBuildingId = hb.id;
             const spec = getInteriorCatalog(state.hitboxes)[hb.id];
@@ -1707,8 +1741,10 @@ export function stepSimulation(
               npc.currentWillNo = `Inne i ${hb.labelNo}`;
               npc.currentWillEn = `Inside ${hb.label}`;
             }
-            npc.stateTimer = 10 + rng() * 14;
-            npc.thoughtTimer = 12;
+            npc.stateTimer = sleepPlan
+              ? Math.max(60, minutesUntilWake(state.simMinuteOfDay) * 60)
+              : 10 + rng() * 14;
+            npc.thoughtTimer = sleepPlan ? 120 : 12;
           } else {
             npc.state = 'studying';
             npc.stateTimer = 7 + rng() * 5;

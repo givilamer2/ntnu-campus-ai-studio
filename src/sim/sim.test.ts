@@ -1277,3 +1277,43 @@ test('greet_npc interaction returns the NPC action used by the AI greeting', () 
   assert.equal(res.action, 'greet_npc');
   assert.equal(res.npcId, npc.id);
 });
+
+test('night sleep plans enter a house and clear when morning comes', () => {
+  const sim = createInitialSimulation(20261119);
+  const npc = sim.npcs.find(
+    (n) => n.state !== 'inside_building' && n.state !== 'riding_bus' && n.state !== 'driving_car',
+  );
+  assert.ok(npc);
+  const plan: NpcAiPlan = {
+    intent: 'sleep',
+    targetEntityId: 'house_fogde_red',
+    willNo: 'AI-vil: sove i Fogdegården',
+    willEn: 'AI will: sleep at Fogdegården',
+    thoughtNo: 'AI-tanke: god natt',
+    thoughtEn: 'AI thought: good night',
+    mood: 'Koselig',
+    durationSec: 120,
+    expiresAt: Date.now() + 60_000,
+    generatedAt: Date.now(),
+    source: 'bulk',
+  };
+  npc.aiPlan = plan;
+  npc.pauseForPlayerTimer = 0;
+  npc.aiInteractionUntil = 0;
+  sim.simMinuteOfDay = 23 * 60;
+  chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 7, 'sun', sim.cars, sim.simMinuteOfDay);
+  assert.equal(npc.targetEntityId, 'house_fogde_red');
+  assert.equal(npc.state, 'walking');
+
+  npc.x = npc.targetX;
+  npc.z = npc.targetZ;
+  npc.waypoints = [];
+  npc.state = 'walking';
+  stepSimulation(sim, 0.05, 1);
+  assert.equal(npc.state, 'inside_building');
+  assert.ok(npc.stateTimer > 60 * 60, 'Sleep should hold for hours, not a short activity');
+
+  sim.simMinuteOfDay = 7 * 60;
+  chooseNextGoal(npc, sim.hitboxes, sim.npcs, 'normal', () => 0.2, 8, 'sun', sim.cars, sim.simMinuteOfDay);
+  assert.equal(npc.aiPlan, null);
+});

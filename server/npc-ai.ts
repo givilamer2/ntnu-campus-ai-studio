@@ -76,7 +76,8 @@ export type NpcPlanIntent =
   | 'fjord'
   | 'bus'
   | 'bench'
-  | 'explore';
+  | 'explore'
+  | 'sleep';
 
 export interface NpcPlanInput {
   worldId: string;
@@ -522,6 +523,7 @@ const PLAN_INTENTS: NpcPlanIntent[] = [
   'bus',
   'bench',
   'explore',
+  'sleep',
 ];
 
 function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } {
@@ -530,7 +532,8 @@ function buildPlanPrompt(input: NpcPlanInput): { system: string; user: string } 
     'Plan the next two minutes for every NPC as if they are real students and staff living their own lives.',
     'Return ONLY one compact JSON object: {"plans":[...]} with no markdown, code fences, or commentary.',
     'Each plan has exactly: id, intent, targetId, targetNpcId, willNo, willEn, thoughtNo, thoughtEn, mood, durationSec.',
-    'intent must be one of coffee, vending, study, social, fjord, bus, bench, explore.',
+    'intent must be one of coffee, vending, study, social, fjord, bus, bench, explore, sleep.',
+    'At night (22:00–07:00), most NPCs should use intent sleep, targetId a house or building, and mention sleep in will/thought. Outside that window, never use sleep.',
     'targetId must be one of the provided POI ids, or null. Use the POI that fits the intent.',
     'targetNpcId must be one of the provided NPC ids and only for social plans; otherwise null.',
     'willNo and thoughtNo are everyday Norwegian, at most 12 words. willEn and thoughtEn are faithful English, at most 12 words.',

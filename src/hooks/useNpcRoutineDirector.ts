@@ -34,6 +34,7 @@ const INTENTS = new Set<NpcAiIntent>([
   'bus',
   'bench',
   'explore',
+  'sleep',
 ]);
 
 interface NpcRoutineDirectorOptions {

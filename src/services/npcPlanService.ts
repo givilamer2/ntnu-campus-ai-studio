@@ -8,7 +8,8 @@ export type NpcPlanIntent =
   | 'fjord'
   | 'bus'
   | 'bench'
-  | 'explore';
+  | 'explore'
+  | 'sleep';
 
 export interface NpcPlanRequest {
   worldId: string;

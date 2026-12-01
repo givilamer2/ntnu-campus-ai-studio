@@ -226,7 +226,8 @@ export type NpcAiIntent =
   | 'fjord'
   | 'bus'
   | 'bench'
-  | 'explore';
+  | 'explore'
+  | 'sleep';
 
 /** A short-horizon plan produced by the server-side bulk NPC director. */
 export interface NpcAiPlan {

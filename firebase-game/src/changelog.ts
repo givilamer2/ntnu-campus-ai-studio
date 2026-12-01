@@ -32,6 +32,31 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'npc-night-sleep',
+    date: '2026-12-01',
+    title: 'Students go home to sleep at night',
+    source: 'mission',
+    request:
+      'Let campus NPCs sleep indoors overnight instead of wandering around all night.',
+    groups: [
+      {
+        heading: 'Nights on campus',
+        items: [
+          'Between 22:00 and 07:00 the AI can send a student home to a house or building to sleep.',
+          'A sleeping student stays inside until morning, wakes up rested, and then gets on with their normal day.',
+          'Outside those hours the sleep option is ignored, so nobody heads to bed at noon.',
+        ],
+      },
+      {
+        heading: 'Tests',
+        items: ['Night arrival, the long sleep, and the morning wake-up are covered by a regression test.'],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Let NPCs sleep indoors overnight' },
+    ],
+  },
+  {
     id: 'custom-client-port',
     date: '2026-12-01',
     title: 'The production client now runs on our own backend',
@@ -71,7 +96,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       { sha: '088494d', subject: 'Switch production to the self-hosted backend' },
       { sha: '8bffe17', subject: 'Refresh live subscriptions after a WebSocket reconnect' },
       { sha: '74cbc8d', subject: 'Remove initial scripted NPC speech from the ported client' },
-      { sha: 'HEAD', subject: 'Restore the greet_npc action and AI E-greeting path' },
+      { sha: 'aed11da', subject: 'Restore the greet_npc action and AI E-greeting path' },
     ],
   },
   {
