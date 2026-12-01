@@ -27,7 +27,7 @@ interface CampusChatBoxProps {
   themeTokens: CampusThemeTokens;
 }
 
-const QUICK_EMOTES = ['Hei hei! 👋', 'Kaffe? ☕', 'Wanna hang out? ✨', 'You look cute! 💖'];
+const QUICK_EMOTES = ['👋', '😄', '😂', '❤️', '🔥', '🎉', '👀', '🤝', '☕', '🌧️', '⛵', '🎵'];
 const AUTO_HIDE_MS = 11000;
 const WAVE_BAR_HEIGHTS = [38, 62, 85, 50, 92, 68, 42, 78, 96, 56, 72, 88, 46, 80, 64, 90, 52, 40];
 
@@ -264,7 +264,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         (m) => MediaRecorder.isTypeSupported(m),
       );
       const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 20000 })
+        ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 12000 })
         : new MediaRecorder(stream);
 
       const chunks: Blob[] = [];
@@ -277,13 +277,13 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
 
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const durationMs = Math.min(5500, Math.max(400, Date.now() - recStartMsRef.current));
+        const durationMs = Math.min(30000, Math.max(400, Date.now() - recStartMsRef.current));
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
         const reader = new FileReader();
         reader.onloadend = () => {
           const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-          if (!dataUrl.startsWith('data:audio/') || dataUrl.length > 64000) {
-            setRecError('Clip too long (keep under 4s)');
+          if (!dataUrl.startsWith('data:audio/') || dataUrl.length > 90000) {
+            setRecError('Clip too long (max 30s)');
             return;
           }
           onSendChat('Voice message', dataUrl, durationMs);
@@ -295,7 +295,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
       setRecording(true);
       recTimerRef.current = window.setTimeout(() => {
         stopRecording();
-      }, 4500);
+      }, 30000);
     } catch {
       setRecError('Mic permission denied');
       setRecording(false);
@@ -496,7 +496,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
                 onSendChat(emote);
                 setEmotesOpen(false);
               }}
-              className="cp-btn-ice px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap disabled:opacity-50"
+              className="cp-btn-ice px-2 py-1 rounded-full text-lg leading-none cursor-pointer disabled:opacity-50"
             >
               {emote}
             </button>
@@ -532,8 +532,8 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
             type="button"
             onClick={() => setEmotesOpen((v) => !v)}
             aria-label="Quick emotes"
-            title="Quick phrases & emotes"
-            className={`hidden p-2 rounded-full cursor-pointer shrink-0 transition-all sm:flex ${
+            title="Quick emojis"
+            className={`flex p-2 rounded-full cursor-pointer shrink-0 transition-all ${
               emotesOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
             }`}
           >
@@ -577,25 +577,38 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         />
 
         <button
-          type="button"
+          type={chatText.trim() && !recording ? 'submit' : 'button'}
           disabled={disabled}
-          onClick={() => void toggleVoiceRecord()}
-          aria-label={recording ? 'Stop and send voice clip' : 'Record short voice message'}
-          title={recording ? 'Tap to stop & send' : 'Record 4s voice message'}
-          className={`hidden p-2 rounded-full cursor-pointer shrink-0 transition-all sm:flex ${
-            recording ? 'cp-btn-red' : 'cp-btn-ice'
-          }`}
+          onClick={() => {
+            if (recording) {
+              stopRecording();
+            } else if (!chatText.trim()) {
+              void toggleVoiceRecord();
+            }
+          }}
+          aria-label={
+            recording
+              ? 'Stop and send voice clip'
+              : chatText.trim()
+                ? 'Send chat message'
+                : 'Record voice message'
+          }
+          title={
+            recording
+              ? 'Tap to stop & send'
+              : chatText.trim()
+                ? 'Send'
+                : 'Record up to 30s'
+          }
+          className={`${recording ? 'cp-btn-red' : 'cp-btn-yellow'} p-2 rounded-full cursor-pointer shrink-0 disabled:opacity-50`}
         >
-          {recording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-3.5 h-3.5" />}
-        </button>
-
-        <button
-          type="submit"
-          disabled={disabled}
-          aria-label="Send chat message"
-          className="cp-btn-yellow p-2 rounded-full cursor-pointer shrink-0 disabled:opacity-50"
-        >
-          <Send className="w-3.5 h-3.5" />
+          {recording ? (
+            <Square className="w-3.5 h-3.5 fill-current" />
+          ) : chatText.trim() ? (
+            <Send className="w-3.5 h-3.5" />
+          ) : (
+            <Mic className="w-3.5 h-3.5" />
+          )}
         </button>
 
         {!alwaysShowInput && (

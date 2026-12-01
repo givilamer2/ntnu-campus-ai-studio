@@ -7,7 +7,6 @@ import { CarGarageModal } from '../components/CarGarageModal';
 import { DatingOverlay } from '../components/DatingOverlay';
 import { DrivingHUD } from '../components/DrivingHUD';
 import { EntityInspector } from '../components/EntityInspector';
-import { GtaHudOverlay } from '../components/GtaHudOverlay';
 import { MiniGamesHubModal } from '../components/MiniGamesHubModal';
 import { NpcChatModal } from '../components/NpcChatModal';
 import { OfflineIndicator } from '../components/OfflineIndicator';
@@ -104,15 +103,6 @@ import {
   type VendingUpgradeId,
   type WooHooCutsceneState,
 } from '../sim/gameplayStore';
-import {
-  CAMPUS_PRANKS,
-  addWantedHeat,
-  clearWantedState,
-  createInitialGtaState,
-  stepGtaSystem,
-  type CampusPrankId,
-  type GtaState,
-} from '../sim/gtaSystem';
 import type { DateVenueId, GiftItemId } from '../sim/npcBackstories';
 import { floorCode } from '../sim/interiorCatalog';
 import {
@@ -181,7 +171,7 @@ export function CampusGame() {
   const greetNpcHandlerRef = useRef<((npcId: string) => void) | null>(null);
 
   // Expanded Campus Gameplay State (Vending Tycoon, Pimp My Car, Freight, Romance, Arcade)
-  const { gameplay, setGameplay, carTuningRef, drivingTelemetryRef, gtaStateRef, waypointTargetRef, datePartnerNpcIdRef } =
+  const { gameplay, setGameplay, carTuningRef, drivingTelemetryRef, waypointTargetRef, datePartnerNpcIdRef } =
     useGameplayState();
   const [chatNpcId, setChatNpcId] = useState<string | null>(null);
   const [vendingModalOpen, setVendingModalOpen] = useState(false);
@@ -831,10 +821,7 @@ export function CampusGame() {
       setVendingFocusId(res.entityId || null);
       setVendingModalOpen(true);
       soundFx.playVending();
-    } else if (res.action === 'stole_car') {
-      addWantedHeat(gtaStateRef.current, 85, 'Borrowed an active campus vehicle GTA-style!', 40, -10);
-      soundFx.playWantedStar();
-    } else if (res.action === 'drive_car') {
+    } else if (res.action === 'stole_car' || res.action === 'drive_car') {
       soundFx.playGearShift(true);
     } else if (res.action === 'drink_coffee') {
       soundFx.playCoin();
@@ -861,34 +848,8 @@ export function CampusGame() {
           },
         };
       });
-      if (speedKmh >= 48) {
-        const res = addWantedHeat(gtaStateRef.current, 32, 'Reckless high-speed campus driving!', 12, -4);
-        if (res.starsChanged) soundFx.playWantedStar();
-      }
     },
     [],
-  );
-
-  const handleTriggerPrank = useCallback(
-    (prankId: CampusPrankId) => {
-      const def = CAMPUS_PRANKS.find((p) => p.id === prankId);
-      if (!def) return;
-      if (gtaStateRef.current.prankCooldownSec > 0) return;
-      gtaStateRef.current.prankCooldownSec = 6;
-      addWantedHeat(gtaStateRef.current, def.heatGain, def.label, def.credGain, def.karmaDelta);
-      soundFx.playWantedStar();
-      if (prankId === 'horn_symphony') soundFx.playHorn();
-      if (prankId === 'vending_shake') {
-        soundFx.playVending();
-        setGameplay((prev) => ({
-          ...prev,
-          inventory: { ...prev.inventory, solo_soda: (prev.inventory.solo_soda || 0) + 1 },
-        }));
-      }
-      showFeedback(`${def.summary} (+${def.credGain} Cred, Wanted!)`);
-      handleHudTick();
-    },
-    [handleHudTick, showFeedback],
   );
 
   const handleTriggerWooHoo = useCallback(
@@ -924,7 +885,7 @@ export function CampusGame() {
     [],
   );
 
-  // Live 250ms Gameplay Loop: GTA Patrols/Busted/Escaped, Freight Delivery GPS, Vending Sales & WooHoo Cutaway
+  // Live 250ms Gameplay Loop: Freight Delivery GPS, Vending Sales & WooHoo Cutaway
   useEffect(() => {
     if (!isPlaying) return;
     let tickCount = 0;
@@ -942,43 +903,6 @@ export function CampusGame() {
           setActiveQueueLabel(null);
           lp.waypoints = [];
           pending.onArrive();
-        }
-      }
-
-      // 1. GTA Campus Security Chase / Escape / Busted loop
-      if (playModeActive && lp) {
-        const isSafeHideout = lp.activity === 'inside_building';
-        const spdKmh =
-          lp.activity === 'driving_car' ? drivingTelemetryRef.current.speedKmh : Math.abs(lp.carSpeed || 0) * 3.6;
-        // Speeding past 92 km/h draws heat!
-        if (lp.activity === 'driving_car' && spdKmh > 92 && tickCount % 8 === 0) {
-          const h = addWantedHeat(gtaStateRef.current, 18, 'Excessive campus speeding!', 8, -2);
-          if (h.starsChanged) soundFx.playWantedStar();
-        }
-        const gtaEvt = stepGtaSystem(gtaStateRef.current, lp.x, lp.z, spdKmh, isSafeHideout, 0.25);
-        if (gtaEvt.event === 'busted') {
-          soundFx.playBusted();
-          if (lp.activity === 'driving_car' && lp.activityTargetId) {
-            const car = s.cars.find((c) => c.id === lp.activityTargetId);
-            if (car) {
-              car.drivenByPlayerId = null;
-              car.speed = 0;
-            }
-          }
-          lp.activity = 'walking';
-          lp.activityTargetId = null;
-          lp.x = 4;
-          lp.z = 38;
-          lp.netX = 4;
-          lp.netZ = 38;
-          setGameplay((prev) => addNokAndXp(prev, -gtaEvt.fineNok, 0));
-          showFeedback(`BUSTED! Campus Security fined you ${gtaEvt.fineNok} NOK.`);
-          handleHudTick();
-        } else if (gtaEvt.event === 'escaped') {
-          soundFx.playCoin();
-          setGameplay((prev) => addNokAndXp(prev, gtaEvt.bonusNok, 45));
-          showFeedback(`ESCAPED! +${gtaEvt.bonusNok} NOK & Street Cred!`);
-          handleHudTick();
         }
       }
 
@@ -1523,16 +1447,6 @@ export function CampusGame() {
               handleHudTick();
             }),
         });
-        actions.push({
-          id: 'prank_npc',
-          emoji: '😈',
-          label: 'Foghorn Prank',
-          accent: 'chaos',
-          onSelect: () =>
-            queueSimsAction(`Prank ${firstName}`, npc.x, npc.z, 4.2, () => {
-              handleTriggerPrank('fire_alarm_prank');
-            }),
-        });
         const canWooHoo =
           (rel?.romance || 0) >= 65 ||
           ['Dating', 'Partner', 'Engaged'].includes(rel?.tier || '') ||
@@ -1570,9 +1484,6 @@ export function CampusGame() {
                 const res = executePlayerInteraction(simRef.current, lp);
                 if (!res.performed) {
                   summonPlayerPersonalCar(simRef.current, lp, gameplay.carTuning.paintColor);
-                } else if (res.action === 'stole_car') {
-                  addWantedHeat(gtaStateRef.current, 85, 'Borrowed a campus car GTA-style!', 40, -10);
-                  soundFx.playWantedStar();
                 }
                 soundFx.playGearShift(true);
                 showFeedback('Driving! WASD Steer · Space Drift · Shift Nitro · Click Exit Car');
@@ -1595,16 +1506,6 @@ export function CampusGame() {
           accent: 'money',
           onSelect: () => setGarageModalOpen(true),
         });
-        actions.push({
-          id: 'honk_prank',
-          emoji: '📣',
-          label: 'Honk Prank',
-          accent: 'chaos',
-          onSelect: () =>
-            queueSimsAction('Honk Prank', car.x, car.z, 5.2, () => {
-              handleTriggerPrank('horn_symphony');
-            }),
-        });
       } else if (ref.type === 'bus') {
         const bus = s.buses.find((b) => b.id === ref.id);
         if (!bus) return;
@@ -1619,13 +1520,6 @@ export function CampusGame() {
             queueSimsAction('Catch Bus', bus.x, bus.z, 5.5, () => {
               handlePlayerInteract();
             }, true),
-        });
-        actions.push({
-          id: 'honk_bus',
-          emoji: '📣',
-          label: 'Honk Prank',
-          accent: 'chaos',
-          onSelect: () => handleTriggerPrank('horn_symphony'),
         });
       } else if (ref.type === 'hitbox') {
         const hb = s.hitboxes.find((h) => h.id === ref.id);
@@ -1690,13 +1584,6 @@ export function CampusGame() {
                 setGarageModalOpen(true);
               }),
           });
-          actions.push({
-            id: 'donut_prank',
-            emoji: '🔥',
-            label: 'Drift Donut Prank',
-            accent: 'chaos',
-            onSelect: () => handleTriggerPrank('burnout_donut'),
-          });
         } else if (hb.kind === 'vending' || hb.id.startsWith('vending_')) {
           const machine = gameplay.vendingMachines.find((m) => m.id === hb.id);
           subtitle = machine?.owned ? 'Your Vending Empire' : 'Campus Vending Machine';
@@ -1729,16 +1616,6 @@ export function CampusGame() {
                 soundFx.playVending();
                 showFeedback('Grabbed a cold snack from the vending machine!');
                 handleHudTick();
-              }),
-          });
-          actions.push({
-            id: 'shake_vending',
-            emoji: '💥',
-            label: 'Shake Machine',
-            accent: 'chaos',
-            onSelect: () =>
-              queueSimsAction('Shake Vending Machine', spotX, spotZ, 3.2, () => {
-                handleTriggerPrank('vending_shake');
               }),
           });
         } else if (hb.id === 'wardrobe_tent') {
@@ -1798,18 +1675,6 @@ export function CampusGame() {
               onSelect: () =>
                 queueSimsAction('Play Kayak Surfer', spotX, spotZ, 4.4, () => {
                   setArcadeModalOpen(true);
-                }),
-            });
-          }
-          if (hb.id === 'bldg_nmk') {
-            actions.push({
-              id: 'nmk_foghorn',
-              emoji: '🚨',
-              label: 'Foghorn Prank',
-              accent: 'chaos',
-              onSelect: () =>
-                queueSimsAction('Trigger NMK Foghorn', spotX, spotZ, 4.8, () => {
-                  handleTriggerPrank('fire_alarm_prank');
                 }),
             });
           }
@@ -1888,7 +1753,6 @@ export function CampusGame() {
       gameplay.vendingMachines,
       handleHudTick,
       handlePlayerInteract,
-      handleTriggerPrank,
       handleTriggerWooHoo,
       localPlayerId,
       playModeActive,
@@ -2297,7 +2161,6 @@ export function CampusGame() {
         isAdmin={fbStatus.isAdmin}
         carTuningRef={carTuningRef}
         drivingTelemetryRef={drivingTelemetryRef}
-        gtaStateRef={gtaStateRef}
         waypointTargetRef={waypointTargetRef}
         datePartnerNpcIdRef={datePartnerNpcIdRef}
         onCarCollision={handleCarCollision}
@@ -2731,23 +2594,9 @@ export function CampusGame() {
             }}
           />
 
-          {/* Play Mode-only HUD Overlays: GTA Wanted Stars (only when wanted), Driving Telemetry & Dating/WooHoo */}
+          {/* Play Mode-only HUD Overlays: Driving Telemetry & Dating/WooHoo */}
           {!zenMode && playModeActive && localPlayer && (
             <>
-              <GtaHudOverlay
-                gta={gtaStateRef.current}
-                playerNok={gameplay.nok}
-                onPayBribe={() => {
-                  const cost = Math.max(90, gtaStateRef.current.wantedStars * 95);
-                  if (gameplay.nok < cost) return;
-                  setGameplay((prev) => addNokAndXp(prev, -cost, 0));
-                  clearWantedState(gtaStateRef.current, 'free');
-                  soundFx.playCoin();
-                  showFeedback(`Paid ${cost} NOK campus fine. Wanted level cleared!`);
-                  handleHudTick();
-                }}
-              />
-
               {localPlayer.activity === 'driving_car' && (
                 <DrivingHUD
                   telemetry={drivingTelemetryRef.current}
