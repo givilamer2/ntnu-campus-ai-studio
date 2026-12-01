@@ -69,12 +69,18 @@ button,
   }
 
   [data-testid='campus-chatbox'] input {
-    width: 9rem;
+    width: 11.5rem;
   }
 
   /* Transient App.tsx banners start at top-16; clear the taller mobile HUD. */
   [class~='fixed'][class~='top-16'][class~='left-1/2'] {
     top: 12rem;
+  }
+}
+
+@media (max-width: 360px) {
+  [data-testid='campus-chatbox'] input {
+    width: 8rem;
   }
 }
 
