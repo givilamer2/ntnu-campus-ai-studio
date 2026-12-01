@@ -7,7 +7,7 @@ import type { MoodType, NpcAgent, SimulationState } from '../sim/types';
  * streams reply text so the NPC bubble can be typed out at speaking speed.
  */
 
-export type NpcAiProvider = 'ntnu' | 'gemma' | 'none';
+export type NpcAiProvider = 'ntnu' | 'gemini' | 'none';
 
 export interface NpcAiHealth {
   configured: boolean;
@@ -58,7 +58,7 @@ export async function fetchNpcAiHealth(signal?: AbortSignal): Promise<NpcAiHealt
     npcMaxConcurrency?: number;
   };
   const provider: NpcAiProvider =
-    data.npcProvider === 'ntnu' || data.npcProvider === 'gemma' || data.npcProvider === 'none'
+    data.npcProvider === 'ntnu' || data.npcProvider === 'gemini' || data.npcProvider === 'none'
       ? data.npcProvider
       : data.npcConfigured
         ? 'ntnu'
@@ -170,7 +170,7 @@ export async function streamNpcConversation(
         const done = payload as { provider?: Exclude<NpcAiProvider, 'none'>; result?: NpcReplyResult };
         if (done.result) {
           completed = true;
-          handlers.onDone(done.result, done.provider === 'gemma' ? 'gemma' : 'ntnu');
+          handlers.onDone(done.result, done.provider === 'gemini' ? 'gemini' : 'ntnu');
         }
       } else if (eventName === 'error') {
         const error = payload as { error?: string; code?: string };

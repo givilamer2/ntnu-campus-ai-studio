@@ -20,7 +20,7 @@ const MOODS = [
   'Koselig',
 ] as const;
 
-export type NpcAiProvider = 'ntnu' | 'gemma' | 'none';
+export type NpcAiProvider = 'ntnu' | 'gemini' | 'none';
 
 export interface NpcAiInput {
   speaker: {
@@ -67,7 +67,7 @@ export interface NpcAiStatus {
 }
 
 interface ResolvedConfig {
-  primary: 'ntnu' | 'gemma';
+  primary: 'ntnu' | 'gemini';
   maxConcurrency: number;
   ntnu: {
     baseUrl: string;
@@ -78,8 +78,8 @@ interface ResolvedConfig {
     queueTimeoutMs: number;
   };
   fallback: {
-    gemmaModel: string;
-    gemmaAltModel: string;
+    model: string;
+    altModel: string;
     maxOutputTokens: number;
     timeoutMs: number;
   };
@@ -97,8 +97,8 @@ const DEFAULT_CONFIG: ResolvedConfig = {
     queueTimeoutMs: 25_000,
   },
   fallback: {
-    gemmaModel: 'gemma-4-26b-a4b-it',
-    gemmaAltModel: 'gemma-4-31b-it',
+    model: 'gemini-3.5-flash-lite',
+    altModel: 'gemini-3.1-flash-lite',
     maxOutputTokens: 768,
     timeoutMs: 60_000,
   },
@@ -144,7 +144,7 @@ function loadConfig(): ResolvedConfig {
   ]) {
     try {
       const raw = JSON.parse(fs.readFileSync(candidate, 'utf8')) as Record<string, unknown>;
-      if (raw.primary === 'ntnu' || raw.primary === 'gemma') config.primary = raw.primary;
+      if (raw.primary === 'ntnu' || raw.primary === 'gemini') config.primary = raw.primary;
       config.maxConcurrency = Math.round(readNumber(raw.maxConcurrency, config.maxConcurrency, 1, 10));
       const ntnu = (raw.ntnu && typeof raw.ntnu === 'object' ? raw.ntnu : {}) as Record<string, unknown>;
       config.ntnu.baseUrl = readString(ntnu.baseUrl, config.ntnu.baseUrl);
@@ -156,8 +156,8 @@ function loadConfig(): ResolvedConfig {
         readNumber(ntnu.queueTimeoutMs, config.ntnu.queueTimeoutMs, 1000, 120_000),
       );
       const fallback = (raw.fallback && typeof raw.fallback === 'object' ? raw.fallback : {}) as Record<string, unknown>;
-      config.fallback.gemmaModel = readString(fallback.gemmaModel, config.fallback.gemmaModel);
-      config.fallback.gemmaAltModel = readString(fallback.gemmaAltModel, config.fallback.gemmaAltModel);
+      config.fallback.model = readString(fallback.model, config.fallback.model);
+      config.fallback.altModel = readString(fallback.altModel, config.fallback.altModel);
       config.fallback.maxOutputTokens = Math.round(
         readNumber(fallback.maxOutputTokens, config.fallback.maxOutputTokens, 80, 4096),
       );
@@ -171,7 +171,7 @@ function loadConfig(): ResolvedConfig {
   }
 
   const primary = process.env.NPC_AI_PRIMARY?.trim().toLowerCase();
-  if (primary === 'ntnu' || primary === 'gemma') config.primary = primary;
+  if (primary === 'ntnu' || primary === 'gemini') config.primary = primary;
   config.maxConcurrency = Math.round(
     readNumber(process.env.NPC_AI_MAX_CONCURRENCY, config.maxConcurrency, 1, 10),
   );
@@ -180,7 +180,8 @@ function loadConfig(): ResolvedConfig {
   config.ntnu.timeoutMs = Math.round(
     readNumber(process.env.NTNU_LLM_TIMEOUT_MS, config.ntnu.timeoutMs, 2000, 120_000),
   );
-  config.fallback.gemmaModel = readString(process.env.NPC_GEMMA_MODEL, config.fallback.gemmaModel);
+  config.fallback.model = readString(process.env.NPC_FALLBACK_MODEL, config.fallback.model);
+  config.fallback.altModel = readString(process.env.NPC_FALLBACK_ALT_MODEL, config.fallback.altModel);
   return config;
 }
 
@@ -449,7 +450,7 @@ function extractGeminiError(err: unknown): { status: number; code: string; messa
   };
 }
 
-function gemmaSchema(): Record<string, unknown> {
+function npcReplySchema(): Record<string, unknown> {
   return {
     type: Type.OBJECT,
     properties: {
@@ -467,17 +468,17 @@ export class NpcAiService {
   private readonly config: ResolvedConfig;
   private readonly limiter: ConversationLimiter;
   private readonly ntnuApiKey: string | null;
-  private readonly gemmaApiKey: string | null;
-  private readonly gemmaClient: GoogleGenAI | null;
+  private readonly geminiApiKey: string | null;
+  private readonly geminiClient: GoogleGenAI | null;
 
   constructor() {
     this.config = loadConfig();
     this.limiter = new ConversationLimiter(this.config.maxConcurrency);
     this.ntnuApiKey = normaliseKey(process.env.NTNU_LLM_API_KEY);
-    this.gemmaApiKey = normaliseKey(process.env.GEMINI_API_KEY);
-    this.gemmaClient = this.gemmaApiKey
+    this.geminiApiKey = normaliseKey(process.env.GEMINI_API_KEY);
+    this.geminiClient = this.geminiApiKey
       ? new GoogleGenAI({
-          apiKey: this.gemmaApiKey,
+          apiKey: this.geminiApiKey,
           httpOptions: {
             headers: { 'User-Agent': 'aistudio-build' },
             timeout: this.config.fallback.timeoutMs,
@@ -502,7 +503,7 @@ export class NpcAiService {
 
   get provider(): NpcAiProvider {
     if (this.config.primary === 'ntnu' && this.ntnuApiKey) return 'ntnu';
-    if (this.gemmaClient) return 'gemma';
+    if (this.geminiClient) return 'gemini';
     if (this.ntnuApiKey) return 'ntnu';
     return 'none';
   }
@@ -532,11 +533,11 @@ export class NpcAiService {
       }
     }
 
-    if (this.gemmaClient) {
-      const result = await this.completeWithGemma(input, handlers);
+    if (this.geminiClient) {
+      const result = await this.completeWithGeminiFallback(input, handlers);
       emit({ field: 'replyNo', text: result.replyNo });
       emit({ field: 'replyEn', text: result.replyEn });
-      return { provider: 'gemma', result };
+      return { provider: 'gemini', result };
     }
 
     if (primaryError) throw primaryError;
@@ -664,22 +665,22 @@ export class NpcAiService {
     }
   }
 
-  private async completeWithGemma(input: NpcAiInput, handlers: NpcAiStreamHandlers): Promise<NpcAiReply> {
-    if (!this.gemmaClient) throw new NpcAiError('Gemini is not configured.', 503, 'ai-unavailable');
+  private async completeWithGeminiFallback(input: NpcAiInput, handlers: NpcAiStreamHandlers): Promise<NpcAiReply> {
+    if (!this.geminiClient) throw new NpcAiError('Gemini is not configured.', 503, 'ai-unavailable');
     const signal = handlers.signal;
     if (signal?.aborted) throw new NpcAiError('NPC conversation cancelled.', 499, 'client-aborted');
 
     const release = await this.limiter.acquire(signal, this.config.ntnu.queueTimeoutMs, handlers.onQueued);
     const { system, user } = buildPrompt(input);
     const contents = `${system}\n\n${user}`;
-    let model = this.config.fallback.gemmaModel;
+    let model = this.config.fallback.model;
     try {
-      const response = await this.gemmaClient.models.generateContent({
+      const response = await this.geminiClient.models.generateContent({
         model,
         contents,
         config: {
           responseMimeType: 'application/json',
-          responseSchema: gemmaSchema(),
+          responseSchema: npcReplySchema(),
           maxOutputTokens: this.config.fallback.maxOutputTokens,
           abortSignal: signal,
         },
@@ -692,14 +693,14 @@ export class NpcAiService {
       }
       const info = extractGeminiError(err);
       if (info.status === 503 || info.status === 429) {
-        model = this.config.fallback.gemmaAltModel;
+        model = this.config.fallback.altModel;
         try {
-          const retry = await this.gemmaClient.models.generateContent({
+          const retry = await this.geminiClient.models.generateContent({
             model,
             contents,
             config: {
               responseMimeType: 'application/json',
-              responseSchema: gemmaSchema(),
+              responseSchema: npcReplySchema(),
               maxOutputTokens: this.config.fallback.maxOutputTokens,
               abortSignal: signal,
             },
