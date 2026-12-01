@@ -76,29 +76,33 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   return (
     <div
       data-testid="bottom-bar"
-      className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-2 w-max max-w-[95vw]"
+      className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-1.5 w-max max-w-[95vw]"
     >
       {/* Subtle Move Mode Hint */}
       {moveMode && openDrawer === 'none' && (
-        <div className="cp-card pointer-events-auto rounded-full px-3.5 py-1 text-[11px] font-extrabold text-[#072B52]">
-          ✋ Hold & drag any person, vehicle, boat, tree, bench, or prop · [Esc] Done
+        <div
+          className={`pointer-events-auto rounded-xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-3 py-1 text-[11px] font-extrabold`}
+        >
+          ✋ Hold & drag any person, vehicle, boat, tree, bench, or prop (or hold 0.4s anytime) · [Esc] Done
         </div>
       )}
 
-      {/* Active Drawer Tray: Events */}
+      {/* Active Drawer Tray */}
       {openDrawer === 'events' && (
         <div
           role="region"
           aria-label="Campus events"
-          className="cp-card pointer-events-auto rounded-3xl px-3 py-2 flex items-center gap-1.5 flex-wrap justify-center"
+          className={`pointer-events-auto rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-2.5 py-1.5 flex items-center gap-1.5 flex-wrap justify-center`}
         >
           {EVENTS.map((ev) => (
             <button
               key={ev.id}
               type="button"
               onClick={() => onTriggerEvent(ev.id)}
-              className={`px-3 py-1 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                activeEvent === ev.id ? 'cp-btn-yellow' : 'cp-btn-ice'
+              className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeEvent === ev.id
+                  ? themeTokens.accentPrimary
+                  : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
               }`}
             >
               {ev.emoji} {ev.label}
@@ -107,22 +111,21 @@ export const BottomDock: React.FC<BottomDockProps> = ({
         </div>
       )}
 
-      {/* Active Drawer Tray: Build */}
       {openDrawer === 'build' && (
         <div
           role="region"
           aria-label="Campus builder palette"
-          className="cp-card pointer-events-auto rounded-3xl p-3 flex flex-col items-center gap-2 max-w-[94vw]"
+          className={`pointer-events-auto rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-2.5 flex flex-col items-center gap-2 max-w-[94vw]`}
         >
           {isBuildActive && (
-            <div className="text-[11px] font-extrabold text-[#005BB5] bg-[#D6EEFF] border-2 border-[#004A94]/30 px-3 py-0.5 rounded-full">
+            <div className={`text-[11px] font-bold ${themeTokens.inkMuted} ${themeTokens.surfaceAlt} ${themeTokens.border} px-2.5 py-0.5 rounded-lg`}>
               {demolishMode
                 ? 'Click any placed piece on campus to remove it'
                 : 'Click campus lawn to place · [R] Rotate · [Esc] Done'}
             </div>
           )}
 
-          <div className="flex items-stretch gap-2 overflow-x-auto max-w-full pb-1 px-0.5">
+          <div className="flex items-stretch gap-2 overflow-x-auto max-w-full pb-0.5 px-0.5">
             {categoryItems.map((item) => {
               const active = selectedBuildType === item.type;
               return (
@@ -136,10 +139,12 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   aria-pressed={active}
                   title={item.description}
                   className={`flex flex-col items-center gap-1 px-2 py-1.5 rounded-2xl transition-all cursor-pointer shrink-0 w-[86px] ${
-                    active ? 'cp-btn-yellow -translate-y-0.5' : 'cp-btn-ice'
+                    active
+                      ? `${themeTokens.accentPrimary} -translate-y-0.5`
+                      : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
                   }`}
                 >
-                  <div className="w-12 h-11 rounded-xl bg-white border-2 border-[#004A94]/40 flex items-center justify-center p-0.5">
+                  <div className={`w-12 h-11 rounded-xl ${themeTokens.surface} ${themeTokens.border} flex items-center justify-center p-0.5`}>
                     <BuildItemThumbnail type={item.type} />
                   </div>
                   <span className="text-[11px] font-extrabold leading-tight text-center truncate w-full">
@@ -150,11 +155,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap justify-center w-full pt-1.5 border-t-2 border-[#004A94]/15">
+          <div className="flex items-center gap-2 flex-wrap justify-center w-full pt-1.5 border-t border-current/15">
             <div
               role="tablist"
               aria-label="Build categories"
-              className="flex items-center gap-1 flex-wrap justify-center rounded-full bg-[#CBEBFF] border-2 border-[#004A94] p-0.5"
+              className={`flex items-center gap-1 flex-wrap justify-center rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} p-0.5`}
             >
               {BUILD_CATEGORIES.map((cat) => (
                 <button
@@ -163,10 +168,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   role="tab"
                   aria-selected={buildCategory === cat.id}
                   onClick={() => setBuildCategory(cat.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
                     buildCategory === cat.id
-                      ? 'cp-btn-blue'
-                      : 'text-[#072B52] hover:bg-white/70'
+                      ? themeTokens.accentSecondary
+                      : `border border-transparent ${themeTokens.surfaceHover}`
                   }`}
                 >
                   {cat.emoji} {cat.label}
@@ -179,7 +184,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 type="button"
                 onClick={onRotateBuild}
                 aria-label="Rotate build piece 45 degrees"
-                className="cp-btn-ice flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.surfaceHover} ${themeTokens.border} text-[11px] font-extrabold cursor-pointer whitespace-nowrap`}
               >
                 <RotateCw className="w-3 h-3" />
                 <span>{buildRotationDeg}°</span>
@@ -190,8 +195,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 onClick={onToggleDemolish}
                 aria-label="Toggle demolish mode for placed items"
                 aria-pressed={demolishMode}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap transition-all ${
-                  demolishMode ? 'cp-btn-red' : 'cp-btn-ice'
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer whitespace-nowrap transition-colors ${
+                  demolishMode
+                    ? themeTokens.accentDanger
+                    : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
                 }`}
               >
                 <Trash2 className="w-3 h-3" />
@@ -206,7 +213,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                     if (demolishMode) onToggleDemolish();
                   }}
                   aria-label="Clear active build tool"
-                  className="cp-btn-ice p-1.5 rounded-full cursor-pointer"
+                  className={`p-1 rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.surfaceHover} ${themeTokens.border} cursor-pointer`}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -216,30 +223,36 @@ export const BottomDock: React.FC<BottomDockProps> = ({
         </div>
       )}
 
-      {/* Classic Club Penguin Glossy Blue Bottom Bar (Free Mode: Pure Sandbox Tools + Chat) */}
-      <div className="cp-dock-bar pointer-events-auto flex items-center gap-2 rounded-full px-3 py-1.5 flex-wrap justify-center">
+      {/* Unified Bottom Bar: Events / Move / Build + Docked Chat */}
+      <div
+        className={`pointer-events-auto flex flex-col items-center gap-1.5 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-1.5`}
+      >
         <CampusChatBox
           chats={chats}
           onSendChat={onSendChat}
           modalBlocking={modalBlocking}
           canQuickEmote={false}
           docked
-          placeholder="Chat in Free Mode [Enter]..."
+          placeholder="Press Enter to chat from Creator Mode..."
           themeTokens={themeTokens}
         />
 
-        <div className="flex items-center gap-1.5 flex-wrap justify-center">
+        <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap justify-center">
           <button
             type="button"
             onClick={() => toggleDrawer('events')}
             aria-expanded={openDrawer === 'events'}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
-              openDrawer === 'events' ? 'cp-btn-yellow' : 'cp-btn-ice'
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+              openDrawer === 'events'
+                ? themeTokens.accentPrimary
+                : `border border-transparent ${themeTokens.surfaceHover}`
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Events</span>
           </button>
+
+          <div className={`h-4 w-px ${themeTokens.divider}`} aria-hidden="true" />
 
           <button
             type="button"
@@ -253,20 +266,26 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             }}
             aria-pressed={moveMode}
             aria-label="Toggle Move mode to drag objects and citizens"
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
-              moveMode ? 'cp-btn-yellow' : 'cp-btn-ice'
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+              moveMode
+                ? themeTokens.accentPrimary
+                : `border border-transparent ${themeTokens.surfaceHover}`
             }`}
           >
             <Move className="w-3.5 h-3.5" />
             <span>Move</span>
           </button>
 
+          <div className={`h-4 w-px ${themeTokens.divider}`} aria-hidden="true" />
+
           <button
             type="button"
             onClick={() => toggleDrawer('build')}
             aria-expanded={openDrawer === 'build'}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-display font-bold transition-all cursor-pointer whitespace-nowrap ${
-              openDrawer === 'build' || isBuildActive ? 'cp-btn-yellow' : 'cp-btn-ice'
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+              openDrawer === 'build' || isBuildActive
+                ? themeTokens.accentSecondary
+                : `border border-transparent ${themeTokens.surfaceHover}`
             }`}
           >
             <Hammer className="w-3.5 h-3.5" />

@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nakama
+      POSTGRES_USER: nakama
+      POSTGRES_PASSWORD: ${NAKAMA_DB_PASSWORD:?required}
+    volumes:
+      - nakama-postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nakama -d nakama"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  nakama:
+    build:
+      context: ./infra/nakama
+      dockerfile: Dockerfile
+    image: ntnu-campus-nakama:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NAKAMA_DB_PASSWORD: ${NAKAMA_DB_PASSWORD:?required}
+    entrypoint: "/bin/sh"
+    command:
+      - "-ec"
+      - |
+        DB_ADDRESS="postgres://nakama:$${NAKAMA_DB_PASSWORD}@postgres:5432/nakama?sslmode=disable"
+        /nakama/nakama migrate up --database.address "$$DB_ADDRESS"
+        exec /nakama/nakama --name nakama1 --database.address "$$DB_ADDRESS" --socket.port 7350 --console.port 7351 --runtime.path /nakama/data/modules --runtime.js_entrypoint campus.js
+    ports:
+      - "127.0.0.1:7350:7350"
+      - "127.0.0.1:7351:7351"
+
+volumes:
+  nakama-postgres:

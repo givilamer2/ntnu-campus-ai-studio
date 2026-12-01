@@ -436,12 +436,10 @@ export interface HumanPlayerState extends HumanPlayerProfile {
   netFacing?: number;
   netVx?: number;
   netVz?: number;
-  // Autonomous NPC takeover & Sims click-to-move steering state
+  // Autonomous NPC takeover steering state when human stops controlling
   targetX: number;
   targetZ: number;
   waypoints: { x: number; z: number }[];
-  walkRun?: boolean;
-  walkStuckTimer?: number;
   stateTimer: number;
   updatedMs: number;
 }

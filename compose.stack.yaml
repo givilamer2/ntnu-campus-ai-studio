@@ -1,0 +1,39 @@
+name: ntnu-campus-separated
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      NODE_ENV: production
+      SERVE_GAME: "0"
+      PORT: "3000"
+      PUBLIC_ORIGIN: http://localhost:8080
+      ALLOW_DEV_AUTH_LINKS: "1"
+      DATA_DIR: /data
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-givilamer2@gmail.com}
+    volumes:
+      - campus-data:/data
+    expose:
+      - "3000"
+
+  game:
+    build:
+      context: .
+      dockerfile: Dockerfile.game
+    expose:
+      - "80"
+
+  proxy:
+    image: caddy:2.8-alpine
+    depends_on:
+      - api
+      - game
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infra/game/Caddyfile.local:/etc/caddy/Caddyfile:ro
+
+volumes:
+  campus-data:

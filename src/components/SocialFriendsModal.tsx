@@ -129,7 +129,7 @@ export const SocialFriendsModal: React.FC<SocialFriendsModalProps> = ({
         {!myUid ? (
           <div className="p-6 text-center space-y-3">
             <p className="text-sm font-bold">
-              Sign in with Google or Apple to save friends across devices, get online alerts, and exchange inbox messages!
+              Sign in to save friends across devices, get online alerts, and exchange inbox messages!
             </p>
             <button
               type="button"

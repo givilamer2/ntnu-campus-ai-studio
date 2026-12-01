@@ -134,7 +134,7 @@ export const StoriesDrawer: React.FC<StoriesDrawerProps> = ({
                   onClick={onSignIn}
                   className={`text-[10px] font-extrabold ${themeTokens.accentSecondaryText} hover:underline cursor-pointer`}
                 >
-                  Use Google Name
+                  Sign in for your name
                 </button>
               )}
             </div>

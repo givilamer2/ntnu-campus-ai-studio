@@ -1,63 +1,21 @@
+/**
+ * Campus sync hook backed by the local server (SQLite + our own auth).
+ *
+ * This replaces the Firebase implementation. The public API is unchanged so
+ * App.tsx and the components did not need to be rewritten.
+ */
+
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { backend, type LocalDoc, type LocalUser } from '../services/localBackend';
 import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  type Timestamp,
-} from 'firebase/firestore';
-import {
-  ref as rtdbRef,
-  set as rtdbSet,
-  update as rtdbUpdate,
-  remove as rtdbRemove,
-  onValue as rtdbOnValue,
-  onDisconnect as rtdbOnDisconnect,
-} from 'firebase/database';
-import {
-  appleProvider,
-  auth,
-  createUserWithEmailAndPassword,
-  db,
-  googleProvider,
-  handleFirestoreError,
-  isAdminUser,
-  isRootAdminEmail,
-  OperationType,
-  probeRtdbAvailable,
-  rtdb,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  testFirestoreConnection,
-  updateProfile,
-} from '../firebase';
-import { VALID_BUILT_ITEM_TYPES } from '../sim/buildCatalog';
-import {
+  applyLivePlayerPose,
   applyRemoteWorldSummary,
-  DEFAULT_PLAYER_NEEDS,
-  evaluateMood,
-  filterGuestPlayersToPurge,
-  formatSimTime,
   mergeRemotePlayers,
-  moveWorldEntity,
-  personalityToMbti,
+  removeRemotePlayer,
   serializeWorldSummary,
-  stepSimulation,
+  setPlayerHumanControl,
   syncBuiltItemsFromRemote,
+  type LivePlayerPose,
 } from '../sim/campusEngine';
 import type {
   BuiltItemType,
@@ -91,7 +49,7 @@ export interface FirebaseSyncStatus {
   realtimeTransport: 'websocket' | 'rtdb' | 'firestore';
   rtdbProvisioned: boolean;
   isLeader: boolean;
-  user: User | null;
+  user: LocalUser | null;
   isAdmin: boolean;
   authReady: boolean;
   hostName: string | null;
@@ -108,9 +66,21 @@ export interface FirebaseSyncStatus {
   onlineFriendAlert: OnlineFriendAlert | null;
   banNotice: string | null;
   syncError: string | null;
+  authNotice: string | null;
+  pendingResetToken: string | null;
+  providers: { google: boolean; apple: boolean; emailDelivery: boolean } | null;
 }
 
 const WORLD_DOC_ID = 'alesund_main';
+const DEFAULT_PLAYER_NEEDS = {
+  hunger: 78,
+  energy: 84,
+  caffeine: 68,
+  social: 74,
+  fun: 80,
+  knowledge: 72,
+  nature: 76,
+};
 
 function createClientSessionId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -119,7 +89,104 @@ function createClientSessionId(): string {
 
 export function buildFriendshipId(uid1: string, uid2: string): string {
   const [a, b] = uid1 < uid2 ? [uid1, uid2] : [uid2, uid1];
-  return `fr_${a}_${b}`.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  return `fr_${a}_${b}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+}
+
+function num(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function parsePlayerDoc(doc: LocalDoc): HumanPlayerState {
+  const raw = doc.data;
+  return {
+    playerId: str(raw.playerId, doc.id),
+    name: str(raw.name, 'Campus Player'),
+    gender: (raw.gender as HumanPlayerState['gender']) || 'Non-binary',
+    age: num(raw.age, 22),
+    birthday: str(raw.birthday, 'May 17, 2004'),
+    orientation: (raw.orientation as HumanPlayerState['orientation']) || 'Straight',
+    role: str(raw.role, 'Campus Student'),
+    roleNo: str(raw.roleNo, 'NTNU-student'),
+    lifeGoalEn: str(raw.lifeGoalEn, 'Explore NTNU Ålesund'),
+    lifeGoalNo: str(raw.lifeGoalNo, 'Utforske NTNU Ålesund'),
+    personality: {
+      extraversion: num(raw.extraversion, 0.6),
+      conscientiousness: num(raw.conscientiousness, 0.6),
+      curiosity: num(raw.curiosity, 0.7),
+      spontaneity: num(raw.spontaneity, 0.5),
+      dramaProneness: num(raw.dramaProneness, 0.3),
+      mbti: (str(raw.mbti, 'ENFP') as MbtiType) || 'ENFP',
+    },
+    appearance: {
+      jacketColor: str(raw.jacketColor, '#2c8e99'),
+      pantsColor: str(raw.pantsColor, '#1e293b'),
+      hairColor: str(raw.hairColor, '#4a3525'),
+      skinColor: str(raw.skinColor, '#f2c9ac'),
+      accentColor: str(raw.accentColor, '#f59e0b'),
+      fashionStyle:
+        (raw.fashionStyle as HumanPlayerState['appearance']['fashionStyle']) || 'nordic_chic',
+      hairStyle: (raw.hairStyle as HumanPlayerState['appearance']['hairStyle']) || 'short',
+      hasBackpack: Boolean(raw.hasBackpack),
+      hasBeanie: Boolean(raw.hasBeanie),
+      hasScarf: Boolean(raw.hasScarf),
+      hasSkirt: Boolean(raw.hasSkirt),
+      heightScale: num(raw.heightScale, 1),
+    },
+    outfitId: raw.outfitId ? str(raw.outfitId) : undefined,
+    hasConfiguredLooks: raw.hasConfiguredLooks !== false,
+    hasConfiguredDiary: raw.hasConfiguredDiary !== false,
+    godModeUnlocked: Boolean(raw.godModeUnlocked),
+    godModeActive: Boolean(raw.godModeActive),
+    isHumanControlled: Boolean(raw.isHumanControlled),
+    ownerUid: str(raw.ownerUid, 'guest'),
+    activeSessionId: raw.activeSessionId ? str(raw.activeSessionId) : undefined,
+    x: num(raw.x, 4),
+    z: num(raw.z, 34),
+    vx: 0,
+    vz: 0,
+    facing: num(raw.facing, 0),
+    jumpY: 0,
+    jumpVy: 0,
+    walkDist: 0,
+    activity: (raw.activity as HumanPlayerState['activity']) || 'walking',
+    activityTargetId: raw.activityTargetId ? str(raw.activityTargetId) : null,
+    activityTimer: 0,
+    carSpeed: 0,
+    needs: {
+      hunger: num(raw.hunger, DEFAULT_PLAYER_NEEDS.hunger),
+      energy: num(raw.energy, DEFAULT_PLAYER_NEEDS.energy),
+      caffeine: num(raw.caffeine, DEFAULT_PLAYER_NEEDS.caffeine),
+      social: num(raw.social, DEFAULT_PLAYER_NEEDS.social),
+      fun: num(raw.fun, DEFAULT_PLAYER_NEEDS.fun),
+      knowledge: num(raw.knowledge, DEFAULT_PLAYER_NEEDS.knowledge),
+      nature: num(raw.nature, DEFAULT_PLAYER_NEEDS.nature),
+    },
+    mood: (raw.mood as MoodType) || 'Lykkelig',
+    relationshipStatus: (raw.relationshipStatus as RelationshipStatus) || 'Single',
+    partnerId: raw.partnerId ? str(raw.partnerId) : null,
+    partnerName: raw.partnerName ? str(raw.partnerName) : null,
+    relationships: {},
+    chatMessage: raw.chatMessage ? str(raw.chatMessage) : null,
+    chatSentAtMs: num(raw.chatSentAtMs, 0),
+    arrivalProgress: num(raw.arrivalProgress, 1),
+    arrivalCarX: num(raw.x, 4),
+    arrivalCarZ: num(raw.z, 34),
+    arrivalCarAngle: 0,
+    thoughtNo: str(raw.thoughtNo, 'Utforsker campus!'),
+    thoughtEn: str(raw.thoughtEn, 'Exploring campus!'),
+    speechNo: raw.speechNo ? str(raw.speechNo) : null,
+    speechEn: raw.speechEn ? str(raw.speechEn) : null,
+    speechTimer: 0,
+    targetX: num(raw.x, 4),
+    targetZ: num(raw.z, 34),
+    waypoints: [],
+    stateTimer: 2,
+    updatedMs: num(raw.updatedMs, Date.now()),
+  };
 }
 
 export function useCampusFirebaseSync(
@@ -137,7 +204,7 @@ export function useCampusFirebaseSync(
   const [status, setStatus] = useState<FirebaseSyncStatus>({
     connected: false,
     realtimeConnected: false,
-    realtimeTransport: rtdb ? 'rtdb' : 'websocket',
+    realtimeTransport: 'websocket',
     rtdbProvisioned: false,
     isLeader: false,
     user: null,
@@ -157,85 +224,59 @@ export function useCampusFirebaseSync(
     onlineFriendAlert: null,
     banNotice: null,
     syncError: null,
+    authNotice: null,
+    pendingResetToken: null,
+    providers: null,
   });
 
-  const clientIdRef = useRef<string>(createClientSessionId());
-  const sessionStartedAtRef = useRef<number>(Date.now());
-  const chatSessionStartRef = useRef<number>(Date.now() - 3000);
+  const clientIdRef = useRef(createClientSessionId());
+  const chatSessionStartRef = useRef(Date.now() - 3000);
   const sessionChatIdsRef = useRef<Set<string>>(new Set());
-  const prevAuthUidRef = useRef<string | null>(null);
-  const worldExistsRef = useRef(false);
-  const remoteLeaderIdRef = useRef<string | null>(null);
-  const lastRemoteSnapAtRef = useRef<number>(0);
-  const lastBroadcastMsRef = useRef<number>(0);
-  const lastRtdbWorldSendMsRef = useRef<number>(0);
-  const lastRtdbPlayerSendMsRef = useRef<number>(0);
-  const rtdbActiveRef = useRef<boolean>(false);
-  const promotedAdminUidsRef = useRef<Set<string>>(new Set());
-  const handledKickMsRef = useRef<number>(0);
-  const hydratedInitialWorldRef = useRef(false);
-  const writeInFlightRef = useRef(false);
-  const publishedStoryIdsRef = useRef<Set<string>>(new Set());
-  const createdPlayerIdsRef = useRef<Set<string>>(new Set());
-  const playerWriteInFlightRef = useRef<Set<string>>(new Set());
-  const pendingPlayerWriteRef = useRef<
-    Map<string, { player: HumanPlayerState; includeProfileFields: boolean }>
-  >(new Map());
-  const lastPlayerSyncMsRef = useRef<number>(0);
-  const lastFirestorePlayerCheckpointMsRef = useRef<number>(0);
-  const lastFirestorePlayerSigRef = useRef<string>('');
-  const lastWsSendMsRef = useRef<number>(0);
-  const lastSyncedActivityRef = useRef<string>('');
-  const wsRef = useRef<WebSocket | null>(null);
   const localPlayerIdRef = useRef<string | null>(localPlayerId);
   const playModeActiveRef = useRef(playModeActive);
-  const remotePlayersRef = useRef<HumanPlayerState[]>([]);
-  const prevFriendOnlineRef = useRef<Map<string, boolean>>(new Map());
-  const hydratedAccountUidRef = useRef<string | null>(null);
-
-  const isPlayingRef = useRef(isPlaying);
   const timeScaleRef = useRef(timeScale);
   const onRemoteTimeScaleRef = useRef(onRemoteTimeScale);
   const onRemoteUpdateRef = useRef(onRemoteUpdate);
   const onAccountPlayerLoadedRef = useRef(onAccountPlayerLoaded);
   const onSessionTakenOverRef = useRef(onSessionTakenOver);
   const onPlayerKickedRef = useRef(onPlayerKicked);
-  const publishPlayerFnRef = useRef<
-    ((player: HumanPlayerState, includeProfileFields?: boolean) => Promise<void>) | null
-  >(null);
+  const hydratedAccountUidRef = useRef<string | null>(null);
+  const lastCheckpointMsRef = useRef(0);
+  const lastSyncedActivityRef = useRef('');
+  const playerWriteInFlightRef = useRef<Set<string>>(new Set());
+  const pendingPlayerWriteRef = useRef<
+    Map<string, { player: HumanPlayerState; includeProfileFields: boolean }>
+  >(new Map());
+  const publishedStoryIdsRef = useRef<Set<string>>(new Set());
+  const createdPlayerIdsRef = useRef<Set<string>>(new Set());
+  const livePlayersRef = useRef<Map<string, LivePlayerPose>>(new Map());
+  const lastLiveUpsertMsRef = useRef(0);
+  const lastLiveUiMsRef = useRef(0);
+  const lastLiveUpsertSigRef = useRef('');
+  const alertedFriendsRef = useRef<Set<string>>(new Set());
+  const onlineUidsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     localPlayerIdRef.current = localPlayerId;
   }, [localPlayerId]);
-
   useEffect(() => {
     playModeActiveRef.current = playModeActive;
   }, [playModeActive]);
-
-  useEffect(() => {
-    isPlayingRef.current = isPlaying;
-  }, [isPlaying]);
-
   useEffect(() => {
     timeScaleRef.current = timeScale;
   }, [timeScale]);
-
   useEffect(() => {
     onRemoteTimeScaleRef.current = onRemoteTimeScale;
   }, [onRemoteTimeScale]);
-
   useEffect(() => {
     onRemoteUpdateRef.current = onRemoteUpdate;
   }, [onRemoteUpdate]);
-
   useEffect(() => {
     onAccountPlayerLoadedRef.current = onAccountPlayerLoaded;
   }, [onAccountPlayerLoaded]);
-
   useEffect(() => {
     onSessionTakenOverRef.current = onSessionTakenOver;
   }, [onSessionTakenOver]);
-
   useEffect(() => {
     onPlayerKickedRef.current = onPlayerKicked;
   }, [onPlayerKicked]);
@@ -246,891 +287,100 @@ export function useCampusFirebaseSync(
     setStatus((prev) => ({ ...prev, chats: [] }));
   }, []);
 
-  // 1. Test connection + probe Firebase RTDB + subscribe to Auth
-  useEffect(() => {
-    void testFirestoreConnection().then((ok) => {
-      setStatus((prev) => ({ ...prev, connected: ok }));
-    });
+  // ------------------------------------------------------------------- auth
 
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
-      const nextUid = user && !user.isAnonymous ? user.uid : null;
-      if (nextUid !== prevAuthUidRef.current) {
-        prevAuthUidRef.current = nextUid;
-        resetChatSessionStart();
-      }
-      if (!user) {
-        hydratedAccountUidRef.current = null;
-      }
+  useEffect(() => {
+    const unsubscribe = backend.onAuthStateChanged((user) => {
+      const authError = backend.lastAuthError;
       setStatus((prev) => ({
         ...prev,
         user,
-        isAdmin: isAdminUser(user, promotedAdminUidsRef.current),
+        isAdmin: Boolean(user?.isAdmin),
         authReady: true,
+        syncError: authError ?? prev.syncError,
+        authNotice: backend.lastAuthNotice ?? prev.authNotice,
+        pendingResetToken: backend.pendingResetToken,
+        banNotice:
+          authError && /banned/i.test(authError) ? authError : prev.banNotice,
       }));
+      if (!user) hydratedAccountUidRef.current = null;
     });
-    return () => unsubAuth();
-  }, [resetChatSessionStart]);
-
-  // 1b. Live Ban, Delegated Admin Role & Live Kick listeners
-  useEffect(() => {
-    const uid = status.user && !status.user.isAnonymous ? status.user.uid : null;
-    if (!uid) {
-      promotedAdminUidsRef.current.clear();
-      setStatus((prev) => ({
-        ...prev,
-        isAdmin: false,
-      }));
-      return;
-    }
-
-    const unsubMyRole = onSnapshot(
-      doc(db, 'campus_roles', uid),
-      (snap) => {
-        if (snap.exists() && (snap.data() as { role?: string })?.role === 'admin') {
-          promotedAdminUidsRef.current.add(uid);
-        } else {
-          promotedAdminUidsRef.current.delete(uid);
-        }
-        setStatus((prev) => ({
-          ...prev,
-          isAdmin: isAdminUser(auth.currentUser, promotedAdminUidsRef.current),
-        }));
-      },
-      () => {
-        // non-fatal
-      },
-    );
-
-    const unsubMyBan = onSnapshot(
-      doc(db, 'campus_bans', uid),
-      (snap) => {
-        if (snap.exists() && !isRootAdminEmail(auth.currentUser?.email, Boolean(auth.currentUser?.emailVerified))) {
-          const raw = snap.data() as { reason?: string };
-          const reason = raw?.reason || 'Account suspended by campus moderator.';
-          setStatus((prev) => ({
-            ...prev,
-            banNotice: `Account banned: ${reason}`,
-            syncError: `Account banned: ${reason}`,
-          }));
-          void signOut(auth);
-        }
-      },
-      () => {
-        // non-fatal
-      },
-    );
-
-    return () => {
-      unsubMyRole();
-      unsubMyBan();
-    };
-  }, [status.user]);
-
-  useEffect(() => {
-    if (!status.isAdmin) {
-      setStatus((prev) => ({ ...prev, rolesList: [], bansList: [] }));
-      return;
-    }
-
-    const unsubRoles = onSnapshot(
-      query(collection(db, 'campus_roles'), limit(40)),
-      (snap) => {
-        const list: CampusRoleEntry[] = snap.docs.map((d) => {
-          const raw = d.data() as Record<string, unknown>;
-          return {
-            uid: String(raw.uid || d.id),
-            email: String(raw.email || ''),
-            role: 'admin',
-            grantedBy: String(raw.grantedBy || ''),
-          };
-        });
-        setStatus((prev) => ({ ...prev, rolesList: list }));
-      },
-      () => {
-        // ignore
-      },
-    );
-
-    const unsubBans = onSnapshot(
-      query(collection(db, 'campus_bans'), limit(40)),
-      (snap) => {
-        const list: CampusBanEntry[] = snap.docs.map((d) => {
-          const raw = d.data() as Record<string, unknown>;
-          return {
-            uid: String(raw.uid || d.id),
-            email: String(raw.email || ''),
-            reason: String(raw.reason || 'Rule violation'),
-            bannedBy: String(raw.bannedBy || ''),
-          };
-        });
-        setStatus((prev) => ({ ...prev, bansList: list }));
-      },
-      () => {
-        // ignore
-      },
-    );
-
-    return () => {
-      unsubRoles();
-      unsubBans();
-    };
-  }, [status.isAdmin]);
-
-  // Watch kick signal for currently controlled localPlayerId (Firestore + RTDB)
-  useEffect(() => {
-    if (!localPlayerId) return;
-    const handleKickSignal = (kickedAtMs: number, reason: string) => {
-      if (
-        kickedAtMs > sessionStartedAtRef.current &&
-        kickedAtMs > handledKickMsRef.current &&
-        playModeActiveRef.current
-      ) {
-        handledKickMsRef.current = kickedAtMs;
-        onPlayerKickedRef.current?.(reason || 'Kicked from Play Mode by an administrator.');
-      }
-    };
-
-    const unsubFsKick = onSnapshot(
-      doc(db, 'campus_kicks', localPlayerId),
-      (snap) => {
-        if (!snap.exists()) return;
-        const raw = snap.data() as { kickedAtMs?: number; reason?: string };
-        handleKickSignal(Number(raw.kickedAtMs ?? 0), String(raw.reason || 'Kicked by admin'));
-      },
-      () => {
-        // ignore
-      },
-    );
-
-    let unsubRtdbKick: (() => void) | null = null;
-    if (rtdb && rtdbActiveRef.current) {
-      unsubRtdbKick = rtdbOnValue(rtdbRef(rtdb, `campus_kicks_rtdb/${localPlayerId}`), (snap) => {
-        const raw = snap.val() as { kickedAtMs?: number; reason?: string } | null;
-        if (raw) {
-          handleKickSignal(Number(raw.kickedAtMs ?? 0), String(raw.reason || 'Kicked by admin'));
-        }
-      });
-    }
-
-    return () => {
-      unsubFsKick();
-      unsubRtdbKick?.();
-    };
-  }, [localPlayerId, status.rtdbProvisioned]);
-
-  // 1c. Primary Firebase Realtime Database Stream (with automatic WebSocket/Firestore fallback when RTDB is 404)
-  useEffect(() => {
-    if (!rtdb) return;
-    let cancelled = false;
-    const unsubs: Array<() => void> = [];
-
-    void probeRtdbAvailable().then((available) => {
-      if (cancelled || !rtdb) return;
-      rtdbActiveRef.current = available;
-      if (!available) {
-        setStatus((prev) => ({
-          ...prev,
-          rtdbProvisioned: false,
-        }));
-        return;
-      }
-
-      setStatus((prev) => ({
-        ...prev,
-        rtdbProvisioned: true,
-        realtimeConnected: true,
-        realtimeTransport: 'rtdb',
-      }));
-
-      const unsubRtdbWorld = rtdbOnValue(rtdbRef(rtdb, 'campus_world_rtdb'), (snap) => {
-        const data = snap.val() as {
-          simMinuteOfDay?: number;
-          dayCount?: number;
-          timeScale?: number;
-          weather?: WeatherType;
-          activeEvent?: CampusEventType;
-          leaderId?: string;
-          hostName?: string;
-          npcSummary?: string;
-        } | null;
-        if (!data) return;
-        const incomingLeader = data.leaderId || null;
-        remoteLeaderIdRef.current = incomingLeader;
-        lastRemoteSnapAtRef.current = Date.now();
-        const isMeLeader = incomingLeader === clientIdRef.current;
-        if (!hydratedInitialWorldRef.current || !isMeLeader) {
-          const isFirstJoin = !hydratedInitialWorldRef.current;
-          hydratedInitialWorldRef.current = true;
-          applyRemoteWorldSummary(simRef.current, data, !isFirstJoin);
-          if (typeof data.timeScale === 'number' && data.timeScale !== timeScaleRef.current) {
-            onRemoteTimeScaleRef.current?.(data.timeScale);
-          }
-          onRemoteUpdateRef.current?.();
-        }
-        setStatus((prev) => ({
-          ...prev,
-          realtimeConnected: true,
-          realtimeTransport: 'rtdb',
-          isLeader: isMeLeader,
-          hostName: data.hostName ?? prev.hostName,
-          lastSyncedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        }));
-      });
-      unsubs.push(unsubRtdbWorld);
-
-      const unsubRtdbPlayers = rtdbOnValue(rtdbRef(rtdb, 'campus_players_rtdb'), (snap) => {
-        const val = snap.val() as Record<string, Record<string, unknown>> | null;
-        if (!val) return;
-        const myPid = localPlayerIdRef.current;
-        const rtdbIds = new Set(Object.keys(val));
-        for (const [pid, raw] of Object.entries(val)) {
-          if (!raw || pid === myPid) continue;
-          const existing = simRef.current.players.find((p) => p.playerId === pid);
-          if (existing) {
-            if (typeof raw.x === 'number') existing.netX = raw.x;
-            if (typeof raw.z === 'number') existing.netZ = raw.z;
-            if (typeof raw.facing === 'number') existing.netFacing = raw.facing;
-            if (typeof raw.jumpY === 'number') existing.jumpY = raw.jumpY;
-            if (typeof raw.carSpeed === 'number') existing.carSpeed = raw.carSpeed;
-            if (typeof raw.activity === 'string') {
-              existing.activity = raw.activity as HumanPlayerState['activity'];
-            }
-            if (raw.activityTargetId === null || typeof raw.activityTargetId === 'string') {
-              existing.activityTargetId = raw.activityTargetId as string | null;
-            }
-            if (typeof raw.isHumanControlled === 'boolean') {
-              existing.isHumanControlled = raw.isHumanControlled;
-            }
-            if (typeof raw.godModeActive === 'boolean') {
-              existing.godModeActive = raw.godModeActive;
-            }
-            if (typeof raw.isFlying === 'boolean') {
-              existing.isFlying = raw.isFlying;
-            }
-            if (typeof raw.mood === 'string') existing.mood = raw.mood as MoodType;
-            if (typeof raw.thoughtNo === 'string') existing.thoughtNo = raw.thoughtNo;
-            if (typeof raw.thoughtEn === 'string') existing.thoughtEn = raw.thoughtEn;
-            if (typeof raw.chatMessage === 'string' || raw.chatMessage === null) {
-              existing.chatMessage = (raw.chatMessage as string | null) || null;
-            }
-            if (typeof raw.chatSentAtMs === 'number') existing.chatSentAtMs = raw.chatSentAtMs;
-            existing.updatedMs = typeof raw.updatedMs === 'number' ? raw.updatedMs : Date.now();
-          }
-        }
-        // Apply live RTDB deletions cleanly if removed there
-        for (const p of simRef.current.players) {
-          if (p.playerId !== myPid && !rtdbIds.has(p.playerId) && Date.now() - p.updatedMs < 60000) {
-            // Firestore snapshot remains authoritative on full profile create/delete
-          }
-        }
-      });
-      unsubs.push(unsubRtdbPlayers);
-
-      const unsubRtdbChats = rtdbOnValue(rtdbRef(rtdb, 'campus_chats_rtdb'), (snap) => {
-        const val = snap.val() as Record<string, Record<string, unknown>> | null;
-        if (!val) return;
-        const sessionStart = chatSessionStartRef.current;
-        const rtdbChats: HumanChatEntry[] = Object.entries(val)
-          .map(([id, raw]) => ({
-            chatId: String(raw.chatId || id),
-            playerId: String(raw.playerId || ''),
-            senderName: String(raw.senderName || 'Campus'),
-            message: String(raw.message || ''),
-            audioDataUrl: typeof raw.audioData === 'string' ? raw.audioData : null,
-            audioDurationMs: typeof raw.audioDurationMs === 'number' ? raw.audioDurationMs : undefined,
-            worldX: Number(raw.worldX ?? 0),
-            worldZ: Number(raw.worldZ ?? 0),
-            createdMs: Number(raw.createdMs ?? Date.now()),
-          }))
-          .filter((c) => sessionChatIdsRef.current.has(c.chatId) || c.createdMs >= sessionStart)
-          .sort((a, b) => b.createdMs - a.createdMs)
-          .slice(0, 30);
-        if (rtdbChats.length > 0) {
-          setStatus((prev) => {
-            const byId = new Map<string, HumanChatEntry>();
-            for (const c of prev.chats) {
-              if (sessionChatIdsRef.current.has(c.chatId) || c.createdMs >= sessionStart) {
-                byId.set(c.chatId, c);
-              }
-            }
-            for (const c of rtdbChats) byId.set(c.chatId, c);
-            const merged = Array.from(byId.values())
-              .sort((a, b) => b.createdMs - a.createdMs)
-              .slice(0, 30);
-            return { ...prev, chats: merged };
-          });
-        }
-      });
-      unsubs.push(unsubRtdbChats);
-    });
-
-    return () => {
-      cancelled = true;
-      unsubs.forEach((fn) => fn());
-    };
-  }, [simRef]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    let cancelled = false;
-    let reconnectTimer = 0;
-
-    const connectWs = () => {
-      if (cancelled) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws`;
-      let socket: WebSocket;
+    void backend.init().then(async () => {
       try {
-        socket = new WebSocket(url);
+        const providers = await backend.getProviders();
+        setStatus((prev) => ({ ...prev, providers }));
       } catch {
-        reconnectTimer = window.setTimeout(connectWs, 3500);
-        return;
+        // Offline; the auth buttons still work and report their own errors.
       }
-      wsRef.current = socket;
+    });
+    return unsubscribe;
+  }, []);
 
-      socket.onopen = () => {
-        if (cancelled) return;
-        setStatus((prev) => ({
-          ...prev,
-          realtimeConnected: true,
-          realtimeTransport: rtdbActiveRef.current ? 'rtdb' : 'websocket',
-        }));
-        const activePid = localPlayerIdRef.current;
-        if (activePid) {
-          const me = simRef.current.players.find((p) => p.playerId === activePid);
-          if (me) {
-            socket.send(
-              JSON.stringify({
-                type: 'player:upsert',
-                player: {
-                  ...me,
-                  activeSessionId: clientIdRef.current,
-                },
-              }),
-            );
-          }
-        }
-      };
+  // --------------------------------------------------------------- players
 
-      socket.onmessage = (ev) => {
-        if (cancelled) return;
-        let msg: Record<string, unknown>;
-        try {
-          msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
-        } catch {
-          return;
-        }
-        if (!msg || typeof msg.type !== 'string') return;
-        const myPid = localPlayerIdRef.current;
-
-        const applyDelta = (raw: Record<string, unknown>) => {
-          const pid = String(raw.playerId || '');
-          if (!pid || pid === myPid) return;
-          const existing = simRef.current.players.find((p) => p.playerId === pid);
-          if (existing) {
-            const nextX = typeof raw.x === 'number' ? raw.x : existing.x;
-            const nextZ = typeof raw.z === 'number' ? raw.z : existing.z;
-            existing.netX = nextX;
-            existing.netZ = nextZ;
-            existing.netFacing = typeof raw.facing === 'number' ? raw.facing : existing.facing;
-            existing.jumpY = typeof raw.jumpY === 'number' ? raw.jumpY : existing.jumpY;
-            existing.carSpeed = typeof raw.carSpeed === 'number' ? raw.carSpeed : existing.carSpeed;
-            existing.activity = (raw.activity as HumanPlayerState['activity']) || existing.activity;
-            existing.activityTargetId =
-              raw.activityTargetId === null || typeof raw.activityTargetId === 'string'
-                ? (raw.activityTargetId as string | null)
-                : existing.activityTargetId;
-            if (typeof raw.insideFloor === 'number') existing.insideFloor = raw.insideFloor;
-            if (typeof raw.godModeActive === 'boolean') existing.godModeActive = raw.godModeActive;
-            if (typeof raw.isFlying === 'boolean') existing.isFlying = raw.isFlying;
-            existing.arrivalProgress =
-              typeof raw.arrivalProgress === 'number' ? raw.arrivalProgress : existing.arrivalProgress;
-            existing.isHumanControlled =
-              typeof raw.isHumanControlled === 'boolean'
-                ? raw.isHumanControlled
-                : existing.isHumanControlled;
-            if (typeof raw.name === 'string') existing.name = raw.name;
-            if (typeof raw.chatMessage === 'string' || raw.chatMessage === null) {
-              existing.chatMessage = raw.chatMessage as string | null;
-            }
-            if (typeof raw.chatSentAtMs === 'number') existing.chatSentAtMs = raw.chatSentAtMs;
-            existing.updatedMs = Date.now();
-          }
-        };
-
-        if (msg.type === 'snapshot' && Array.isArray(msg.players)) {
-          for (const pkt of msg.players) {
-            if (pkt && typeof pkt === 'object') applyDelta(pkt as Record<string, unknown>);
-          }
-          return;
-        }
-        if (msg.type === 'player:upsert' && msg.player && typeof msg.player === 'object') {
-          applyDelta(msg.player as Record<string, unknown>);
-          return;
-        }
-        if (msg.type === 'player:move' && msg.delta && typeof msg.delta === 'object') {
-          applyDelta(msg.delta as Record<string, unknown>);
-          return;
-        }
-        if (msg.type === 'player:leave' && typeof msg.playerId === 'string') {
-          const target = simRef.current.players.find((p) => p.playerId === msg.playerId);
-          if (target && msg.playerId !== myPid) {
-            target.isHumanControlled = false;
-            target.updatedMs = Date.now();
-          }
-          return;
-        }
-        if (msg.type === 'player:removed' && typeof msg.playerId === 'string') {
-          simRef.current.players = simRef.current.players.filter((p) => p.playerId !== msg.playerId);
-          onRemoteUpdateRef.current?.();
-        }
-      };
-
-      socket.onclose = () => {
-        if (wsRef.current === socket) wsRef.current = null;
-        if (cancelled) return;
-        setStatus((prev) => ({
-          ...prev,
-          realtimeConnected: rtdbActiveRef.current,
-          realtimeTransport: rtdbActiveRef.current ? 'rtdb' : 'firestore',
-        }));
-        reconnectTimer = window.setTimeout(connectWs, 2500);
-      };
-      socket.onerror = () => {
-        // handled via onclose reconnect
-      };
-    };
-
-    connectWs();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(reconnectTimer);
-      if (wsRef.current) {
-        try {
-          wsRef.current.close();
-        } catch {
-          // ignore
-        }
-        wsRef.current = null;
-      }
-    };
-  }, [simRef]);
-
-  // Reconcile friend online status + trigger friend online notifications
-  const rebuildFriendshipsWithOnline = useCallback(
-    (
-      rawDocs: Map<string, Record<string, unknown>>,
-      players: HumanPlayerState[],
-      myUid: string,
-    ): FriendEntry[] => {
-      const now = Date.now();
-      const entries: FriendEntry[] = [];
-      let alertCandidate: OnlineFriendAlert | null = null;
-
-      rawDocs.forEach((raw, docId) => {
-        const userAUid = String(raw.userAUid || '');
-        const userBUid = String(raw.userBUid || '');
-        if (!userAUid || !userBUid) return;
-        const amA = userAUid === myUid;
-        const otherUid = amA ? userBUid : userAUid;
-        const otherName = amA ? String(raw.userBName || 'Friend') : String(raw.userAName || 'Friend');
-        const otherPlayerId = amA
-          ? String(raw.userBPlayerId || '')
-          : String(raw.userAPlayerId || '');
-        const frStatus = (raw.status as 'pending' | 'accepted') || 'pending';
-        const requesterUid = String(raw.requesterUid || userAUid);
-
-        const matchPlayer = players.find(
-          (p) => p.ownerUid === otherUid || (otherPlayerId && p.playerId === otherPlayerId),
-        );
-        const isOnline = Boolean(
-          matchPlayer &&
-            matchPlayer.isHumanControlled &&
-            now - matchPlayer.updatedMs < 30000,
-        );
-
-        if (frStatus === 'accepted') {
-          const prevOnline = prevFriendOnlineRef.current.get(otherUid);
-          if (prevOnline === false && isOnline) {
-            alertCandidate = {
-              uid: otherUid,
-              name: matchPlayer?.name || otherName,
-              playerId: matchPlayer?.playerId || otherPlayerId,
-              atMs: now,
-            };
-          }
-          prevFriendOnlineRef.current.set(otherUid, isOnline);
-        }
-
-        entries.push({
-          friendshipId: String(raw.friendshipId || docId),
-          otherUid,
-          otherName: matchPlayer?.name || otherName,
-          otherPlayerId: matchPlayer?.playerId || otherPlayerId,
-          status: frStatus,
-          requesterUid,
-          online: isOnline,
-          lastSeenMs: matchPlayer?.updatedMs ?? 0,
-        });
-      });
-
-      if (alertCandidate) {
-        const alert: OnlineFriendAlert = alertCandidate;
-        setStatus((prev) => ({ ...prev, onlineFriendAlert: alert }));
-        if (
-          typeof window !== 'undefined' &&
-          'Notification' in window &&
-          window.Notification.permission === 'granted'
-        ) {
-          try {
-            new window.Notification('NTNU Ålesund — Friend Online', {
-              body: `${alert.name} just hopped into Play Mode on campus!`,
-              icon: '/pwa-192x192.png',
-            });
-          } catch {
-            // ignore Notification errors on restricted contexts
-          }
-        }
-      }
-
-      return entries.sort((a, b) => {
-        if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
-        if (a.online !== b.online) return a.online ? -1 : 1;
-        return a.otherName.localeCompare(b.otherName);
-      });
-    },
-    [],
-  );
-
-  // 2. Real-time MMORPG World & Collection Listeners (public, login-free)
   useEffect(() => {
-    const worldPath = `campus_worlds/${WORLD_DOC_ID}`;
-    const unsubWorld = onSnapshot(
-      doc(db, 'campus_worlds', WORLD_DOC_ID),
-      (snap) => {
-        setStatus((prev) => ({ ...prev, connected: true, syncError: null }));
-        if (!snap.exists()) {
-          worldExistsRef.current = false;
-          remoteLeaderIdRef.current = null;
-          hydratedInitialWorldRef.current = true;
-          return;
-        }
-        worldExistsRef.current = true;
-        const data = snap.data() as {
-          simMinuteOfDay?: number;
-          dayCount?: number;
-          timeScale?: number;
-          weather?: WeatherType;
-          activeEvent?: CampusEventType;
-          hostUid?: string;
-          hostName?: string;
-          leaderId?: string;
-          npcSummary?: string;
-          updatedAt?: Timestamp;
-        };
+    return backend.subscribe(
+      {
+        collection: 'campus_players',
+        filters: [{ field: 'isPublic', op: '==', value: true }],
+        limit: 250,
+      },
+      (docs) => {
+        const list = docs.map(parsePlayerDoc);
+        for (const player of list) createdPlayerIdsRef.current.add(player.playerId);
+        const nowMs = Date.now();
+        onlineUidsRef.current = new Set(
+          list
+            .filter(
+              (player) =>
+                player.isHumanControlled &&
+                player.ownerUid &&
+                player.ownerUid !== 'guest' &&
+                nowMs - player.updatedMs < 120_000,
+            )
+            .map((player) => player.ownerUid),
+        );
 
-        const incomingLeader = data.leaderId || null;
-        remoteLeaderIdRef.current = incomingLeader;
-        lastRemoteSnapAtRef.current = Date.now();
-        const isMeLeader = incomingLeader === clientIdRef.current;
-
-        if (!hydratedInitialWorldRef.current || !isMeLeader) {
-          const isFirstJoin = !hydratedInitialWorldRef.current;
-          hydratedInitialWorldRef.current = true;
-          applyRemoteWorldSummary(simRef.current, data, !isFirstJoin);
-
-          if (typeof data.timeScale === 'number' && data.timeScale !== timeScaleRef.current) {
-            onRemoteTimeScaleRef.current?.(data.timeScale);
+        // A document is a periodic checkpoint. If a live packet has already
+        // arrived, its pose is newer and must win when the checkpoint lands.
+        const live = livePlayersRef.current;
+        for (const player of list) {
+          const pose = live.get(player.playerId);
+          if (!pose) continue;
+          if (typeof pose.x === 'number') player.x = pose.x;
+          if (typeof pose.z === 'number') player.z = pose.z;
+          if (typeof pose.facing === 'number') player.facing = pose.facing;
+          if (typeof pose.activity === 'string') {
+            player.activity = pose.activity as HumanPlayerState['activity'];
           }
-
-          if (isFirstJoin && data.updatedAt?.toMillis && (data.timeScale ?? 1) > 0) {
-            const lagSec = Math.min(3.0, Math.max(0, (Date.now() - data.updatedAt.toMillis()) / 1000));
-            const steps = Math.floor(lagSec / 0.05);
-            for (let k = 0; k < steps; k++) {
-              stepSimulation(simRef.current, 0.05, data.timeScale ?? 1);
-            }
+          if (pose.activityTargetId === null || typeof pose.activityTargetId === 'string') {
+            player.activityTargetId = pose.activityTargetId;
           }
-
-          onRemoteUpdateRef.current?.();
-        }
-
-        setStatus((prev) => ({
-          ...prev,
-          isLeader: isMeLeader,
-          hostName: data.hostName ?? null,
-          lastSyncedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        }));
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.GET, worldPath);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Sync paused',
-          }));
-        }
-      },
-    );
-
-    const buildsQuery = query(
-      collection(db, 'campus_builds'),
-      where('isPublic', '==', true),
-      limit(80),
-    );
-    const unsubBuilds = onSnapshot(
-      buildsQuery,
-      (snap) => {
-        const list: PlacedBuildItem[] = snap.docs
-          .map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const ts = raw.createdAt as Timestamp | undefined;
-            const rawType = String(raw.itemType || 'bench');
-            const itemType: BuiltItemType = VALID_BUILT_ITEM_TYPES.has(rawType)
-              ? (rawType as BuiltItemType)
-              : 'bench';
-            return {
-              id: String(raw.buildId || d.id),
-              itemType,
-              x: Number(raw.worldX ?? 0),
-              z: Number(raw.worldZ ?? 0),
-              rotation: Number(raw.rotation ?? 0),
-              builderName: String(raw.builderName || 'Campus Guest'),
-              createdMs: ts?.toMillis ? ts.toMillis() : Date.now(),
-            };
-          })
-          .sort((a, b) => a.createdMs - b.createdMs);
-
-        syncBuiltItemsFromRemote(simRef.current, list);
-        onRemoteUpdateRef.current?.();
-        setStatus((prev) => ({ ...prev, remoteBuilds: list }));
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_builds');
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Builds listener error',
-          }));
-        }
-      },
-    );
-
-    const storiesQuery = query(
-      collection(db, 'campus_stories'),
-      where('isPublic', '==', true),
-      limit(30),
-    );
-    const unsubStories = onSnapshot(
-      storiesQuery,
-      (snap) => {
-        const list: CampusStoryItem[] = snap.docs
-          .map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const ts = raw.createdAt as Timestamp | undefined;
-            return {
-              id: String(raw.storyId || d.id),
-              category: (raw.category as CampusStoryItem['category']) || 'study',
-              npcIds: [],
-              npcNames: String(raw.npcNames || 'Campus'),
-              textNo: String(raw.textNo || ''),
-              textEn: String(raw.textEn || ''),
-              simTimeLabel: String(raw.simTimeLabel || '10:00'),
-              worldX: Number(raw.worldX ?? 0),
-              worldZ: Number(raw.worldZ ?? 0),
-              createdMs: ts?.toMillis ? ts.toMillis() : Date.now(),
-            };
-          })
-          .sort((a, b) => b.createdMs - a.createdMs)
-          .slice(0, 24);
-        setStatus((prev) => ({ ...prev, remoteStories: list }));
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_stories');
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Stories listener error',
-          }));
-        }
-      },
-    );
-
-    const notesQuery = query(
-      collection(db, 'campus_notes'),
-      where('isPublic', '==', true),
-      limit(20),
-    );
-    const unsubNotes = onSnapshot(
-      notesQuery,
-      (snap) => {
-        const list: CampusNoteItem[] = snap.docs
-          .map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const ts = raw.createdAt as Timestamp | undefined;
-            return {
-              noteId: String(raw.noteId || d.id),
-              authorUid: String(raw.authorUid || ''),
-              authorName: String(raw.authorName || 'Campus Guest'),
-              targetLandmark: String(raw.targetLandmark || 'Campus'),
-              message: String(raw.message || ''),
-              createdAtLabel: ts?.toDate
-                ? ts.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                : 'Just now',
-              _ms: ts?.toMillis ? ts.toMillis() : Date.now(),
-            };
-          })
-          .sort((a, b) => b._ms - a._ms)
-          .map(({ _ms: _, ...rest }) => rest);
-        setStatus((prev) => ({ ...prev, notes: list }));
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_notes');
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Notes listener error',
-          }));
-        }
-      },
-    );
-
-    const playersQuery = query(
-      collection(db, 'campus_players'),
-      where('isPublic', '==', true),
-      limit(40),
-    );
-    const unsubPlayers = onSnapshot(
-      playersQuery,
-      (snap) => {
-        const list: HumanPlayerState[] = snap.docs.map((d) => {
-          const raw = d.data() as Record<string, unknown>;
-          const ts = raw.updatedAt as Timestamp | undefined;
-          const pid = String(raw.playerId || d.id);
-          if (!snap.metadata.hasPendingWrites) {
-            createdPlayerIdsRef.current.add(pid);
+          if (typeof pose.insideFloor === 'number') player.insideFloor = pose.insideFloor;
+          if (typeof pose.arrivalProgress === 'number') player.arrivalProgress = pose.arrivalProgress;
+          if (pose.chatMessage === null || typeof pose.chatMessage === 'string') {
+            player.chatMessage = pose.chatMessage;
           }
-          return {
-            playerId: pid,
-            name: String(raw.name || 'Campus Player'),
-            gender: (raw.gender as HumanPlayerState['gender']) || 'Non-binary',
-            age: Number(raw.age ?? 22),
-            birthday: String(raw.birthday || 'May 17, 2004'),
-            orientation: (raw.orientation as HumanPlayerState['orientation']) || 'Straight',
-            role: String(raw.role || 'Campus Student'),
-            roleNo: String(raw.roleNo || 'NTNU-student'),
-            lifeGoalEn: String(raw.lifeGoalEn || 'Explore NTNU Ålesund'),
-            lifeGoalNo: String(raw.lifeGoalNo || 'Utforske NTNU Ålesund'),
-            personality: (() => {
-              const pBase = {
-                extraversion: Number(raw.extraversion ?? 0.6),
-                conscientiousness: Number(raw.conscientiousness ?? 0.6),
-                curiosity: Number(raw.curiosity ?? 0.7),
-                spontaneity: Number(raw.spontaneity ?? 0.5),
-                dramaProneness: Number(raw.dramaProneness ?? 0.3),
-              };
-              const mbti =
-                typeof raw.mbti === 'string' && /^[EI][NS][FT][JP]$/.test(raw.mbti)
-                  ? (raw.mbti as MbtiType)
-                  : personalityToMbti(pBase);
-              return { ...pBase, mbti };
-            })(),
-            appearance: {
-              jacketColor: String(raw.jacketColor || '#2c8e99'),
-              pantsColor: String(raw.pantsColor || '#1e293b'),
-              hairColor: String(raw.hairColor || '#4a3525'),
-              skinColor: String(raw.skinColor || '#f2c9ac'),
-              accentColor: String(raw.accentColor || '#f59e0b'),
-              fashionStyle: (raw.fashionStyle as HumanPlayerState['appearance']['fashionStyle']) || 'nordic_chic',
-              hairStyle: (raw.hairStyle as HumanPlayerState['appearance']['hairStyle']) || 'short',
-              hasBackpack: Boolean(raw.hasBackpack),
-              hasBeanie: Boolean(raw.hasBeanie),
-              hasScarf: Boolean(raw.hasScarf),
-              hasSkirt: Boolean(raw.hasSkirt),
-              heightScale: Number(raw.heightScale ?? 1.0),
-            },
-            outfitId: raw.outfitId ? String(raw.outfitId) : undefined,
-            hasConfiguredLooks: typeof raw.hasConfiguredLooks === 'boolean' ? raw.hasConfiguredLooks : true,
-            hasConfiguredDiary: typeof raw.hasConfiguredDiary === 'boolean' ? raw.hasConfiguredDiary : true,
-            godModeUnlocked: Boolean(raw.godModeUnlocked),
-            godModeActive: Boolean(raw.godModeActive),
-            isHumanControlled: Boolean(raw.isHumanControlled),
-            ownerUid: String(raw.ownerUid || 'guest'),
-            activeSessionId: raw.activeSessionId ? String(raw.activeSessionId) : undefined,
-            x: Number(raw.x ?? 4),
-            z: Number(raw.z ?? 34),
-            vx: 0,
-            vz: 0,
-            facing: Number(raw.facing ?? 0),
-            jumpY: 0,
-            jumpVy: 0,
-            walkDist: 0,
-            activity: (raw.activity as HumanPlayerState['activity']) || 'walking',
-            activityTargetId: raw.activityTargetId ? String(raw.activityTargetId) : null,
-            activityTimer: 0,
-            carSpeed: 0,
-            needs: {
-              hunger: Number(raw.hunger ?? DEFAULT_PLAYER_NEEDS.hunger),
-              energy: Number(raw.energy ?? DEFAULT_PLAYER_NEEDS.energy),
-              caffeine: Number(raw.caffeine ?? DEFAULT_PLAYER_NEEDS.caffeine),
-              social: Number(raw.social ?? DEFAULT_PLAYER_NEEDS.social),
-              fun: Number(raw.fun ?? DEFAULT_PLAYER_NEEDS.fun),
-              knowledge: Number(raw.knowledge ?? DEFAULT_PLAYER_NEEDS.knowledge),
-              nature: Number(raw.nature ?? DEFAULT_PLAYER_NEEDS.nature),
-            },
-            mood: (raw.mood as MoodType) || 'Lykkelig',
-            relationshipStatus: (raw.relationshipStatus as RelationshipStatus) || 'Single',
-            partnerId: raw.partnerId ? String(raw.partnerId) : null,
-            partnerName: raw.partnerName ? String(raw.partnerName) : null,
-            relationships: {},
-            chatMessage: raw.chatMessage ? String(raw.chatMessage) : null,
-            chatSentAtMs: Number(raw.chatSentAtMs ?? 0),
-            arrivalProgress: Number(raw.arrivalProgress ?? 1),
-            arrivalCarX: Number(raw.x ?? 4),
-            arrivalCarZ: Number(raw.z ?? 34),
-            arrivalCarAngle: 0,
-            thoughtNo: typeof raw.thoughtNo === 'string' && raw.thoughtNo ? raw.thoughtNo : 'Utforsker campus!',
-            thoughtEn: typeof raw.thoughtEn === 'string' && raw.thoughtEn ? raw.thoughtEn : 'Exploring campus!',
-            speechNo: typeof raw.speechNo === 'string' && raw.speechNo ? raw.speechNo : null,
-            speechEn: typeof raw.speechEn === 'string' && raw.speechEn ? raw.speechEn : null,
-            speechTimer: 0,
-            targetX: Number(raw.x ?? 4),
-            targetZ: Number(raw.z ?? 34),
-            waypoints: [],
-            stateTimer: 2,
-            updatedMs: ts?.toMillis ? ts.toMillis() : Date.now(),
-          };
-        });
+          if (typeof pose.chatSentAtMs === 'number') player.chatSentAtMs = pose.chatSentAtMs;
+          if (typeof pose.isHumanControlled === 'boolean') {
+            player.isHumanControlled = pose.isHumanControlled;
+          }
+        }
 
-        remotePlayersRef.current = list;
-
-        // Check Single-Session Lockout if another device took control of our character
-        const currentUid = auth.currentUser?.uid || null;
+        const currentUid = backend.currentUser?.uid ?? null;
         const activePid = localPlayerIdRef.current;
         if (currentUid && activePid && playModeActiveRef.current) {
-          const mineRemote = list.find(
-            (p) => p.playerId === activePid && p.ownerUid === currentUid,
-          );
+          const mine = list.find((p) => p.playerId === activePid && p.ownerUid === currentUid);
           if (
-            mineRemote &&
-            mineRemote.isHumanControlled &&
-            mineRemote.activeSessionId &&
-            mineRemote.activeSessionId !== clientIdRef.current
+            mine?.isHumanControlled &&
+            mine.activeSessionId &&
+            mine.activeSessionId !== clientIdRef.current
           ) {
-            onSessionTakenOverRef.current?.(mineRemote.name);
+            onSessionTakenOverRef.current?.(mine.name);
           }
         }
 
-        // Auto-load account-wide character when signed in across devices
-        if (
-          currentUid &&
-          !auth.currentUser?.isAnonymous &&
-          !activePid &&
-          hydratedAccountUidRef.current !== currentUid
-        ) {
+        if (currentUid && !activePid && hydratedAccountUidRef.current !== currentUid) {
           const accountChar = list.find((p) => p.ownerUid === currentUid);
           if (accountChar) {
             hydratedAccountUidRef.current = currentUid;
@@ -1138,730 +388,596 @@ export function useCampusFirebaseSync(
           }
         }
 
-        mergeRemotePlayers(simRef.current, list, localPlayerIdRef.current);
+        mergeRemotePlayers(simRef.current, list, localPlayerIdRef.current, true);
+        for (const pose of live.values()) {
+          applyLivePlayerPose(simRef.current, pose, localPlayerIdRef.current);
+        }
         onRemoteUpdateRef.current?.();
-        setStatus((prev) => ({ ...prev, remotePlayers: list }));
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_players');
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Players listener error',
-          }));
-        }
+        setStatus((prev) => ({
+          ...prev,
+          remotePlayers: list,
+          friendships: prev.friendships.map((entry) => ({
+            ...entry,
+            online: onlineUidsRef.current.has(entry.otherUid),
+          })),
+        }));
       },
     );
+  }, [simRef, status.user?.uid]);
 
-    const chatsQuery = query(
-      collection(db, 'campus_chats'),
-      where('isPublic', '==', true),
-      limit(35),
-    );
-    const unsubChats = onSnapshot(
-      chatsQuery,
-      (snap) => {
-        const sessionStart = chatSessionStartRef.current;
-        const list: HumanChatEntry[] = snap.docs
-          .map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const ts = raw.createdAt as Timestamp | undefined;
-            return {
-              chatId: String(raw.chatId || d.id),
-              playerId: String(raw.playerId || ''),
-              senderName: String(raw.senderName || 'Player'),
-              message: String(raw.message || ''),
-              audioDataUrl: typeof raw.audioData === 'string' ? raw.audioData : null,
-              audioDurationMs: typeof raw.audioDurationMs === 'number' ? raw.audioDurationMs : undefined,
-              worldX: Number(raw.worldX ?? 0),
-              worldZ: Number(raw.worldZ ?? 0),
-              createdMs: ts?.toMillis ? ts.toMillis() : Date.now(),
-            };
-          })
-          .filter((c) => sessionChatIdsRef.current.has(c.chatId) || c.createdMs >= sessionStart)
-          .sort((a, b) => b.createdMs - a.createdMs)
-          .slice(0, 25);
-        setStatus((prev) => ({ ...prev, chats: list }));
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_chats');
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Chats listener error',
-          }));
-        }
-      },
-    );
+  // ------------------------------------------------------- live player relay
 
-    return () => {
-      unsubWorld();
-      unsubBuilds();
-      unsubStories();
-      unsubNotes();
-      unsubPlayers();
-      unsubChats();
-    };
-  }, [simRef]);
-
-  // 3. Account-wide auto-hydration & guest-to-account upgrade when user signs in
   useEffect(() => {
-    const uid = status.user && !status.user.isAnonymous ? status.user.uid : null;
-    if (!uid || hydratedAccountUidRef.current === uid) return;
-
-    const existingAccountChar = status.remotePlayers.find((p) => p.ownerUid === uid);
-    if (!localPlayerId) {
-      if (existingAccountChar) {
-        hydratedAccountUidRef.current = uid;
-        onAccountPlayerLoadedRef.current?.(existingAccountChar);
-      }
-      return;
-    }
-
-    // If user started Play Mode as a guest and then signed in, seamlessly migrate ownership
-    const currentLocal = simRef.current.players.find((p) => p.playerId === localPlayerId);
-    if (currentLocal && currentLocal.ownerUid === 'guest') {
-      hydratedAccountUidRef.current = uid;
-      if (existingAccountChar) {
-        onAccountPlayerLoadedRef.current?.(existingAccountChar);
-      } else {
-        const nextPlayerId = `pl_acct_${uid.slice(0, 12)}`;
-        const migrated: HumanPlayerState = {
-          ...currentLocal,
-          playerId: nextPlayerId,
-          ownerUid: uid,
-          activeSessionId: clientIdRef.current,
-          updatedMs: Date.now(),
-        };
-        simRef.current.players = [
-          ...simRef.current.players.filter(
-            (p) => p.playerId !== localPlayerId && p.playerId !== nextPlayerId,
-          ),
-          migrated,
-        ];
-        localPlayerIdRef.current = nextPlayerId;
-        void publishPlayerFnRef.current?.(migrated, true);
-        onAccountPlayerLoadedRef.current?.(migrated);
-      }
-    }
-  }, [localPlayerId, simRef, status.remotePlayers, status.user]);
-
-  // 4. Signed-in Friendships & Direct Inbox Listeners
-  useEffect(() => {
-    const uid = status.user && !status.user.isAnonymous ? status.user.uid : null;
-    if (!uid) {
-      prevFriendOnlineRef.current.clear();
-      setStatus((prev) => ({ ...prev, friendships: [], inbox: [], onlineFriendAlert: null }));
-      return;
-    }
-
-    const frMapA = new Map<string, Record<string, unknown>>();
-    const frMapB = new Map<string, Record<string, unknown>>();
-    const syncFriendsState = () => {
-      const merged = new Map<string, Record<string, unknown>>([...frMapA, ...frMapB]);
-      const list = rebuildFriendshipsWithOnline(merged, remotePlayersRef.current, uid);
-      setStatus((prev) => ({ ...prev, friendships: list }));
-    };
-
-    const unsubFrA = onSnapshot(
-      query(collection(db, 'campus_friendships'), where('userAUid', '==', uid), limit(40)),
-      (snap) => {
-        frMapA.clear();
-        snap.docs.forEach((d) => frMapA.set(d.id, d.data() as Record<string, unknown>));
-        syncFriendsState();
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_friendships');
-        } catch {
-          // non-fatal
-        }
-      },
-    );
-
-    const unsubFrB = onSnapshot(
-      query(collection(db, 'campus_friendships'), where('userBUid', '==', uid), limit(40)),
-      (snap) => {
-        frMapB.clear();
-        snap.docs.forEach((d) => frMapB.set(d.id, d.data() as Record<string, unknown>));
-        syncFriendsState();
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_friendships');
-        } catch {
-          // non-fatal
-        }
-      },
-    );
-
-    const inboxRecMap = new Map<string, InboxMessage>();
-    const inboxSentMap = new Map<string, InboxMessage>();
-    const parseInboxDoc = (d: { id: string; data: () => Record<string, unknown> }): InboxMessage => {
-      const raw = d.data();
-      const ts = raw.createdAt as Timestamp | undefined;
-      return {
-        messageId: String(raw.messageId || d.id),
-        senderUid: String(raw.senderUid || ''),
-        senderName: String(raw.senderName || 'Player'),
-        recipientUid: String(raw.recipientUid || ''),
-        message: String(raw.message || ''),
-        read: Boolean(raw.read),
-        createdAtLabel: ts?.toDate
-          ? ts.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          : 'Just now',
-        createdMs: ts?.toMillis ? ts.toMillis() : Date.now(),
+    const applyPacket = (raw: unknown) => {
+      if (!raw || typeof raw !== 'object') return;
+      const packet = raw as Record<string, unknown>;
+      const playerId = typeof packet.playerId === 'string' ? packet.playerId : '';
+      if (!playerId) return;
+      const pose: LivePlayerPose = {
+        playerId,
+        x: typeof packet.x === 'number' ? packet.x : undefined,
+        z: typeof packet.z === 'number' ? packet.z : undefined,
+        facing: typeof packet.facing === 'number' ? packet.facing : undefined,
+        jumpY: typeof packet.jumpY === 'number' ? packet.jumpY : undefined,
+        carSpeed: typeof packet.carSpeed === 'number' ? packet.carSpeed : undefined,
+        activity: typeof packet.activity === 'string' ? packet.activity : undefined,
+        activityTargetId:
+          packet.activityTargetId === null || typeof packet.activityTargetId === 'string'
+            ? (packet.activityTargetId as string | null)
+            : undefined,
+        insideFloor: typeof packet.insideFloor === 'number' ? packet.insideFloor : undefined,
+        arrivalProgress:
+          typeof packet.arrivalProgress === 'number' ? packet.arrivalProgress : undefined,
+        chatMessage:
+          packet.chatMessage === null || typeof packet.chatMessage === 'string'
+            ? (packet.chatMessage as string | null)
+            : undefined,
+        chatSentAtMs: typeof packet.chatSentAtMs === 'number' ? packet.chatSentAtMs : undefined,
+        isHumanControlled:
+          typeof packet.isHumanControlled === 'boolean' ? packet.isHumanControlled : undefined,
+        updatedMs: typeof packet.updatedMs === 'number' ? packet.updatedMs : Date.now(),
       };
-    };
-    const syncInboxState = () => {
-      const merged = new Map<string, InboxMessage>([...inboxSentMap, ...inboxRecMap]);
-      const list = Array.from(merged.values()).sort((a, b) => b.createdMs - a.createdMs);
-      setStatus((prev) => ({ ...prev, inbox: list }));
+      const previous = livePlayersRef.current.get(playerId);
+      livePlayersRef.current.set(playerId, { ...previous, ...pose });
+      applyLivePlayerPose(simRef.current, pose, localPlayerIdRef.current);
     };
 
-    const unsubInboxRec = onSnapshot(
-      query(collection(db, 'campus_inbox'), where('recipientUid', '==', uid), limit(40)),
-      (snap) => {
-        inboxRecMap.clear();
-        snap.docs.forEach((d) =>
-          inboxRecMap.set(d.id, parseInboxDoc(d as { id: string; data: () => Record<string, unknown> })),
-        );
-        syncInboxState();
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_inbox');
-        } catch {
-          // non-fatal
-        }
-      },
-    );
-
-    const unsubInboxSent = onSnapshot(
-      query(collection(db, 'campus_inbox'), where('senderUid', '==', uid), limit(30)),
-      (snap) => {
-        inboxSentMap.clear();
-        snap.docs.forEach((d) =>
-          inboxSentMap.set(d.id, parseInboxDoc(d as { id: string; data: () => Record<string, unknown> })),
-        );
-        syncInboxState();
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'campus_inbox');
-        } catch {
-          // non-fatal
-        }
-      },
-    );
-
-    return () => {
-      unsubFrA();
-      unsubFrB();
-      unsubInboxRec();
-      unsubInboxSent();
-    };
-  }, [rebuildFriendshipsWithOnline, status.user]);
-
-  // Also refresh online badges on friendships whenever remotePlayers ticks
-  useEffect(() => {
-    const uid = status.user && !status.user.isAnonymous ? status.user.uid : null;
-    if (!uid || status.friendships.length === 0) return;
-    const now = Date.now();
-    let changed = false;
-    let alertCandidate: OnlineFriendAlert | null = null;
-    const nextList = status.friendships.map((f) => {
-      const matchPlayer = status.remotePlayers.find(
-        (p) => p.ownerUid === f.otherUid || (f.otherPlayerId && p.playerId === f.otherPlayerId),
-      );
-      const nextOnline = Boolean(
-        matchPlayer && matchPlayer.isHumanControlled && now - matchPlayer.updatedMs < 30000,
-      );
-      if (nextOnline !== f.online) changed = true;
-      if (f.status === 'accepted') {
-        const prevOnline = prevFriendOnlineRef.current.get(f.otherUid);
-        if (prevOnline === false && nextOnline) {
-          alertCandidate = {
-            uid: f.otherUid,
-            name: matchPlayer?.name || f.otherName,
-            playerId: matchPlayer?.playerId || f.otherPlayerId,
-            atMs: now,
-          };
-        }
-        prevFriendOnlineRef.current.set(f.otherUid, nextOnline);
-      }
-      return {
-        ...f,
-        otherName: matchPlayer?.name || f.otherName,
-        otherPlayerId: matchPlayer?.playerId || f.otherPlayerId,
-        online: nextOnline,
-        lastSeenMs: matchPlayer?.updatedMs ?? f.lastSeenMs,
-      };
-    });
-
-    if (changed || alertCandidate) {
-      if (
-        alertCandidate &&
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        window.Notification.permission === 'granted'
-      ) {
-        const al: OnlineFriendAlert = alertCandidate;
-        try {
-          new window.Notification('NTNU Ålesund — Friend Online', {
-            body: `${al.name} is now in Play Mode!`,
-            icon: '/pwa-192x192.png',
-          });
-        } catch {
-          // ignore
-        }
-      }
-      setStatus((prev) => ({
-        ...prev,
-        friendships: nextList,
-        onlineFriendAlert: alertCandidate || prev.onlineFriendAlert,
-      }));
-    }
-  }, [status.friendships, status.remotePlayers, status.user]);
-
-  const signInHost = useCallback(async () => {
-    setStatus((prev) => ({ ...prev, syncError: null }));
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setStatus((prev) => ({
-        ...prev,
-        syncError: err instanceof Error ? err.message : 'Google sign-in cancelled',
-      }));
-    }
-  }, []);
-
-  const signInApple = useCallback(async () => {
-    setStatus((prev) => ({ ...prev, syncError: null }));
-    try {
-      await signInWithPopup(auth, appleProvider);
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      const msg =
-        code === 'auth/operation-not-allowed'
-          ? 'Apple Sign-In needs to be enabled in Firebase Console (Authentication → Sign-in method → Apple).'
-          : err instanceof Error
-            ? err.message
-            : 'Apple sign-in cancelled';
-      setStatus((prev) => ({
-        ...prev,
-        syncError: msg,
-      }));
-    }
-  }, []);
-
-  const resolveEmailFromIdentifier = useCallback(async (identifier: string): Promise<string> => {
-    const clean = identifier.trim();
-    if (!clean) throw new Error('Enter a username or email address.');
-    if (clean.includes('@')) return clean.toLowerCase();
-    const uname = clean.toLowerCase().replace(/[^a-z0-9_\-]/g, '');
-    if (uname.length < 3 || uname.length > 32) {
-      throw new Error('Usernames are 3–32 letters/numbers/underscores.');
-    }
-    const snap = await getDoc(doc(db, 'campus_usernames', uname));
-    if (!snap.exists()) {
-      throw new Error(`No campus account found for "@${uname}".`);
-    }
-    const data = snap.data() as { email?: string };
-    if (!data?.email) throw new Error('Username record is missing an email.');
-    return data.email;
-  }, []);
-
-  const signUpWithPassword = useCallback(
-    async (opts: { username: string; email: string; password: string; displayName?: string }) => {
-      setStatus((prev) => ({ ...prev, syncError: null }));
-      const uname = opts.username.trim().toLowerCase().replace(/[^a-z0-9_\-]/g, '');
-      const email = opts.email.trim().toLowerCase();
-      if (uname.length < 3 || uname.length > 32) {
-        throw new Error('Username must be 3–32 characters (letters, numbers, _ or -).');
-      }
-      if (!email.includes('@')) {
-        throw new Error('Please enter a valid email address.');
-      }
-      if (opts.password.length < 6) {
-        throw new Error('Password must be at least 6 characters.');
-      }
-
-      const unameRef = doc(db, 'campus_usernames', uname);
-      const existingUname = await getDoc(unameRef);
-      if (existingUname.exists()) {
-        throw new Error(`Username "@${uname}" is already taken.`);
-      }
-
-      const cred = await createUserWithEmailAndPassword(auth, email, opts.password);
-      const disp = (opts.displayName?.trim() || uname).slice(0, 48);
-      await updateProfile(cred.user, { displayName: disp });
-      await setDoc(unameRef, {
-        username: uname,
-        email,
-        ownerUid: cred.user.uid,
-        displayName: disp,
-        createdAt: serverTimestamp(),
-      });
-      try {
-        await sendEmailVerification(cred.user);
-      } catch {
-        // optional email verification delivery
-      }
-      setStatus((prev) => ({
-        ...prev,
-        user: cred.user,
-        isAdmin: isAdminUser(cred.user, promotedAdminUidsRef.current),
-      }));
-      return cred.user;
-    },
-    [],
-  );
-
-  const signInWithPassword = useCallback(
-    async (identifier: string, password: string) => {
-      setStatus((prev) => ({ ...prev, syncError: null }));
-      const email = await resolveEmailFromIdentifier(identifier);
-      const cred = await signInWithEmailAndPassword(auth, email, password);
-      setStatus((prev) => ({
-        ...prev,
-        user: cred.user,
-        isAdmin: isAdminUser(cred.user, promotedAdminUidsRef.current),
-      }));
-      return cred.user;
-    },
-    [resolveEmailFromIdentifier],
-  );
-
-  const resetPasswordByIdentifier = useCallback(
-    async (identifier: string) => {
-      setStatus((prev) => ({ ...prev, syncError: null }));
-      const email = await resolveEmailFromIdentifier(identifier);
-      await sendPasswordResetEmail(auth, email);
-      return email;
-    },
-    [resolveEmailFromIdentifier],
-  );
-
-  const resendVerificationEmail = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) throw new Error('Sign in first.');
-    await sendEmailVerification(user);
-    return true;
-  }, []);
-
-  const refreshAuthUser = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) return false;
-    await user.reload();
-    const verified = isAdminUser(auth.currentUser, promotedAdminUidsRef.current);
-    setStatus((prev) => ({
-      ...prev,
-      user: auth.currentUser,
-      isAdmin: verified,
-    }));
-    return verified;
-  }, []);
-
-  const signOutHost = useCallback(async () => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'player:leave' }));
-    }
-    resetChatSessionStart();
-    await signOut(auth);
-  }, [resetChatSessionStart]);
-
-  const clearSyncError = useCallback(() => {
-    setStatus((prev) => ({ ...prev, syncError: null }));
-  }, []);
-
-  const dismissBanNotice = useCallback(() => {
-    setStatus((prev) => ({ ...prev, banNotice: null }));
-  }, []);
-
-  const dismissFriendAlert = useCallback(() => {
-    setStatus((prev) => ({ ...prev, onlineFriendAlert: null }));
-  }, []);
-
-  const getActor = () => {
-    const user = auth.currentUser;
-    return {
-      uid: user ? user.uid : 'guest',
-      name: (user?.displayName || 'Campus Guest').slice(0, 48),
-    };
-  };
-
-  // Broadcast complete MMORPG world state
-  const broadcastWorldSnapshot = useCallback(
-    async (force = false, overrideTimeScale?: number) => {
+    const notifyUi = () => {
       const now = Date.now();
-      const myId = clientIdRef.current;
-      const leaderIsFree =
-        !worldExistsRef.current ||
-        !remoteLeaderIdRef.current ||
-        remoteLeaderIdRef.current === myId ||
-        now - lastRemoteSnapAtRef.current > 4500;
+      if (now - lastLiveUiMsRef.current < 250) return;
+      lastLiveUiMsRef.current = now;
+      onRemoteUpdateRef.current?.();
+    };
 
-      if (!force && !leaderIsFree) return;
-      if (!force && writeInFlightRef.current) return;
-
-      const minGap = timeScaleRef.current === 0 ? 4000 : 1400;
-      if (!force && now - lastBroadcastMsRef.current < minGap) return;
-
-      lastBroadcastMsRef.current = now;
-      writeInFlightRef.current = true;
-      remoteLeaderIdRef.current = myId;
-
-      const sim = simRef.current;
-      const busOccupancyTotal = Math.max(
-        0,
-        Math.min(120, sim.buses.reduce((acc, b) => acc + b.passengerIds.length, 0)),
-      );
-      const populationCount = Math.max(1, Math.min(200, sim.npcs.length || 1));
-      const simMinute = Number.isFinite(sim.simMinuteOfDay)
-        ? Math.max(0, Math.min(1440, Math.round(sim.simMinuteOfDay * 10) / 10))
-        : 600;
-      const dayCount = Number.isFinite(sim.dayCount)
-        ? Math.max(1, Math.min(1000000, Math.round(sim.dayCount)))
-        : 1;
-      const actor = getActor();
-      const npcSummary = serializeWorldSummary(sim);
-      const effectiveScale = Math.max(
-        0,
-        Math.min(4, overrideTimeScale !== undefined ? overrideTimeScale : timeScaleRef.current),
-      );
-      const worldPath = `campus_worlds/${WORLD_DOC_ID}`;
-      const worldDocRef = doc(db, 'campus_worlds', WORLD_DOC_ID);
-      let attemptedCreate = false;
-
-      if (rtdb && rtdbActiveRef.current && now - lastRtdbWorldSendMsRef.current >= 350) {
-        lastRtdbWorldSendMsRef.current = now;
-        try {
-          void rtdbSet(rtdbRef(rtdb, 'campus_world_rtdb'), {
-            simMinuteOfDay: simMinute,
-            dayCount,
-            timeScale: effectiveScale,
-            weather: sim.weather,
-            activeEvent: sim.activeEvent,
-            populationCount,
-            busOccupancyTotal,
-            hostName: actor.name,
-            leaderId: myId,
-            npcSummary,
-            updatedMs: now,
-          });
-        } catch {
-          // non-fatal
-        }
+    const unsubscribe = backend.onPlayerEvent((message) => {
+      const type = message.type;
+      if (type === 'player:snapshot') {
+        const players = Array.isArray(message.players) ? message.players : [];
+        for (const packet of players) applyPacket(packet);
+        notifyUi();
+        return;
       }
-
-      try {
-        if (!worldExistsRef.current) {
-          const snap = await getDoc(worldDocRef);
-          if (snap.exists()) {
-            worldExistsRef.current = true;
+      if (type === 'player:upsert' || type === 'player:move') {
+        applyPacket(message.player ?? message.delta);
+        notifyUi();
+        return;
+      }
+      if (type === 'player:correction') {
+        const packet = (message.player ?? {}) as Record<string, unknown>;
+        const localId = localPlayerIdRef.current;
+        if (localId && packet.playerId === localId) {
+          const local = simRef.current.players.find((player) => player.playerId === localId);
+          if (local && typeof packet.x === 'number' && typeof packet.z === 'number') {
+            local.x = packet.x;
+            local.z = packet.z;
+            local.netX = packet.x;
+            local.netZ = packet.z;
+            local.vx = 0;
+            local.vz = 0;
+            notifyUi();
           }
         }
-
-        if (!worldExistsRef.current) {
-          attemptedCreate = true;
-          await setDoc(worldDocRef, {
-            worldId: WORLD_DOC_ID,
-            isPublic: true,
-            simMinuteOfDay: simMinute,
-            dayCount,
-            timeScale: effectiveScale,
-            weather: sim.weather,
-            activeEvent: sim.activeEvent,
-            populationCount,
-            busOccupancyTotal,
-            hostUid: actor.uid,
-            hostName: actor.name,
-            leaderId: myId,
-            npcSummary,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          worldExistsRef.current = true;
+        return;
+      }
+      if (type === 'player:leave') {
+        const playerId = typeof message.playerId === 'string' ? message.playerId : '';
+        if (!playerId) return;
+        const pose = livePlayersRef.current.get(playerId);
+        if (pose) {
+          pose.isHumanControlled = false;
+          pose.updatedMs = Date.now();
+          applyLivePlayerPose(simRef.current, pose, localPlayerIdRef.current);
+        }
+        notifyUi();
+        return;
+      }
+      if (type === 'player:removed') {
+        const playerId = typeof message.playerId === 'string' ? message.playerId : '';
+        if (!playerId) return;
+        livePlayersRef.current.delete(playerId);
+        if (playerId === localPlayerIdRef.current) {
+          onPlayerKickedRef.current?.('Your player record was removed by an administrator.');
         } else {
-          await updateDoc(worldDocRef, {
-            simMinuteOfDay: simMinute,
-            dayCount,
-            timeScale: effectiveScale,
-            weather: sim.weather,
-            activeEvent: sim.activeEvent,
-            populationCount,
-            busOccupancyTotal,
-            hostUid: actor.uid,
-            hostName: actor.name,
-            leaderId: myId,
-            npcSummary,
-            updatedAt: serverTimestamp(),
-          });
+          removeRemotePlayer(simRef.current, playerId, localPlayerIdRef.current);
         }
+        notifyUi();
+        return;
+      }
+      if (type === 'player:kicked') {
+        const reason = typeof message.reason === 'string' ? message.reason : '';
+        onPlayerKickedRef.current?.(reason || 'Removed from Play Mode by an administrator.');
+        return;
+      }
+      if (type === 'player:banned') {
+        const reason = typeof message.reason === 'string' ? message.reason : '';
+        void backend.signOut();
+        setStatus((prev) => ({ ...prev, banNotice: reason || 'This account has been banned from campus.' }));
+      }
+    });
+
+    backend.requestPlayerSnapshot();
+    return unsubscribe;
+  }, [simRef]);
+
+  // ---------------------------------------------------------------- builds
+
+  useEffect(() => {
+    return backend.subscribe(
+      {
+        collection: 'campus_builds',
+        filters: [{ field: 'isPublic', op: '==', value: true }],
+        limit: 120,
+      },
+      (docs) => {
+        const list: PlacedBuildItem[] = docs
+          .map((doc) => ({
+            id: str(doc.data.buildId, doc.id),
+            itemType: str(doc.data.itemType, 'bench') as BuiltItemType,
+            x: num(doc.data.worldX, 0),
+            z: num(doc.data.worldZ, 0),
+            rotation: num(doc.data.rotation, 0),
+            builderName: str(doc.data.builderName, 'Campus Guest'),
+            createdMs: num(doc.data.createdMs, Date.now()),
+          }))
+          .sort((a, b) => a.createdMs - b.createdMs);
+        syncBuiltItemsFromRemote(simRef.current, list);
+        onRemoteUpdateRef.current?.();
+        setStatus((prev) => ({ ...prev, remoteBuilds: list }));
+      },
+    );
+  }, [simRef]);
+
+  // --------------------------------------------------------------- stories
+
+  useEffect(() => {
+    return backend.subscribe(
+      {
+        collection: 'campus_stories',
+        filters: [{ field: 'isPublic', op: '==', value: true }],
+        limit: 40,
+      },
+      (docs) => {
+        const list: CampusStoryItem[] = docs.map((doc) => ({
+          id: str(doc.data.storyId, doc.id),
+          category: (doc.data.category as CampusStoryItem['category']) || 'study',
+          npcIds: Array.isArray(doc.data.npcIds) ? (doc.data.npcIds as string[]) : [],
+          npcNames: str(doc.data.npcNames, 'Campus'),
+          textNo: str(doc.data.textNo),
+          textEn: str(doc.data.textEn),
+          simTimeLabel: str(doc.data.simTimeLabel),
+          worldX: num(doc.data.worldX, 0),
+          worldZ: num(doc.data.worldZ, 0),
+          createdMs: num(doc.data.createdMs, Date.now()),
+        }));
+        setStatus((prev) => ({ ...prev, remoteStories: list }));
+      },
+    );
+  }, []);
+
+  // ------------------------------------------------------------------ notes
+
+  useEffect(() => {
+    return backend.subscribe(
+      {
+        collection: 'campus_notes',
+        filters: [{ field: 'isPublic', op: '==', value: true }],
+        limit: 60,
+      },
+      (docs) => {
+        const list: CampusNoteItem[] = docs.map((doc) => ({
+          noteId: str(doc.data.noteId, doc.id),
+          authorUid: str(doc.data.authorUid),
+          authorName: str(doc.data.authorName, 'Guest'),
+          targetLandmark: str(doc.data.targetLandmark, 'Campus'),
+          message: str(doc.data.message),
+          createdAtLabel: str(doc.data.createdAtLabel, ''),
+        }));
+        setStatus((prev) => ({ ...prev, notes: list }));
+      },
+    );
+  }, []);
+
+  // ------------------------------------------------------------------ chats
+
+  useEffect(() => {
+    return backend.subscribe(
+      {
+        collection: 'campus_chats',
+        filters: [{ field: 'isPublic', op: '==', value: true }],
+        limit: 40,
+      },
+      (docs) => {
+        const sessionStart = chatSessionStartRef.current;
+        const list: HumanChatEntry[] = docs
+          .map((doc) => ({
+            chatId: str(doc.data.chatId, doc.id),
+            playerId: str(doc.data.playerId),
+            senderName: str(doc.data.senderName, 'Campus'),
+            message: str(doc.data.message),
+            audioDataUrl: doc.data.audioData ? str(doc.data.audioData) : null,
+            audioDurationMs: doc.data.audioDurationMs
+              ? num(doc.data.audioDurationMs, 0)
+              : undefined,
+            worldX: num(doc.data.worldX, 0),
+            worldZ: num(doc.data.worldZ, 0),
+            createdMs: num(doc.data.createdMs, Date.now()),
+          }))
+          .filter((c) => sessionChatIdsRef.current.has(c.chatId) || c.createdMs >= sessionStart)
+          .sort((a, b) => b.createdMs - a.createdMs)
+          .slice(0, 30);
+        setStatus((prev) => ({ ...prev, chats: list }));
+      },
+    );
+  }, []);
+
+  // ------------------------------------------------------------ friendships
+
+  const refreshFriendships = useCallback(async (uid: string) => {
+    try {
+      const [asA, asB] = await Promise.all([
+        backend.queryDocs({
+          collection: 'campus_friendships',
+          filters: [{ field: 'userAUid', op: '==', value: uid }],
+        }),
+        backend.queryDocs({
+          collection: 'campus_friendships',
+          filters: [{ field: 'userBUid', op: '==', value: uid }],
+        }),
+      ]);
+      const list: FriendEntry[] = [...asA, ...asB].map((doc) => {
+        const aUid = str(doc.data.userAUid);
+        const otherUid = aUid === uid ? str(doc.data.userBUid) : aUid;
+        const otherName = aUid === uid ? str(doc.data.userBName) : str(doc.data.userAName);
+        return {
+          friendshipId: doc.id,
+          otherUid,
+          otherName,
+          otherPlayerId: str(doc.data.otherPlayerId, otherUid),
+          status: (doc.data.status as FriendEntry['status']) || 'pending',
+          requesterUid: str(doc.data.requestedBy),
+          online: onlineUidsRef.current.has(otherUid),
+          lastSeenMs: num(doc.data.updatedMs, 0),
+        };
+      });
+      setStatus((prev) => ({ ...prev, friendships: list }));
+    } catch {
+      // transient
+    }
+  }, []);
+
+  useEffect(() => {
+    const uid = status.user?.uid;
+    if (!uid) {
+      setStatus((prev) => ({ ...prev, friendships: [], inbox: [] }));
+      return;
+    }
+    const unsubA = backend.subscribe(
+      {
+        collection: 'campus_friendships',
+        filters: [{ field: 'userAUid', op: '==', value: uid }],
+        limit: 200,
+      },
+      () => void refreshFriendships(uid),
+    );
+    const unsubB = backend.subscribe(
+      {
+        collection: 'campus_friendships',
+        filters: [{ field: 'userBUid', op: '==', value: uid }],
+        limit: 200,
+      },
+      () => void refreshFriendships(uid),
+    );
+    void refreshFriendships(uid);
+    return () => {
+      unsubA();
+      unsubB();
+    };
+  }, [status.user?.uid, refreshFriendships]);
+
+  // ------------------------------------------------------------------ inbox
+
+  useEffect(() => {
+    const uid = status.user?.uid;
+    if (!uid) return;
+    return backend.subscribe(
+      {
+        collection: 'campus_inbox',
+        filters: [{ field: 'recipientUid', op: '==', value: uid }],
+        limit: 60,
+      },
+      (docs) => {
+        const list: InboxMessage[] = docs.map((doc) => ({
+          messageId: doc.id,
+          senderUid: str(doc.data.senderUid),
+          senderName: str(doc.data.senderName, 'Campus'),
+          recipientUid: str(doc.data.recipientUid),
+          message: str(doc.data.body),
+          createdAtLabel: str(doc.data.createdAtLabel, ''),
+          createdMs: num(doc.data.createdMs, Date.now()),
+          read: Boolean(doc.data.read),
+        }));
+        setStatus((prev) => ({ ...prev, inbox: list }));
+      },
+    );
+  }, [status.user?.uid]);
+
+  // ----------------------------------------------------------- admin lists
+
+  useEffect(() => {
+    if (!status.isAdmin) {
+      setStatus((prev) =>
+        prev.rolesList.length === 0 && prev.bansList.length === 0
+          ? prev
+          : { ...prev, rolesList: [], bansList: [] },
+      );
+      return;
+    }
+    const unsubRoles = backend.subscribe(
+      { collection: 'campus_roles', limit: 200 },
+      (docs) => {
+        const rolesList: CampusRoleEntry[] = docs.map((doc) => ({
+          uid: str(doc.data.uid, doc.id),
+          email: str(doc.data.email),
+          role: 'admin',
+          grantedBy: str(doc.data.grantedBy),
+        }));
+        setStatus((prev) => ({ ...prev, rolesList }));
+      },
+    );
+    const unsubBans = backend.subscribe(
+      { collection: 'campus_bans', limit: 200 },
+      (docs) => {
+        const bansList: CampusBanEntry[] = docs.map((doc) => ({
+          uid: str(doc.data.uid, doc.id),
+          email: str(doc.data.email),
+          reason: str(doc.data.reason, 'Campus rules violation'),
+          bannedBy: str(doc.data.bannedBy),
+        }));
+        setStatus((prev) => ({ ...prev, bansList }));
+      },
+    );
+    return () => {
+      unsubRoles();
+      unsubBans();
+    };
+  }, [status.isAdmin]);
+
+  // ------------------------------------------------------- friend presence
+
+  useEffect(() => {
+    const myUid = status.user?.uid;
+    if (!myUid) {
+      alertedFriendsRef.current.clear();
+      return;
+    }
+    const now = Date.now();
+    const onlineUids = new Set(
+      status.remotePlayers
+        .filter(
+          (player) =>
+            player.isHumanControlled &&
+            player.ownerUid &&
+            player.ownerUid !== 'guest' &&
+            now - player.updatedMs < 120_000,
+        )
+        .map((player) => player.ownerUid),
+    );
+    for (const uid of alertedFriendsRef.current) {
+      if (!onlineUids.has(uid)) alertedFriendsRef.current.delete(uid);
+    }
+    const friend = status.friendships.find(
+      (entry) =>
+        entry.status === 'accepted' &&
+        onlineUids.has(entry.otherUid) &&
+        !alertedFriendsRef.current.has(entry.otherUid),
+    );
+    if (!friend) return;
+    const player = status.remotePlayers.find((entry) => entry.ownerUid === friend.otherUid);
+    if (!player) return;
+    alertedFriendsRef.current.add(friend.otherUid);
+    setStatus((prev) => ({
+      ...prev,
+      onlineFriendAlert: {
+        uid: friend.otherUid,
+        name: friend.otherName || player.name,
+        playerId: player.playerId,
+        atMs: Date.now(),
+      },
+    }));
+  }, [status.friendships, status.remotePlayers, status.user?.uid]);
+
+  // ------------------------------------------------------------------ world
+
+  useEffect(() => {
+    return backend.subscribe({ collection: 'campus_worlds', limit: 1 }, (docs) => {
+      const doc = docs[0];
+      if (!doc) return;
+      const data = doc.data as {
+        simMinuteOfDay?: number;
+        dayCount?: number;
+        timeScale?: number;
+        weather?: WeatherType;
+        activeEvent?: CampusEventType;
+        leaderId?: string;
+        hostName?: string;
+        npcSummary?: string;
+      };
+      applyRemoteWorldSummary(simRef.current, data, true);
+      if (typeof data.timeScale === 'number' && data.timeScale !== timeScaleRef.current) {
+        onRemoteTimeScaleRef.current?.(data.timeScale);
+      }
+      setStatus((prev) => ({
+        ...prev,
+        realtimeConnected: true,
+        isLeader: data.leaderId === clientIdRef.current,
+        hostName: data.hostName ?? prev.hostName,
+        lastSyncedAt: new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      }));
+      onRemoteUpdateRef.current?.();
+    });
+  }, [simRef]);
+
+  // ------------------------------------------------------------- world write
+
+  const broadcastWorldSnapshot = useCallback(
+    async (force = false) => {
+      const now = Date.now();
+      const minGap = timeScaleRef.current === 0 ? 4000 : 1400;
+      if (!force && now - lastCheckpointMsRef.current < minGap) return;
+      lastCheckpointMsRef.current = now;
+
+      const sim = simRef.current;
+      const actor = backend.currentUser;
+      try {
+        await backend.setDoc('campus_worlds', WORLD_DOC_ID, {
+          worldId: WORLD_DOC_ID,
+          isPublic: true,
+          simMinuteOfDay: Math.max(0, Math.min(1440, Math.round(sim.simMinuteOfDay * 10) / 10)),
+          dayCount: Math.max(1, Math.round(sim.dayCount)),
+          timeScale: Math.max(0, Math.min(4, timeScaleRef.current)),
+          weather: sim.weather,
+          activeEvent: sim.activeEvent,
+          populationCount: Math.max(1, sim.npcs.length),
+          busOccupancyTotal: sim.buses.reduce((acc, b) => acc + b.passengerIds.length, 0),
+          hostName: actor?.displayName ?? 'Campus Host',
+          leaderId: clientIdRef.current,
+          npcSummary: serializeWorldSummary(sim),
+        });
       } catch (err) {
-        try {
-          handleFirestoreError(
-            err,
-            attemptedCreate ? OperationType.CREATE : OperationType.UPDATE,
-            worldPath,
-          );
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'World sync failed',
-          }));
-        }
-      } finally {
-        writeInFlightRef.current = false;
+        setStatus((prev) => ({
+          ...prev,
+          syncError: err instanceof Error ? err.message : 'World sync failed',
+        }));
       }
     },
     [simRef],
   );
 
+  // ----------------------------------------------------------------- builds
+
   const publishBuildItem = useCallback(async (item: PlacedBuildItem) => {
-    const safeId = item.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-    const path = `campus_builds/${safeId}`;
-    const actor = getActor();
+    const safeId = item.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
     try {
-      await setDoc(doc(db, 'campus_builds', safeId), {
+      await backend.setDoc('campus_builds', safeId, {
         buildId: safeId,
         isPublic: true,
         itemType: item.itemType,
-        worldX: Math.max(-125, Math.min(125, item.x)),
-        worldZ: Math.max(-125, Math.min(125, item.z)),
-        rotation: Math.max(-6.3, Math.min(6.3, item.rotation)),
-        builderUid: actor.uid,
-        builderName: actor.name,
-        createdAt: serverTimestamp(),
+        worldX: item.x,
+        worldZ: item.z,
+        rotation: item.rotation,
+        builderName: item.builderName,
+        createdMs: item.createdMs,
       });
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, path);
-      } catch (wrapped) {
-        setStatus((prev) => ({
-          ...prev,
-          syncError: wrapped instanceof Error ? wrapped.message : 'Build sync failed',
-        }));
-      }
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Build sync failed',
+      }));
     }
   }, []);
 
   const updateBuildItemPosition = useCallback(
     async (buildId: string, x: number, z: number, rotation = 0) => {
-      const safeId = buildId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-      const path = `campus_builds/${safeId}`;
+      const safeId = buildId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
       try {
-        await updateDoc(doc(db, 'campus_builds', safeId), {
-          worldX: Math.max(-125, Math.min(125, x)),
-          worldZ: Math.max(-125, Math.min(125, z)),
-          rotation: Math.max(-6.3, Math.min(6.3, rotation)),
-        });
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.UPDATE, path);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Move build sync failed',
-          }));
-        }
+        await backend.updateDoc('campus_builds', safeId, { worldX: x, worldZ: z, rotation });
+      } catch {
+        // non-fatal
       }
     },
     [],
   );
 
   const deleteBuildItem = useCallback(async (buildId: string) => {
-    const safeId = buildId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-    const path = `campus_builds/${safeId}`;
+    const safeId = buildId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
     try {
-      await deleteDoc(doc(db, 'campus_builds', safeId));
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.DELETE, path);
-      } catch (wrapped) {
-        setStatus((prev) => ({
-          ...prev,
-          syncError: wrapped instanceof Error ? wrapped.message : 'Build delete failed',
-        }));
-      }
+      await backend.deleteDoc('campus_builds', safeId);
+    } catch {
+      // non-fatal
     }
   }, []);
+
+  // ---------------------------------------------------------------- stories
 
   const publishStory = useCallback(async (story: CampusStoryItem) => {
-    const safeId = story.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-    if (publishedStoryIdsRef.current.has(safeId)) return;
-    publishedStoryIdsRef.current.add(safeId);
-
-    const path = `campus_stories/${safeId}`;
-    const actor = getActor();
+    if (publishedStoryIdsRef.current.has(story.id)) return;
+    publishedStoryIdsRef.current.add(story.id);
+    const safeId = story.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
     try {
-      const storyRef = doc(db, 'campus_stories', safeId);
-      const existingSnap = await getDoc(storyRef);
-      if (existingSnap.exists()) return;
-
-      await setDoc(storyRef, {
+      await backend.setDoc('campus_stories', safeId, {
         storyId: safeId,
         isPublic: true,
-        authorUid: actor.uid,
-        authorName: actor.name,
         category: story.category,
-        npcNames: story.npcNames.slice(0, 100),
-        textNo: story.textNo.slice(0, 220),
-        textEn: story.textEn.slice(0, 220),
-        simTimeLabel: story.simTimeLabel.slice(0, 20),
-        worldX: Math.max(-250, Math.min(250, story.worldX)),
-        worldZ: Math.max(-250, Math.min(250, story.worldZ)),
-        createdAt: serverTimestamp(),
+        npcIds: story.npcIds,
+        npcNames: story.npcNames,
+        textNo: story.textNo,
+        textEn: story.textEn,
+        simTimeLabel: story.simTimeLabel,
+        worldX: story.worldX,
+        worldZ: story.worldZ,
+        createdMs: story.createdMs,
       });
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, path);
-      } catch (wrapped) {
-        setStatus((prev) => ({
-          ...prev,
-          syncError: wrapped instanceof Error ? wrapped.message : 'Story sync failed',
-        }));
-      }
+    } catch {
+      // non-fatal
     }
   }, []);
 
-  const postLandmarkNote = useCallback(async (targetLandmark: string, message: string) => {
-    const trimmed = message.trim();
-    if (!trimmed) return false;
+  const syncLatestStory = useCallback(async () => {
+    const latest = simRef.current.stories[0];
+    if (latest) await publishStory(latest);
+  }, [publishStory, simRef]);
 
-    const noteId = `note_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    const path = `campus_notes/${noteId}`;
-    const actor = getActor();
+  const postLandmarkNote = useCallback(async (note: CampusNoteItem) => {
+    const safeId = note.noteId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
     try {
-      await setDoc(doc(db, 'campus_notes', noteId), {
-        noteId,
+      await backend.setDoc('campus_notes', safeId, {
+        noteId: safeId,
         isPublic: true,
-        authorUid: actor.uid,
-        authorName: actor.name,
-        targetLandmark: targetLandmark.slice(0, 60),
-        message: trimmed.slice(0, 240),
-        createdAt: serverTimestamp(),
+        authorUid: note.authorUid,
+        authorName: note.authorName,
+        targetLandmark: note.targetLandmark,
+        message: note.message,
+        createdAtLabel: note.createdAtLabel,
+        createdMs: Date.now(),
       });
       return true;
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, path);
-      } catch (wrapped) {
-        setStatus((prev) => ({
-          ...prev,
-          syncError: wrapped instanceof Error ? wrapped.message : 'Note failed',
-        }));
-      }
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Note failed',
+      }));
       return false;
     }
   }, []);
 
+  // ---------------------------------------------------------------- players
+
   const publishOrUpdatePlayer = useCallback(
     async (player: HumanPlayerState, includeProfileFields = false) => {
-      const safeId = player.playerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
+      const safeId = player.playerId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
       if (playerWriteInFlightRef.current.has(safeId)) {
         const prevPending = pendingPlayerWriteRef.current.get(safeId);
         pendingPlayerWriteRef.current.set(safeId, {
@@ -1870,207 +986,99 @@ export function useCampusFirebaseSync(
         });
         return;
       }
-
       playerWriteInFlightRef.current.add(safeId);
-      const path = `campus_players/${safeId}`;
-      const actor = getActor();
-      const docRef = doc(db, 'campus_players', safeId);
 
       const clampCoord = (n: number) =>
         Number.isFinite(n) ? Math.round(Math.max(-130, Math.min(130, n)) * 100) / 100 : 0;
-      const clampUnit = (n: number) =>
-        Number.isFinite(n) ? Math.round(Math.max(0, Math.min(1, n)) * 100) / 100 : 0.5;
       const clampNeed = (n: number | undefined, fallback: number) => {
         const val = n ?? fallback;
-        return Number.isFinite(val) ? Math.round(Math.max(0, Math.min(100, val)) * 10) / 10 : fallback;
+        return Number.isFinite(val)
+          ? Math.round(Math.max(0, Math.min(100, val)) * 10) / 10
+          : fallback;
       };
-      const safeFacing = Number.isFinite(player.facing)
-        ? Math.max(-7, Math.min(7, Math.round(player.facing * 100) / 100))
-        : 0;
-      const sessionId = player.isHumanControlled
-        ? clientIdRef.current
-        : (player.activeSessionId || '').slice(0, 64);
-
-      if (player.isHumanControlled) {
-        player.activeSessionId = clientIdRef.current;
-      }
-
       const needs = player.needs || DEFAULT_PLAYER_NEEDS;
 
       const profileFields = {
         name: (player.name.trim() || 'Campus Player').slice(0, 48),
         gender: player.gender,
-        age: Number.isFinite(player.age) ? Math.max(18, Math.min(99, Math.round(player.age))) : 22,
-        birthday: (player.birthday.trim() || 'May 17, 2004').slice(0, 32),
+        age: Math.max(18, Math.min(99, Math.round(player.age))),
+        birthday: (player.birthday || 'May 17, 2004').slice(0, 32),
         orientation: player.orientation,
-        role: (player.role.trim() || 'Campus Student').slice(0, 60),
-        roleNo: (player.roleNo.trim() || 'NTNU-student').slice(0, 60),
-        lifeGoalEn: (player.lifeGoalEn.trim() || 'Explore NTNU Ålesund').slice(0, 120),
-        lifeGoalNo: (player.lifeGoalNo.trim() || 'Utforske NTNU Ålesund').slice(0, 120),
-        jacketColor: (player.appearance.jacketColor || '#2c8e99').slice(0, 16),
-        pantsColor: (player.appearance.pantsColor || '#1e293b').slice(0, 16),
-        hairColor: (player.appearance.hairColor || '#4a3525').slice(0, 16),
-        skinColor: (player.appearance.skinColor || '#f2c9ac').slice(0, 16),
-        accentColor: (player.appearance.accentColor || '#f59e0b').slice(0, 16),
+        role: (player.role || 'Campus Student').slice(0, 60),
+        roleNo: (player.roleNo || 'NTNU-student').slice(0, 60),
+        lifeGoalEn: (player.lifeGoalEn || 'Explore NTNU Ålesund').slice(0, 120),
+        lifeGoalNo: (player.lifeGoalNo || 'Utforske NTNU Ålesund').slice(0, 120),
+        jacketColor: player.appearance.jacketColor,
+        pantsColor: player.appearance.pantsColor,
+        hairColor: player.appearance.hairColor,
+        skinColor: player.appearance.skinColor,
+        accentColor: player.appearance.accentColor,
         fashionStyle: player.appearance.fashionStyle,
         hairStyle: player.appearance.hairStyle,
         hasBackpack: Boolean(player.appearance.hasBackpack),
         hasBeanie: Boolean(player.appearance.hasBeanie),
         hasScarf: Boolean(player.appearance.hasScarf),
         hasSkirt: Boolean(player.appearance.hasSkirt),
-        heightScale: Number.isFinite(player.appearance.heightScale)
-          ? Math.max(0.8, Math.min(1.25, player.appearance.heightScale))
-          : 1.0,
-        extraversion: clampUnit(player.personality.extraversion),
-        conscientiousness: clampUnit(player.personality.conscientiousness),
-        curiosity: clampUnit(player.personality.curiosity),
-        spontaneity: clampUnit(player.personality.spontaneity),
-        dramaProneness: clampUnit(player.personality.dramaProneness),
-        mbti: (player.personality.mbti || personalityToMbti(player.personality)) as MbtiType,
+        heightScale: player.appearance.heightScale,
+        extraversion: player.personality.extraversion,
+        conscientiousness: player.personality.conscientiousness,
+        curiosity: player.personality.curiosity,
+        spontaneity: player.personality.spontaneity,
+        dramaProneness: player.personality.dramaProneness,
+        mbti: player.personality.mbti,
       };
 
-      // Push immediate real-time frame to Firebase RTDB + WebSocket relay
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({
-            type: 'player:upsert',
-            player: {
-              ...player,
-              activeSessionId: sessionId,
-            },
-          }),
-        );
-      }
-      if (rtdb && rtdbActiveRef.current) {
-        try {
-          const rRef = rtdbRef(rtdb, `campus_players_rtdb/${safeId}`);
-          void rtdbSet(rRef, {
-            playerId: safeId,
-            ownerUid: player.ownerUid || actor.uid,
-            isHumanControlled: player.isHumanControlled,
-            x: clampCoord(player.x),
-            z: clampCoord(player.z),
-            facing: safeFacing,
-            jumpY: Math.round((player.jumpY || 0) * 100) / 100,
-            carSpeed: Math.round((player.carSpeed || 0) * 100) / 100,
-            activity: player.activity,
-            activityTargetId: player.activityTargetId || null,
-            godModeActive: Boolean(player.godModeActive),
-            isFlying: Boolean(player.isFlying),
-            mood: player.mood || 'Lykkelig',
-            thoughtNo: (player.thoughtNo || '').slice(0, 120),
-            thoughtEn: (player.thoughtEn || '').slice(0, 120),
-            chatMessage: player.chatMessage || null,
-            chatSentAtMs: player.chatSentAtMs || 0,
-            updatedMs: Date.now(),
-          });
-          if (player.isHumanControlled) {
-            void rtdbOnDisconnect(rRef).update({ isHumanControlled: false, activity: 'npc_takeover' });
-          }
-        } catch {
-          // optional RTDB best-effort
-        }
-      }
+      const runtimeFields = {
+        isPublic: true,
+        isHumanControlled: player.isHumanControlled,
+        activeSessionId: player.isHumanControlled ? clientIdRef.current : '',
+        outfitId: (player.outfitId || '').slice(0, 48),
+        hunger: clampNeed(needs.hunger, 78),
+        energy: clampNeed(needs.energy, 84),
+        caffeine: clampNeed(needs.caffeine, 68),
+        social: clampNeed(needs.social, 74),
+        fun: clampNeed(needs.fun, 80),
+        knowledge: clampNeed(needs.knowledge, 72),
+        nature: clampNeed(needs.nature, 76),
+        mood: player.mood || 'Lykkelig',
+        relationshipStatus: player.relationshipStatus || 'Single',
+        partnerId: (player.partnerId || '').slice(0, 80),
+        partnerName: (player.partnerName || '').slice(0, 48),
+        thoughtNo: (player.thoughtNo || 'Utforsker campus!').slice(0, 120),
+        thoughtEn: (player.thoughtEn || 'Exploring campus!').slice(0, 120),
+        hasConfiguredLooks: Boolean(player.hasConfiguredLooks),
+        hasConfiguredDiary: Boolean(player.hasConfiguredDiary),
+        godModeUnlocked: Boolean(player.godModeUnlocked),
+        godModeActive: Boolean(player.godModeActive),
+        x: clampCoord(player.x),
+        z: clampCoord(player.z),
+        facing: Math.max(-7, Math.min(7, Math.round(player.facing * 100) / 100)),
+        activity: player.activity,
+        activityTargetId: (player.activityTargetId || '').slice(0, 80),
+        chatMessage: (player.chatMessage || '').slice(0, 160),
+        chatSentAtMs: Math.max(0, player.chatSentAtMs || 0),
+        arrivalProgress: Math.max(0, Math.min(1, player.arrivalProgress)),
+      };
 
-      let attemptedCreate = false;
-      const computedMood = player.mood || evaluateMood(player);
       try {
-        let exists = createdPlayerIdsRef.current.has(safeId);
-        if (!exists) {
-          const snap = await getDoc(docRef);
-          exists = snap.exists();
-          if (exists) createdPlayerIdsRef.current.add(safeId);
-        }
-
-        if (!exists) {
-          attemptedCreate = true;
-          await setDoc(docRef, {
+        if (createdPlayerIdsRef.current.has(safeId)) {
+          await backend.updateDoc('campus_players', safeId, {
+            ...runtimeFields,
+            ...(includeProfileFields ? profileFields : {}),
+          });
+        } else {
+          await backend.setDoc('campus_players', safeId, {
             playerId: safeId,
-            isPublic: true,
-            ownerUid: actor.uid,
-            isHumanControlled: player.isHumanControlled,
             ...profileFields,
-            outfitId: (player.outfitId || '').slice(0, 48),
-            activeSessionId: sessionId,
-            hunger: clampNeed(needs.hunger, 78),
-            energy: clampNeed(needs.energy, 84),
-            caffeine: clampNeed(needs.caffeine, 68),
-            social: clampNeed(needs.social, 74),
-            fun: clampNeed(needs.fun, 80),
-            knowledge: clampNeed(needs.knowledge, 72),
-            nature: clampNeed(needs.nature, 76),
-            mood: computedMood,
-            relationshipStatus: player.relationshipStatus || 'Single',
-            partnerId: (player.partnerId || '').slice(0, 80),
-            partnerName: (player.partnerName || '').slice(0, 48),
-            thoughtNo: (player.thoughtNo || 'Utforsker campus!').slice(0, 120),
-            thoughtEn: (player.thoughtEn || 'Exploring campus!').slice(0, 120),
-            hasConfiguredLooks: Boolean(player.hasConfiguredLooks),
-            hasConfiguredDiary: Boolean(player.hasConfiguredDiary),
-            godModeUnlocked: Boolean(player.godModeUnlocked),
-            godModeActive: Boolean(player.godModeActive),
-            x: clampCoord(player.x),
-            z: clampCoord(player.z),
-            facing: safeFacing,
-            activity: player.activity,
-            activityTargetId: (player.activityTargetId || '').slice(0, 80),
-            chatMessage: (player.chatMessage || '').slice(0, 160),
-            chatSentAtMs: Number.isFinite(player.chatSentAtMs) ? Math.max(0, player.chatSentAtMs) : 0,
-            arrivalProgress: clampUnit(player.arrivalProgress),
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+            ...runtimeFields,
           });
           createdPlayerIdsRef.current.add(safeId);
-        } else {
-          await updateDoc(docRef, {
-            isHumanControlled: player.isHumanControlled,
-            ...(includeProfileFields ? profileFields : {}),
-            outfitId: (player.outfitId || '').slice(0, 48),
-            activeSessionId: sessionId,
-            hunger: clampNeed(needs.hunger, 78),
-            energy: clampNeed(needs.energy, 84),
-            caffeine: clampNeed(needs.caffeine, 68),
-            social: clampNeed(needs.social, 74),
-            fun: clampNeed(needs.fun, 80),
-            knowledge: clampNeed(needs.knowledge, 72),
-            nature: clampNeed(needs.nature, 76),
-            mood: computedMood,
-            relationshipStatus: player.relationshipStatus || 'Single',
-            partnerId: (player.partnerId || '').slice(0, 80),
-            partnerName: (player.partnerName || '').slice(0, 48),
-            thoughtNo: (player.thoughtNo || 'Utforsker campus!').slice(0, 120),
-            thoughtEn: (player.thoughtEn || 'Exploring campus!').slice(0, 120),
-            hasConfiguredLooks: Boolean(player.hasConfiguredLooks),
-            hasConfiguredDiary: Boolean(player.hasConfiguredDiary),
-            godModeUnlocked: Boolean(player.godModeUnlocked),
-            godModeActive: Boolean(player.godModeActive),
-            x: clampCoord(player.x),
-            z: clampCoord(player.z),
-            facing: safeFacing,
-            activity: player.activity,
-            activityTargetId: (player.activityTargetId || '').slice(0, 80),
-            chatMessage: (player.chatMessage || '').slice(0, 160),
-            chatSentAtMs: Number.isFinite(player.chatSentAtMs) ? Math.max(0, player.chatSentAtMs) : 0,
-            arrivalProgress: clampUnit(player.arrivalProgress),
-            updatedAt: serverTimestamp(),
-          });
         }
       } catch (err) {
-        if (attemptedCreate) {
-          createdPlayerIdsRef.current.delete(safeId);
-        }
-        try {
-          handleFirestoreError(
-            err,
-            attemptedCreate ? OperationType.CREATE : OperationType.UPDATE,
-            path,
-          );
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Player sync failed',
-          }));
-        }
+        setStatus((prev) => ({
+          ...prev,
+          syncError: err instanceof Error ? err.message : 'Player sync failed',
+        }));
       } finally {
         playerWriteInFlightRef.current.delete(safeId);
         const queued = pendingPlayerWriteRef.current.get(safeId);
@@ -2083,11 +1091,6 @@ export function useCampusFirebaseSync(
     [],
   );
 
-  useEffect(() => {
-    publishPlayerFnRef.current = publishOrUpdatePlayer;
-  }, [publishOrUpdatePlayer]);
-
-  // Smooth 20Hz RTDB / WebSocket movement stream + durable Firestore checkpoints
   const syncLocalPlayerThrottle = useCallback(() => {
     const pid = localPlayerIdRef.current;
     if (!pid) return;
@@ -2095,39 +1098,34 @@ export function useCampusFirebaseSync(
     if (!localPlayer) return;
 
     const now = Date.now();
-    lastPlayerSyncMsRef.current = now;
-
-    if (rtdb && rtdbActiveRef.current && now - lastRtdbPlayerSendMsRef.current >= 55) {
-      lastRtdbPlayerSendMsRef.current = now;
-      const safeId = pid.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-      try {
-        void rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
-          playerId: safeId,
-          ownerUid: localPlayer.ownerUid || getActor().uid,
-          x: Math.round(Math.max(-130, Math.min(130, localPlayer.x)) * 100) / 100,
-          z: Math.round(Math.max(-130, Math.min(130, localPlayer.z)) * 100) / 100,
-          facing: Math.round(localPlayer.facing * 100) / 100,
-          jumpY: Math.round((localPlayer.jumpY || 0) * 100) / 100,
-          carSpeed: Math.round((localPlayer.carSpeed || 0) * 100) / 100,
-          activity: localPlayer.activity,
-          activityTargetId: localPlayer.activityTargetId || null,
-          godModeActive: Boolean(localPlayer.godModeActive),
-          isFlying: Boolean(localPlayer.isFlying),
-          mood: localPlayer.mood || 'Lykkelig',
-          isHumanControlled: localPlayer.isHumanControlled,
-          updatedMs: now,
-        });
-      } catch {
-        // non-fatal
-      }
-    }
-
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && now - lastWsSendMsRef.current >= 45) {
-      lastWsSendMsRef.current = now;
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'player:move',
+    const signature = JSON.stringify({
+      name: localPlayer.name,
+      role: localPlayer.role,
+      outfitId: localPlayer.outfitId,
+      appearance: localPlayer.appearance,
+      personality: localPlayer.personality,
+    });
+    if (
+      now - lastLiveUpsertMsRef.current >= 12_000 ||
+      signature !== lastLiveUpsertSigRef.current
+    ) {
+      const sent = backend.sendPlayerMessage({
+        type: 'player:upsert',
+        player: {
           playerId: pid,
+          activeSessionId: clientIdRef.current,
+          name: localPlayer.name,
+          gender: localPlayer.gender,
+          age: localPlayer.age,
+          birthday: localPlayer.birthday,
+          orientation: localPlayer.orientation,
+          role: localPlayer.role,
+          roleNo: localPlayer.roleNo,
+          lifeGoalEn: localPlayer.lifeGoalEn,
+          lifeGoalNo: localPlayer.lifeGoalNo,
+          mbti: localPlayer.personality.mbti,
+          ownerUid: backend.currentUser?.uid ?? 'guest',
+          isHumanControlled: localPlayer.isHumanControlled,
           x: Math.round(localPlayer.x * 100) / 100,
           z: Math.round(localPlayer.z * 100) / 100,
           facing: Math.round(localPlayer.facing * 100) / 100,
@@ -2136,31 +1134,45 @@ export function useCampusFirebaseSync(
           activity: localPlayer.activity,
           activityTargetId: localPlayer.activityTargetId,
           insideFloor: localPlayer.insideFloor ?? 0,
-          godModeActive: Boolean(localPlayer.godModeActive),
-          isFlying: Boolean(localPlayer.isFlying),
           arrivalProgress: Math.round(localPlayer.arrivalProgress * 100) / 100,
-          isHumanControlled: localPlayer.isHumanControlled,
-        }),
-      );
+          chatMessage: localPlayer.chatMessage,
+          chatSentAtMs: localPlayer.chatSentAtMs,
+          outfitId: localPlayer.outfitId,
+          appearance: localPlayer.appearance,
+          personality: localPlayer.personality,
+          needs: localPlayer.needs,
+        },
+      });
+      if (sent) {
+        lastLiveUpsertMsRef.current = now;
+        lastLiveUpsertSigRef.current = signature;
+      }
     }
 
+    backend.sendPlayerMessage({
+      type: 'player:move',
+      playerId: pid,
+      x: Math.round(localPlayer.x * 100) / 100,
+      z: Math.round(localPlayer.z * 100) / 100,
+      facing: Math.round(localPlayer.facing * 100) / 100,
+      jumpY: Math.round((localPlayer.jumpY || 0) * 100) / 100,
+      carSpeed: Math.round((localPlayer.carSpeed || 0) * 100) / 100,
+      activity: localPlayer.activity,
+      activityTargetId: localPlayer.activityTargetId,
+      insideFloor: localPlayer.insideFloor ?? 0,
+      arrivalProgress: Math.round(localPlayer.arrivalProgress * 100) / 100,
+      isHumanControlled: localPlayer.isHumanControlled,
+    });
+
     const activityChanged = lastSyncedActivityRef.current !== localPlayer.activity;
-    const playerSig = `${Math.round(localPlayer.x * 4)}:${Math.round(localPlayer.z * 4)}:${Math.round(localPlayer.facing * 10)}:${localPlayer.activity}:${localPlayer.activityTargetId || ''}:${localPlayer.insideFloor ?? 0}:${localPlayer.godModeActive ? 1 : 0}`;
-    const stateChanged = playerSig !== lastFirestorePlayerSigRef.current;
-    const activeInterval =
-      rtdbActiveRef.current || wsRef.current?.readyState === WebSocket.OPEN ? 3500 : 850;
-    const elapsedSinceCheckpoint = now - lastFirestorePlayerCheckpointMsRef.current;
-    if (
-      activityChanged ||
-      (stateChanged && elapsedSinceCheckpoint >= activeInterval) ||
-      elapsedSinceCheckpoint >= 15000
-    ) {
+    if (activityChanged || now - lastCheckpointMsRef.current >= 3500) {
       lastSyncedActivityRef.current = localPlayer.activity;
-      lastFirestorePlayerSigRef.current = playerSig;
-      lastFirestorePlayerCheckpointMsRef.current = now;
+      lastCheckpointMsRef.current = now;
       void publishOrUpdatePlayer(localPlayer);
     }
   }, [publishOrUpdatePlayer, simRef]);
+
+  // ------------------------------------------------------------------ chats
 
   const sendCampusChat = useCallback(
     async (
@@ -2170,266 +1182,143 @@ export function useCampusFirebaseSync(
       audioDurationMs?: number,
     ) => {
       const cleanMsg = (message.trim() || 'Voice note 🎤').slice(0, 160);
-      const safePid = player.playerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
+      const safePid = player.playerId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
       const chatId = `chat_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
       sessionChatIdsRef.current.add(chatId);
-      const path = `campus_chats/${chatId}`;
-      const actor = getActor();
       const validAudio =
         typeof audioDataUrl === 'string' &&
         audioDataUrl.startsWith('data:audio/') &&
         audioDataUrl.length <= 65000;
-
-      if (rtdb && rtdbActiveRef.current) {
-        try {
-          void rtdbSet(rtdbRef(rtdb, `campus_chats_rtdb/${chatId}`), {
-            chatId,
-            playerId: safePid,
-            authorUid: actor.uid,
-            senderName: player.name.slice(0, 48),
-            message: cleanMsg,
-            worldX: Math.round(Math.max(-130, Math.min(130, player.x)) * 10) / 10,
-            worldZ: Math.round(Math.max(-130, Math.min(130, player.z)) * 10) / 10,
-            ...(validAudio ? { audioData: audioDataUrl } : {}),
-            ...(validAudio && typeof audioDurationMs === 'number'
-              ? { audioDurationMs: Math.max(0, Math.min(6500, Math.round(audioDurationMs))) }
-              : {}),
-            createdMs: Date.now(),
-          });
-        } catch {
-          // non-fatal
-        }
-      }
-
       try {
-        await setDoc(doc(db, 'campus_chats', chatId), {
+        await backend.setDoc('campus_chats', chatId, {
           chatId,
           isPublic: true,
           playerId: safePid,
-          authorUid: actor.uid,
           senderName: player.name.slice(0, 48),
           message: cleanMsg,
-          worldX: Math.round(Math.max(-130, Math.min(130, player.x)) * 10) / 10,
-          worldZ: Math.round(Math.max(-130, Math.min(130, player.z)) * 10) / 10,
-          ...(validAudio ? { audioData: audioDataUrl } : {}),
-          ...(validAudio && typeof audioDurationMs === 'number'
-            ? { audioDurationMs: Math.max(0, Math.min(6500, Math.round(audioDurationMs))) }
-            : {}),
-          createdAt: serverTimestamp(),
+          audioData: validAudio ? audioDataUrl : null,
+          audioDurationMs: validAudio ? Math.max(0, Math.round(audioDurationMs || 0)) : 0,
+          worldX: Math.round(player.x * 100) / 100,
+          worldZ: Math.round(player.z * 100) / 100,
+          createdMs: Date.now(),
         });
-        void publishOrUpdatePlayer(player);
-        return true;
       } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.CREATE, path);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Chat send failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [publishOrUpdatePlayer],
-  );
-
-  const sendCreatorChat = useCallback(
-    async (
-      message: string,
-      audioDataUrl?: string | null,
-      audioDurationMs?: number,
-    ) => {
-      const cleanMsg = (message.trim() || 'Voice note 🎤').slice(0, 160);
-      if (!cleanMsg && !audioDataUrl) return false;
-      const actor = getActor();
-      const chatId = `chat_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      sessionChatIdsRef.current.add(chatId);
-      const safePid = `creator_${actor.uid}`.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-      const path = `campus_chats/${chatId}`;
-      const validAudio =
-        typeof audioDataUrl === 'string' &&
-        audioDataUrl.startsWith('data:audio/') &&
-        audioDataUrl.length <= 65000;
-      const senderLabel = (actor.uid === 'guest' ? 'Creator Guest' : `${actor.name} (Creator)`).slice(0, 48);
-
-      if (rtdb && rtdbActiveRef.current) {
-        try {
-          void rtdbSet(rtdbRef(rtdb, `campus_chats_rtdb/${chatId}`), {
-            chatId,
-            playerId: safePid,
-            authorUid: actor.uid,
-            senderName: senderLabel,
-            message: cleanMsg,
-            worldX: 0,
-            worldZ: 0,
-            ...(validAudio ? { audioData: audioDataUrl } : {}),
-            ...(validAudio && typeof audioDurationMs === 'number'
-              ? { audioDurationMs: Math.max(0, Math.min(6500, Math.round(audioDurationMs))) }
-              : {}),
-            createdMs: Date.now(),
-          });
-        } catch {
-          // non-fatal
-        }
-      }
-
-      try {
-        await setDoc(doc(db, 'campus_chats', chatId), {
-          chatId,
-          isPublic: true,
-          playerId: safePid,
-          authorUid: actor.uid,
-          senderName: senderLabel,
-          message: cleanMsg,
-          worldX: 0,
-          worldZ: 0,
-          ...(validAudio ? { audioData: audioDataUrl } : {}),
-          ...(validAudio && typeof audioDurationMs === 'number'
-            ? { audioDurationMs: Math.max(0, Math.min(6500, Math.round(audioDurationMs))) }
-            : {}),
-          createdAt: serverTimestamp(),
-        });
-        return true;
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.CREATE, path);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Creator chat failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [],
-  );
-
-  // Friendship & Inbox actions (Signed-in Play Mode)
-  const sendFriendRequest = useCallback(
-    async (target: HumanPlayerState, myPlayer: HumanPlayerState) => {
-      const user = auth.currentUser;
-      if (!user || user.isAnonymous) {
-        setStatus((prev) => ({ ...prev, syncError: 'Sign in with Google or Apple to add friends.' }));
-        return false;
-      }
-      if (!target.ownerUid || target.ownerUid === 'guest' || target.ownerUid === user.uid) {
-        setStatus((prev) => ({ ...prev, syncError: 'Only signed-in players can receive friend requests.' }));
-        return false;
-      }
-
-      const friendshipId = buildFriendshipId(user.uid, target.ownerUid);
-      const path = `campus_friendships/${friendshipId}`;
-      const amFirst = user.uid < target.ownerUid;
-      try {
-        const ref = doc(db, 'campus_friendships', friendshipId);
-        const existingSnap = await getDoc(ref);
-        if (existingSnap.exists()) return true;
-
-        await setDoc(ref, {
-          friendshipId,
-          userAUid: amFirst ? user.uid : target.ownerUid,
-          userBUid: amFirst ? target.ownerUid : user.uid,
-          userAName: (amFirst ? myPlayer.name : target.name).slice(0, 60),
-          userBName: (amFirst ? target.name : myPlayer.name).slice(0, 60),
-          userAPlayerId: (amFirst ? myPlayer.playerId : target.playerId).slice(0, 80),
-          userBPlayerId: (amFirst ? target.playerId : myPlayer.playerId).slice(0, 80),
-          requesterUid: user.uid,
-          status: 'pending',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        return true;
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.CREATE, path);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Friend request failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [],
-  );
-
-  const respondFriendRequest = useCallback(async (friendshipId: string, accept: boolean) => {
-    const safeId = friendshipId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
-    const path = `campus_friendships/${safeId}`;
-    try {
-      if (accept) {
-        await updateDoc(doc(db, 'campus_friendships', safeId), {
-          status: 'accepted',
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await deleteDoc(doc(db, 'campus_friendships', safeId));
-      }
-      return true;
-    } catch (err) {
-      try {
-        handleFirestoreError(err, accept ? OperationType.UPDATE : OperationType.DELETE, path);
-      } catch (wrapped) {
         setStatus((prev) => ({
           ...prev,
-          syncError: wrapped instanceof Error ? wrapped.message : 'Friend response failed',
+          syncError: err instanceof Error ? err.message : 'Chat send failed',
         }));
       }
+    },
+    [],
+  );
+
+  const sendCreatorChat = useCallback(async (authorName: string, message: string, _audioDataUrl?: string | null) => {
+    const cleanMsg = message.trim().slice(0, 160);
+    if (!cleanMsg) return;
+    const chatId = `chat_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    sessionChatIdsRef.current.add(chatId);
+    try {
+      await backend.setDoc('campus_chats', chatId, {
+        chatId,
+        isPublic: true,
+        playerId: 'creator',
+        senderName: authorName.slice(0, 48),
+        message: cleanMsg,
+        audioData: null,
+        audioDurationMs: 0,
+        worldX: 0,
+        worldZ: 0,
+        createdMs: Date.now(),
+      });
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Creator chat failed',
+      }));
+    }
+  }, []);
+
+  // ------------------------------------------------------------ friendships
+
+  const sendFriendRequest = useCallback(
+    async (target: { uid: string; name: string }, me: HumanPlayerState): Promise<boolean> => {
+      const myUid = backend.currentUser?.uid;
+      if (!myUid) {
+        setStatus((prev) => ({ ...prev, syncError: 'Sign in to add friends.' }));
+        return false;
+      }
+      const id = buildFriendshipId(myUid, target.uid);
+      const aFirst = myUid < target.uid;
+      try {
+        await backend.setDoc('campus_friendships', id, {
+          userAUid: aFirst ? myUid : target.uid,
+          userBUid: aFirst ? target.uid : myUid,
+          userAName: aFirst ? me.name : target.name,
+          userBName: aFirst ? target.name : me.name,
+          status: 'pending',
+          requestedBy: myUid,
+        });
+      } catch (err) {
+        setStatus((prev) => ({
+          ...prev,
+          syncError: err instanceof Error ? err.message : 'Friend request failed',
+        }));
+        return false;
+      }
+      return true;
+    },
+    [],
+  );
+
+  const respondFriendRequest = useCallback(async (friendshipId: string, accept: boolean): Promise<boolean> => {
+    try {
+      if (accept) {
+        await backend.updateDoc('campus_friendships', friendshipId, { status: 'accepted' });
+      } else {
+        await backend.deleteDoc('campus_friendships', friendshipId);
+      }
+      return true;
+    } catch {
       return false;
     }
   }, []);
 
-  const removeFriend = useCallback(async (friendshipId: string) => {
-    const safeId = friendshipId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
-    const path = `campus_friendships/${safeId}`;
+  const removeFriend = useCallback(async (friendshipId: string): Promise<boolean> => {
     try {
-      await deleteDoc(doc(db, 'campus_friendships', safeId));
+      await backend.deleteDoc('campus_friendships', friendshipId);
       return true;
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.DELETE, path);
-      } catch (wrapped) {
-        setStatus((prev) => ({
-          ...prev,
-          syncError: wrapped instanceof Error ? wrapped.message : 'Remove friend failed',
-        }));
-      }
+    } catch {
       return false;
     }
   }, []);
 
   const sendInboxMessage = useCallback(
-    async (recipientUid: string, senderName: string, rawMessage: string) => {
-      const user = auth.currentUser;
-      const trimmed = rawMessage.trim().slice(0, 300);
-      if (!user || user.isAnonymous || !trimmed || !recipientUid || recipientUid === 'guest') {
+    async (recipientUid: string, senderName: string, body: string) => {
+      const myUid = backend.currentUser?.uid;
+      if (!myUid) {
+        setStatus((prev) => ({ ...prev, syncError: 'Sign in to send messages.' }));
         return false;
       }
       const messageId = `msg_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      const path = `campus_inbox/${messageId}`;
       try {
-        await setDoc(doc(db, 'campus_inbox', messageId), {
-          messageId,
-          senderUid: user.uid,
-          senderName: senderName.slice(0, 60),
-          recipientUid: recipientUid.slice(0, 128),
-          message: trimmed,
+        await backend.setDoc('campus_inbox', messageId, {
+          senderUid: myUid,
+          senderName: senderName.slice(0, 48),
+          recipientUid,
+          body: body.slice(0, 400),
+          createdAtLabel: new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          createdMs: Date.now(),
           read: false,
-          createdAt: serverTimestamp(),
         });
         return true;
       } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.CREATE, path);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Inbox send failed',
-          }));
-        }
+        setStatus((prev) => ({
+          ...prev,
+          syncError: err instanceof Error ? err.message : 'Message failed',
+        }));
         return false;
       }
     },
@@ -2437,366 +1326,136 @@ export function useCampusFirebaseSync(
   );
 
   const markInboxRead = useCallback(async (messageId: string) => {
-    const safeId = messageId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-    const path = `campus_inbox/${safeId}`;
     try {
-      await updateDoc(doc(db, 'campus_inbox', safeId), { read: true });
+      await backend.updateDoc('campus_inbox', messageId, { read: true });
     } catch {
-      // non-fatal if message already deleted or not recipient
-      void path;
+      // non-fatal
     }
   }, []);
 
-  // Fast MMORPG tick sync loop while playing
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      if (!isPlayingRef.current || !hydratedInitialWorldRef.current) return;
-      void broadcastWorldSnapshot(false);
-    }, 1500);
-    return () => window.clearInterval(interval);
-  }, [broadcastWorldSnapshot]);
+  // ------------------------------------------------------------------ admin
 
-  const syncLatestStory = useCallback(() => {
-    const top = simRef.current.stories[0];
-    if (top && !status.remoteStories.some((r) => r.id === top.id)) {
-      void publishStory({
-        ...top,
-        simTimeLabel: top.simTimeLabel || formatSimTime(simRef.current.simMinuteOfDay),
-      });
-    }
-  }, [publishStory, simRef, status.remoteStories]);
-
-  // Admin Moderation: Move, Delete, Kick, Ban, Promote/Demote Admin
-  const hasAdminRights = () => isAdminUser(auth.currentUser, promotedAdminUidsRef.current);
-
-  const adminDeletePlayer = useCallback(
-    async (playerId: string) => {
-      if (!hasAdminRights()) {
-        setStatus((prev) => ({ ...prev, syncError: 'Verified admin account required.' }));
-        return false;
-      }
-      const safeId = playerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-      try {
-        await deleteDoc(doc(db, 'campus_players', safeId));
-        if (rtdb && rtdbActiveRef.current) {
-          void rtdbRemove(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`));
-        }
-        simRef.current.players = simRef.current.players.filter((p) => p.playerId !== safeId);
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: 'player:removed', playerId: safeId }));
-        }
-        onRemoteUpdateRef.current?.();
-        return true;
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.DELETE, `campus_players/${safeId}`);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Delete player failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [simRef],
-  );
-
-  const adminMovePlayer = useCallback(
-    async (playerId: string, x: number, z: number) => {
-      if (!hasAdminRights()) {
-        setStatus((prev) => ({ ...prev, syncError: 'Verified admin account required.' }));
-        return false;
-      }
-      const safeId = playerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-      const movedLocal = moveWorldEntity(simRef.current, { type: 'player', id: safeId }, x, z, true);
-      const target = simRef.current.players.find((p) => p.playerId === safeId);
-      const finalX = target ? target.x : Math.round(Math.max(-124, Math.min(124, x)) * 10) / 10;
-      const finalZ = target ? target.z : Math.round(Math.max(-124, Math.min(124, z)) * 10) / 10;
-
-      if (rtdb && rtdbActiveRef.current) {
-        try {
-          void rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
-            x: finalX,
-            z: finalZ,
-            updatedMs: Date.now(),
-          });
-        } catch {
-          // non-fatal
-        }
-      }
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({
-            type: 'player:move',
-            playerId: safeId,
-            x: finalX,
-            z: finalZ,
-            facing: target?.facing ?? 0,
-            isHumanControlled: target?.isHumanControlled ?? false,
-          }),
-        );
-      }
-
-      try {
-        await updateDoc(doc(db, 'campus_players', safeId), {
-          x: finalX,
-          z: finalZ,
-          arrivalProgress: 1,
-          activity: target?.isHumanControlled ? 'walking' : 'npc_takeover',
-          updatedAt: serverTimestamp(),
-        });
-        onRemoteUpdateRef.current?.();
-        return movedLocal || true;
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.UPDATE, `campus_players/${safeId}`);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Move player failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [simRef],
-  );
-
-  const adminKickPlayer = useCallback(
-    async (playerId: string, reason = 'Removed from Play Mode by campus administrator.') => {
-      if (!hasAdminRights()) {
-        setStatus((prev) => ({ ...prev, syncError: 'Verified admin account required.' }));
-        return false;
-      }
-      const safeId = playerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-      const actor = auth.currentUser?.email || 'Admin';
-      const nowMs = Date.now();
-      const cleanReason = reason.trim().slice(0, 160) || 'Kicked by admin.';
-
-      if (rtdb && rtdbActiveRef.current) {
-        try {
-          void rtdbSet(rtdbRef(rtdb, `campus_kicks_rtdb/${safeId}`), {
-            playerId: safeId,
-            kickedBy: actor.slice(0, 160),
-            reason: cleanReason,
-            kickedAtMs: nowMs,
-          });
-          void rtdbUpdate(rtdbRef(rtdb, `campus_players_rtdb/${safeId}`), {
-            isHumanControlled: false,
-            activity: 'npc_takeover',
-            updatedMs: nowMs,
-          });
-        } catch {
-          // non-fatal
-        }
-      }
-
-      try {
-        await setDoc(doc(db, 'campus_kicks', safeId), {
-          playerId: safeId,
-          kickedBy: actor.slice(0, 160),
-          reason: cleanReason,
-          kickedAtMs: nowMs,
-          kickedAt: serverTimestamp(),
-        });
-        await updateDoc(doc(db, 'campus_players', safeId), {
-          isHumanControlled: false,
-          activity: 'npc_takeover',
-          kickedAtMs: nowMs,
-          updatedAt: serverTimestamp(),
-        });
-        return true;
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.WRITE, `campus_kicks/${safeId}`);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Kick player failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [],
-  );
-
-  const adminBanAccount = useCallback(
-    async (targetUid: string, email = '', reason = 'Suspended by campus administrator.') => {
-      if (!hasAdminRights()) {
-        setStatus((prev) => ({ ...prev, syncError: 'Verified admin account required.' }));
-        return false;
-      }
-      const cleanUid = targetUid.trim().slice(0, 128);
-      if (!cleanUid || cleanUid === 'guest') {
-        setStatus((prev) => ({ ...prev, syncError: 'Cannot ban anonymous guest UID; kick or delete instead.' }));
-        return false;
-      }
-      if (isRootAdminEmail(email, true)) {
-        setStatus((prev) => ({ ...prev, syncError: 'Cannot ban root administrator.' }));
-        return false;
-      }
-      const cleanReason = reason.trim().slice(0, 160) || 'Suspended by admin.';
-      const actor = (auth.currentUser?.email || auth.currentUser?.uid || 'Admin').slice(0, 160);
-
-      if (rtdb && rtdbActiveRef.current) {
-        try {
-          void rtdbSet(rtdbRef(rtdb, `campus_bans_rtdb/${cleanUid}`), {
-            uid: cleanUid,
-            email: email.slice(0, 160),
-            reason: cleanReason,
-            bannedBy: actor,
-            createdAtMs: Date.now(),
-          });
-        } catch {
-          // non-fatal
-        }
-      }
-
-      try {
-        await setDoc(doc(db, 'campus_bans', cleanUid), {
-          uid: cleanUid,
-          email: email.slice(0, 160),
-          reason: cleanReason,
-          bannedBy: actor,
-          createdAt: serverTimestamp(),
-        });
-        const ownedPlayers = remotePlayersRef.current.filter((p) => p.ownerUid === cleanUid);
-        for (const p of ownedPlayers) {
-          await adminKickPlayer(p.playerId, `Account banned: ${cleanReason}`);
-        }
-        return true;
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.WRITE, `campus_bans/${cleanUid}`);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Ban account failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [adminKickPlayer],
-  );
-
-  const adminUnbanAccount = useCallback(async (targetUid: string) => {
-    if (!hasAdminRights()) return false;
-    const cleanUid = targetUid.trim().slice(0, 128);
-    if (!cleanUid) return false;
-    if (rtdb && rtdbActiveRef.current) {
-      void rtdbRemove(rtdbRef(rtdb, `campus_bans_rtdb/${cleanUid}`));
-    }
+  const adminDeletePlayer = useCallback(async (playerId: string) => {
+    const safeId = playerId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
     try {
-      await deleteDoc(doc(db, 'campus_bans', cleanUid));
+      await backend.deleteDoc('campus_players', safeId);
+      createdPlayerIdsRef.current.delete(safeId);
+      livePlayersRef.current.delete(safeId);
+      backend.sendPlayerMessage({ type: 'player:removed', playerId: safeId });
       return true;
     } catch {
       return false;
     }
   }, []);
 
-  const adminSetRole = useCallback(
-    async (targetUid: string, email = '', grantAdmin = true) => {
-      if (!hasAdminRights()) {
-        setStatus((prev) => ({ ...prev, syncError: 'Verified admin account required.' }));
-        return false;
-      }
-      const cleanUid = targetUid.trim().slice(0, 128);
-      if (!cleanUid || cleanUid === 'guest') {
-        setStatus((prev) => ({ ...prev, syncError: 'Only signed-in accounts can be promoted to admin.' }));
-        return false;
-      }
-      if (!grantAdmin && isRootAdminEmail(email, true)) {
-        setStatus((prev) => ({ ...prev, syncError: 'Cannot demote root administrator.' }));
-        return false;
-      }
-      const actor = (auth.currentUser?.email || auth.currentUser?.uid || 'Admin').slice(0, 160);
+  const adminMovePlayer = useCallback(async (playerId: string, x: number, z: number) => {
+    try {
+      await backend.movePlayer(playerId, x, z);
+      return true;
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Player move failed',
+      }));
+      return false;
+    }
+  }, []);
 
-      if (rtdb && rtdbActiveRef.current) {
-        try {
-          if (grantAdmin) {
-            void rtdbSet(rtdbRef(rtdb, `campus_roles_rtdb/${cleanUid}`), {
-              uid: cleanUid,
-              email: email.slice(0, 160),
-              role: 'admin',
-              grantedBy: actor,
-            });
-          } else {
-            void rtdbRemove(rtdbRef(rtdb, `campus_roles_rtdb/${cleanUid}`));
-          }
-        } catch {
-          // non-fatal
-        }
-      }
+  const adminKickPlayer = useCallback(async (playerId: string, reason: string) => {
+    try {
+      await backend.kickPlayer(playerId, reason.slice(0, 200));
+      return true;
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Kick failed',
+      }));
+      return false;
+    }
+  }, []);
 
-      try {
-        if (grantAdmin) {
-          await setDoc(doc(db, 'campus_roles', cleanUid), {
-            uid: cleanUid,
-            email: email.slice(0, 160),
-            role: 'admin',
-            grantedBy: actor,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await deleteDoc(doc(db, 'campus_roles', cleanUid));
-        }
-        return true;
-      } catch (err) {
-        try {
-          handleFirestoreError(err, grantAdmin ? OperationType.WRITE : OperationType.DELETE, `campus_roles/${cleanUid}`);
-        } catch (wrapped) {
-          setStatus((prev) => ({
-            ...prev,
-            syncError: wrapped instanceof Error ? wrapped.message : 'Role update failed',
-          }));
-        }
-        return false;
-      }
-    },
-    [],
-  );
+  const adminBanAccount = useCallback(async (uid: string, reason: string) => {
+    try {
+      await backend.banUser(uid, reason.slice(0, 200) || 'Campus rules violation');
+      return true;
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Ban failed',
+      }));
+      return false;
+    }
+  }, []);
 
-  const adminPurgeStalePlayers = useCallback(
-    async () => {
-      if (!hasAdminRights()) {
-        setStatus((prev) => ({ ...prev, syncError: 'Verified admin account required.' }));
-        return 0;
-      }
-      const targets = filterGuestPlayersToPurge(
-        remotePlayersRef.current,
-        localPlayerIdRef.current,
-      );
+  const adminUnbanAccount = useCallback(async (uid: string) => {
+    try {
+      await backend.unbanUser(uid);
+      return true;
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Unban failed',
+      }));
+      return false;
+    }
+  }, []);
+
+  const adminSetRole = useCallback(async (uid: string, _email: string, grant: boolean) => {
+    try {
+      await backend.setUserAdmin(uid, grant);
+      return true;
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Role update failed',
+      }));
+      return false;
+    }
+  }, []);
+
+  const adminRunBackup = useCallback(async () => {
+    try {
+      const result = await backend.runBackup();
+      return result;
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Backup failed',
+      }));
+      return { ok: false, file: null };
+    }
+  }, []);
+
+  const adminPurgeStalePlayers = useCallback(async () => {
+    try {
+      const players = await backend.queryDocs({ collection: 'campus_players' });
       let removed = 0;
-      for (const target of targets) {
-        const ok = await adminDeletePlayer(target.playerId);
-        if (ok) removed++;
+      for (const player of players) {
+        const owner = str(player.data.ownerUid);
+        if (!owner || owner === 'guest') {
+          await backend.deleteDoc('campus_players', player.id);
+          removed += 1;
+        }
       }
       return removed;
-    },
-    [adminDeletePlayer],
-  );
+    } catch {
+      return 0;
+    }
+  }, []);
 
   const adminClearAllBuilds = useCallback(async () => {
-    if (!hasAdminRights()) return 0;
-    let cleared = 0;
-    for (const b of status.remoteBuilds) {
-      await deleteBuildItem(b.id);
-      cleared++;
+    try {
+      const builds = await backend.queryDocs({ collection: 'campus_builds' });
+      for (const build of builds) await backend.deleteDoc('campus_builds', build.id);
+      return builds.length;
+    } catch {
+      return 0;
     }
-    return cleared;
-  }, [deleteBuildItem, status.remoteBuilds]);
+  }, []);
 
   const adminDeleteChat = useCallback(async (chatId: string) => {
-    if (!hasAdminRights()) return false;
-    const safeId = chatId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
-    if (rtdb && rtdbActiveRef.current) {
-      void rtdbRemove(rtdbRef(rtdb, `campus_chats_rtdb/${safeId}`));
-    }
     try {
-      await deleteDoc(doc(db, 'campus_chats', safeId));
+      await backend.deleteDoc('campus_chats', chatId);
       return true;
     } catch {
       return false;
@@ -2804,10 +1463,8 @@ export function useCampusFirebaseSync(
   }, []);
 
   const adminDeleteNote = useCallback(async (noteId: string) => {
-    if (!hasAdminRights()) return false;
-    const safeId = noteId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
     try {
-      await deleteDoc(doc(db, 'campus_notes', safeId));
+      await backend.deleteDoc('campus_notes', noteId);
       return true;
     } catch {
       return false;
@@ -2815,15 +1472,166 @@ export function useCampusFirebaseSync(
   }, []);
 
   const adminDeleteStory = useCallback(async (storyId: string) => {
-    if (!hasAdminRights()) return false;
-    const safeId = storyId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
     try {
-      await deleteDoc(doc(db, 'campus_stories', safeId));
+      await backend.deleteDoc('campus_stories', storyId);
       return true;
     } catch {
       return false;
     }
   }, []);
+
+  // ------------------------------------------------------------------- auth
+
+  const signInHost = useCallback(async () => {
+    backend.lastAuthError = null;
+    setStatus((prev) => ({ ...prev, syncError: null }));
+    const started = await backend.startGoogleSignIn();
+    if (!started) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError:
+          'Google sign-in is not configured on this server. Use email and password, or ask the admin to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.',
+      }));
+    }
+  }, []);
+
+  const signInApple = useCallback(async () => {
+    backend.lastAuthError = null;
+    setStatus((prev) => ({ ...prev, syncError: null }));
+    const started = await backend.startAppleSignIn();
+    if (!started) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError:
+          'Apple sign-in is not configured on this server. Use email and password, or ask the admin to set the APPLE_* variables.',
+      }));
+    }
+  }, []);
+
+  const signUpWithPassword = useCallback(
+    async (opts: { username: string; email: string; password: string; displayName?: string }) => {
+      backend.lastAuthError = null;
+      setStatus((prev) => ({ ...prev, syncError: null }));
+      try {
+        return await backend.signUp(opts);
+      } catch (err) {
+        setStatus((prev) => ({
+          ...prev,
+          syncError: err instanceof Error ? err.message : 'Sign-up failed',
+        }));
+        throw err;
+      }
+    },
+    [],
+  );
+
+  const signInWithPassword = useCallback(async (identifier: string, password: string) => {
+    backend.lastAuthError = null;
+    setStatus((prev) => ({ ...prev, syncError: null }));
+    try {
+      return await backend.signIn(identifier, password);
+    } catch (err) {
+      setStatus((prev) => ({
+        ...prev,
+        syncError: err instanceof Error ? err.message : 'Sign-in failed',
+      }));
+      throw err;
+    }
+  }, []);
+
+  const resetPasswordByIdentifier = useCallback(async (identifier: string) => {
+    const result = await backend.requestPasswordReset(identifier);
+    setStatus((prev) => ({ ...prev, authNotice: backend.lastAuthNotice ?? prev.authNotice }));
+    if (result.devLink) {
+      return `Email delivery is not configured on this server. Open this local reset link: ${result.devLink}`;
+    }
+    return result.sent
+      ? 'If that account exists, a password reset link is on its way. Check your inbox and spam folder.'
+      : 'If that account exists, a reset link has been created. Check your inbox; if nothing arrives, ask the administrator to configure email delivery.';
+  }, []);
+
+  const confirmPasswordReset = useCallback(async (token: string, password: string) => {
+    const user = await backend.confirmPasswordReset(token, password);
+    setStatus((prev) => ({
+      ...prev,
+      pendingResetToken: null,
+      authNotice: backend.lastAuthNotice ?? prev.authNotice,
+      syncError: null,
+    }));
+    return user;
+  }, []);
+
+  const clearPendingResetToken = useCallback(() => {
+    backend.clearPendingResetToken();
+    setStatus((prev) => ({ ...prev, pendingResetToken: null }));
+  }, []);
+
+  const clearAuthNotice = useCallback(() => {
+    backend.lastAuthNotice = null;
+    setStatus((prev) => ({ ...prev, authNotice: null }));
+  }, []);
+
+  const resendVerificationEmail = useCallback(async () => {
+    const result = await backend.resendVerification();
+    setStatus((prev) => ({ ...prev, authNotice: backend.lastAuthNotice ?? prev.authNotice }));
+    return Boolean(result.sent || result.devLink || result.alreadyVerified);
+  }, []);
+
+  const refreshAuthUser = useCallback(async () => {
+    const user = await backend.refreshUser();
+    setStatus((prev) => ({
+      ...prev,
+      user,
+      isAdmin: Boolean(user?.isAdmin),
+      authNotice: backend.lastAuthNotice ?? prev.authNotice,
+    }));
+    return Boolean(user?.emailVerified);
+  }, []);
+
+  const signOutHost = useCallback(async () => {
+    await backend.signOut();
+    setStatus((prev) => ({ ...prev, user: null, isAdmin: false }));
+  }, []);
+
+  const clearSyncError = useCallback(() => {
+    backend.lastAuthError = null;
+    setStatus((prev) => ({ ...prev, syncError: null }));
+  }, []);
+
+  const dismissBanNotice = useCallback(() => {
+    setStatus((prev) => ({ ...prev, banNotice: null }));
+  }, []);
+
+  const dismissFriendAlert = useCallback(() => {
+    setStatus((prev) => ({ ...prev, onlineFriendAlert: null }));
+  }, []);
+
+  // Tell the relay when this tab leaves Play Mode so other clients stop
+  // treating the avatar as a live human-controlled player immediately.
+  useEffect(() => {
+    if (!localPlayerId) return;
+    const player = simRef.current.players.find((candidate) => candidate.playerId === localPlayerId);
+    if (player && !player.isHumanControlled) {
+      backend.sendPlayerMessage({ type: 'player:leave', playerId: localPlayerId });
+    }
+  }, [localPlayerId, playModeActive, simRef]);
+
+  useEffect(() => {
+    return () => {
+      const playerId = localPlayerIdRef.current;
+      if (playerId) backend.sendPlayerMessage({ type: 'player:leave', playerId });
+    };
+  }, []);
+
+  // Keep the local player's control flag in sync with Play Mode.
+  useEffect(() => {
+    if (!localPlayerId) return;
+    const player = simRef.current.players.find((p) => p.playerId === localPlayerId);
+    if (!player) return;
+    if (player.isHumanControlled !== playModeActive) {
+      setPlayerHumanControl(simRef.current, localPlayerId, playModeActive);
+    }
+  }, [localPlayerId, playModeActive, simRef]);
 
   return {
     status,
@@ -2865,6 +1673,10 @@ export function useCampusFirebaseSync(
     adminDeleteChat,
     adminDeleteNote,
     adminDeleteStory,
+    adminRunBackup,
+    confirmPasswordReset,
+    clearPendingResetToken,
+    clearAuthNotice,
     resetChatSessionStart,
   };
 }

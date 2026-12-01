@@ -1,0 +1,12 @@
+{
+  "name": "ntnu-campus-nakama-runtime",
+  "private": true,
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "test": "bun run build && bun test runtime.test.mjs"
+  },
+  "devDependencies": {
+    "nakama-runtime": "https://github.com/heroiclabs/nakama-common",
+    "typescript": "5.9.3"
+  }
+}

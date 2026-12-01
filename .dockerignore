@@ -1,0 +1,14 @@
+.git
+.github
+.terraform
+coverage
+dist
+dev-dist
+node_modules
+.env
+.env.*
+*.tfstate
+*.tfstate.*
+data/
+firebase-game/node_modules
+firebase-game/dist

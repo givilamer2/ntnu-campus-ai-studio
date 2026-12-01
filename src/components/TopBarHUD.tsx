@@ -3,12 +3,15 @@ import {
   BookOpen,
   ChevronDown,
   Coffee,
+  Compass,
   Crown,
   Eye,
   EyeOff,
   Gamepad2,
   LogIn,
   LogOut,
+  MousePointer,
+  MousePointerClick,
   Pause,
   Pencil,
   Play,
@@ -20,6 +23,7 @@ import {
   UserCheck,
   Users,
   Utensils,
+  Video,
   Zap,
 } from 'lucide-react';
 import { DEFAULT_PLAYER_NEEDS } from '../sim/campusEngine';
@@ -41,11 +45,16 @@ interface TopBarHUDProps {
   onChangeTimeScale: (scale: number) => void;
   playModeActive: boolean;
   localPlayer: HumanPlayerState | null;
+  firstPersonMode: boolean;
+  pointerCaptureWanted: boolean;
+  pointerLocked: boolean;
   insideBuildingSpec: BuildingInteriorSpec | null;
   socialBadgeCount: number;
   feedbackBanner: string | null;
   onResumePlayOrCreate: () => void;
   onLeaveBodyOrCreator: () => void;
+  onToggleFirstPerson: () => void;
+  onTogglePointerCapture: () => void;
   onEditCharacter: () => void;
   onOpenWardrobe: () => void;
   onOpenFriends: () => void;
@@ -114,11 +123,16 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onChangeTimeScale,
   playModeActive,
   localPlayer,
+  firstPersonMode,
+  pointerCaptureWanted,
+  pointerLocked,
   insideBuildingSpec,
   socialBadgeCount,
   feedbackBanner,
   onResumePlayOrCreate,
   onLeaveBodyOrCreator,
+  onToggleFirstPerson,
+  onTogglePointerCapture,
   onEditCharacter,
   onOpenWardrobe,
   onOpenFriends,
@@ -157,10 +171,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           type="button"
           onClick={onToggleZen}
           aria-label="Show game interface"
-          className="cp-btn-blue flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-display font-bold cursor-pointer whitespace-nowrap"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.ink} ${themeTokens.shadow} ${themeTokens.surfaceHover} text-xs font-extrabold active:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap`}
         >
           <Eye className="w-3.5 h-3.5" />
-          <span>Show HUD [H]</span>
+          <span>UI [H]</span>
         </button>
       </div>
     );
@@ -170,11 +184,11 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   const playerFirstName = localPlayer ? localPlayer.name.split(' ')[0] : '';
   const needs = localPlayer?.needs || DEFAULT_PLAYER_NEEDS;
   const needMeters = [
-    { key: 'hunger', label: 'Hunger', val: needs.hunger, color: '#ff8a1f', icon: Utensils },
+    { key: 'hunger', label: 'Hunger', val: needs.hunger, color: '#f97316', icon: Utensils },
     { key: 'energy', label: 'Energy', val: needs.energy, color: '#22c55e', icon: Zap },
-    { key: 'caffeine', label: 'Coffee', val: needs.caffeine, color: '#facc15', icon: Coffee },
-    { key: 'social', label: 'Social', val: needs.social, color: '#f472b6', icon: Users },
-    { key: 'fun', label: 'Fun', val: needs.fun, color: '#38bdf8', icon: Sparkles },
+    { key: 'caffeine', label: 'Coffee', val: needs.caffeine, color: '#eab308', icon: Coffee },
+    { key: 'social', label: 'Social', val: needs.social, color: '#ec4899', icon: Users },
+    { key: 'fun', label: 'Fun', val: needs.fun, color: '#3b82f6', icon: Sparkles },
   ];
 
   const inSetupCabin =
@@ -184,100 +198,104 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
   return (
     <div className="fixed top-3 left-3 right-3 z-20 pointer-events-none flex items-start justify-between gap-2">
-      {/* TOP-LEFT CLUB PENGUIN STATUS BADGE: Clock + Weather + Speed + Student Needs */}
+      {/* BAR 1 — TOP-LEFT: Day & Time + Weather + Speed + Player Status & Needs + Floor Switcher */}
       <div
         data-testid="top-left-bar"
         ref={weatherRef}
-        className="cp-card relative pointer-events-auto flex flex-col items-start gap-1.5 rounded-3xl px-3 py-2 text-[#072B52] max-w-[49vw]"
+        className={`relative pointer-events-auto flex flex-col items-start gap-1.5 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-2.5 py-1.5 max-w-[48vw]`}
       >
         <div className="flex items-center gap-1.5 flex-wrap">
           <span
             data-testid="hud-day-time"
-            className="font-display font-mono-tabular px-2 py-0.5 rounded-full bg-[#0077DB] text-white border-2 border-[#003E7E] text-[11px] font-bold whitespace-nowrap shadow-[inset_0_1.5px_0_rgba(255,255,255,0.4)]"
+            className={`font-mono-tabular px-1 text-[11px] font-extrabold ${themeTokens.accentPrimaryText} whitespace-nowrap`}
           >
             Day {dayCount} · {simTimeLabel}
           </span>
+
+          <div className={`h-4 w-px ${themeTokens.divider}`} aria-hidden="true" />
 
           <button
             type="button"
             onClick={() => setWeatherMenuOpen((o) => !o)}
             aria-label={`Weather: ${currentWeather.label}. Click to change weather`}
             aria-expanded={weatherMenuOpen}
-            className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-              weatherMenuOpen ? 'cp-btn-blue' : 'cp-btn-ice'
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+              weatherMenuOpen
+                ? themeTokens.accentSecondary
+                : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
             }`}
           >
             <span>{currentWeather.emoji}</span>
             <span className="hidden sm:inline">{currentWeather.label}</span>
             {alesundLiveWeather && alesundTempC !== null && (
-              <span className="font-mono-tabular text-[10px] opacity-90">
+              <span className="font-mono-tabular text-[10px] opacity-85">
                 {Math.round(alesundTempC)}°C
               </span>
             )}
-            <ChevronDown className="w-3 h-3 opacity-80" />
+            <ChevronDown className="w-3 h-3 opacity-75" />
           </button>
 
-          <div
-            role="group"
-            aria-label="Time controls"
-            className="flex items-center gap-0.5 rounded-full bg-[#CBEBFF] border-2 border-[#004A94] p-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => onChangeTimeScale(timeScale === 0 ? 1 : 0)}
-              aria-label={timeScale === 0 ? 'Resume simulation' : 'Pause simulation'}
-              className={`p-1 rounded-full transition-colors cursor-pointer ${
-                timeScale === 0 ? 'cp-btn-red' : 'hover:bg-white/75 text-[#072B52]'
-              }`}
-            >
-              {timeScale === 0 ? (
-                <Play className="w-3 h-3 fill-current" />
-              ) : (
-                <Pause className="w-3 h-3" />
-              )}
-            </button>
-            {[1, 2, 4].map((spd) => (
+          <div className={`h-4 w-px ${themeTokens.divider}`} aria-hidden="true" />
+
+          <div role="group" aria-label="Time controls" className="flex items-center gap-1.5">
+            <div className={`flex items-center gap-0.5 rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} p-0.5`}>
               <button
-                key={spd}
                 type="button"
-                onClick={() => onChangeTimeScale(spd)}
-                aria-label={`Set simulation speed ${spd}x`}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-mono-tabular font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  timeScale === spd
-                    ? 'cp-btn-yellow'
-                    : 'text-[#072B52] hover:bg-white/70'
+                onClick={() => onChangeTimeScale(timeScale === 0 ? 1 : 0)}
+                aria-label={timeScale === 0 ? 'Resume simulation' : 'Pause simulation'}
+                className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                  timeScale === 0 ? themeTokens.accentDanger : themeTokens.surfaceHover
                 }`}
               >
-                {spd}x
+                {timeScale === 0 ? (
+                  <Play className="w-3 h-3 fill-current" />
+                ) : (
+                  <Pause className="w-3 h-3" />
+                )}
               </button>
-            ))}
+              {[1, 2, 4].map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => onChangeTimeScale(spd)}
+                  aria-label={`Set simulation speed ${spd}x`}
+                  className={`px-1.5 py-0.5 rounded-lg text-[10px] font-mono-tabular font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    timeScale === spd
+                      ? themeTokens.accentPrimary
+                      : `border border-transparent ${themeTokens.surfaceHover}`
+                  }`}
+                >
+                  {spd}x
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Play Mode Compact Student Badge, Needs & Indoor Floor Switcher */}
+        {/* Play Mode Compact Status, Needs, Setup Checklist & Indoor Floors */}
         {playModeActive && localPlayer && (
-          <div className="flex items-center gap-2 flex-wrap border-t-2 border-[#004A94]/15 pt-1.5 w-full">
+          <div className="flex items-center gap-2 flex-wrap border-t border-current/10 pt-1 w-full">
             <div className="flex items-center gap-1.5">
               <span
-                className="w-6 h-6 rounded-full border-2 border-[#003E7E] flex items-center justify-center shrink-0 relative overflow-hidden shadow-sm"
+                className="w-5 h-5 rounded-lg border border-black/20 flex items-center justify-center shrink-0 relative overflow-hidden"
                 style={{ backgroundColor: localPlayer.appearance.jacketColor }}
                 aria-hidden="true"
               >
                 <span
-                  className="w-3.5 h-3.5 rounded-full border border-[#003E7E]/50"
+                  className="w-3 h-3 rounded-full border border-black/15"
                   style={{ backgroundColor: localPlayer.appearance.skinColor }}
                 />
               </span>
-              <span className="font-display text-xs font-bold whitespace-nowrap">
+              <span className="text-[11px] font-extrabold whitespace-nowrap">
                 {playerFirstName}
               </span>
               {localPlayer.godModeActive && (
-                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full cp-btn-yellow text-[10px] font-black whitespace-nowrap">
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-amber-500 text-white text-[10px] font-black whitespace-nowrap">
                   <Crown className="w-2.5 h-2.5" />
                   God
                 </span>
               )}
-              <span className={`text-[10px] font-extrabold ${themeTokens.inkMuted} whitespace-nowrap`}>
+              <span className={`text-[10px] font-bold ${themeTokens.inkMuted} whitespace-nowrap`}>
                 {localPlayer.activity === 'inside_building' && insideBuildingSpec
                   ? `${insideBuildingSpec.title} · ${floorCode(localPlayer.insideFloor ?? 0)}`
                   : describePlayerActivity(localPlayer.activity)}
@@ -287,28 +305,28 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             {inSetupCabin ? (
               <div className="flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
                 <span
-                  className={`px-2 py-0.5 rounded-full border-2 ${
+                  className={`px-1.5 py-0.5 rounded-lg border ${
                     localPlayer.hasConfiguredLooks
-                      ? 'bg-emerald-400 text-[#072B52] border-emerald-800'
-                      : 'bg-white border-[#004A94]'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-700'
+                      : `${themeTokens.surfaceAlt} ${themeTokens.border}`
                   }`}
                 >
                   {localPlayer.hasConfiguredLooks ? '✓' : '1.'} Mirror
                 </span>
                 <span
-                  className={`px-2 py-0.5 rounded-full border-2 ${
+                  className={`px-1.5 py-0.5 rounded-lg border ${
                     localPlayer.hasConfiguredDiary
-                      ? 'bg-emerald-400 text-[#072B52] border-emerald-800'
-                      : 'bg-white border-[#004A94]'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-700'
+                      : `${themeTokens.surfaceAlt} ${themeTokens.border}`
                   }`}
                 >
                   {localPlayer.hasConfiguredDiary ? '✓' : '2.'} Diary
                 </span>
                 <span
-                  className={`px-2 py-0.5 rounded-full border-2 ${
+                  className={`px-1.5 py-0.5 rounded-lg border ${
                     localPlayer.hasConfiguredLooks && localPlayer.hasConfiguredDiary
-                      ? 'bg-emerald-500 text-white border-emerald-900'
-                      : 'bg-white/70 border-[#004A94]/50 opacity-70'
+                      ? 'bg-emerald-600 text-white border-emerald-700'
+                      : `${themeTokens.surfaceAlt} ${themeTokens.border} opacity-65`
                   }`}
                 >
                   {localPlayer.hasConfiguredLooks && localPlayer.hasConfiguredDiary
@@ -327,12 +345,12 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       className="flex items-center gap-0.5"
                       title={`${m.label}: ${Math.round(m.val)}%`}
                     >
-                      <Icon className={`w-3 h-3 ${low ? 'text-rose-600' : 'text-[#005BB5]'}`} />
-                      <div className="w-8 h-2 rounded-full bg-[#B5DCFA] border border-[#004A94]/60 overflow-hidden">
+                      <Icon className={`w-2.5 h-2.5 ${low ? 'text-rose-600' : themeTokens.inkMuted}`} />
+                      <div className="w-7 h-1.5 rounded-full bg-black/15 overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all duration-300"
                           style={{
-                            width: `${Math.max(8, Math.min(100, Math.round(m.val)))}%`,
+                            width: `${Math.max(4, Math.min(100, Math.round(m.val)))}%`,
                             backgroundColor: low ? '#ef4444' : m.color,
                           }}
                         />
@@ -357,8 +375,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                         onClick={() => onChangeFloor(f)}
                         aria-label={`Go to floor ${code}`}
                         aria-pressed={active}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold cursor-pointer transition-all ${
-                          active ? 'cp-btn-yellow' : 'cp-btn-ice'
+                        className={`px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold cursor-pointer transition-colors ${
+                          active
+                            ? themeTokens.accentPrimary
+                            : `${themeTokens.surfaceAlt} ${themeTokens.border} ${themeTokens.surfaceHover}`
                         }`}
                       >
                         {code}
@@ -370,7 +390,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                     type="button"
                     onClick={onExitBuilding}
                     aria-label="Exit building outdoors"
-                    className="cp-btn-red flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold cursor-pointer whitespace-nowrap"
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold bg-emerald-600 text-white cursor-pointer whitespace-nowrap hover:bg-emerald-700"
                   >
                     <LogOut className="w-2.5 h-2.5" />
                     <span>Exit</span>
@@ -384,7 +404,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         {feedbackBanner && (
           <div
             role="status"
-            className="text-[11px] font-extrabold text-[#005BB5] bg-[#D9F1FF] border border-[#005BB5]/30 rounded-xl px-2 py-0.5 w-full truncate"
+            className={`text-[10px] font-extrabold ${themeTokens.accentSecondaryText} border-t border-current/10 pt-1 w-full truncate`}
           >
             {feedbackBanner}
           </div>
@@ -394,14 +414,16 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <div
             role="menu"
             aria-label="Choose campus weather"
-            className="cp-card absolute left-0 top-full mt-2 w-52 rounded-3xl p-2 space-y-1 z-30"
+            className={`absolute left-0 top-full mt-1.5 w-48 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} p-1.5 space-y-0.5 z-30`}
           >
             {onToggleAlesundLive && (
               <button
                 type="button"
                 onClick={onToggleAlesundLive}
-                className={`w-full flex items-center justify-between px-3 py-1.5 rounded-2xl text-[11px] font-extrabold transition-all cursor-pointer mb-1 ${
-                  alesundLiveWeather ? 'cp-btn-yellow' : 'cp-btn-ice'
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer mb-1 ${
+                  alesundLiveWeather
+                    ? themeTokens.accentPrimary
+                    : `${themeTokens.surfaceAlt} ${themeTokens.border}`
                 }`}
               >
                 <span className="flex items-center gap-1.5">
@@ -416,7 +438,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               </button>
             )}
             {alesundLiveWeather && alesundCondition && (
-              <div className={`px-2 pb-1 text-[10px] font-extrabold ${themeTokens.inkMuted}`}>
+              <div className={`px-2 pb-1 text-[10px] font-bold ${themeTokens.inkMuted}`}>
                 Ålesund now: {alesundCondition}
               </div>
             )}
@@ -431,8 +453,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   onSelectWeather(w.id);
                   setWeatherMenuOpen(false);
                 }}
-                className={`w-full flex items-center justify-between px-3 py-1.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer ${
-                  weather === w.id ? 'cp-btn-blue' : 'hover:bg-[#D6EEFF] text-[#072B52]'
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  weather === w.id
+                    ? themeTokens.accentSecondary
+                    : `border border-transparent ${themeTokens.surfaceHover}`
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -446,12 +470,12 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         )}
       </div>
 
-      {/* TOP-RIGHT CLUB PENGUIN ACTION BAR (Zero 1st-Person POV buttons!) */}
+      {/* BAR 2 — TOP-RIGHT: Mode & Camera Tools + Global Utilities (Zero Duplicate Buttons) */}
       <div
         data-testid="top-right-bar"
         role="group"
         aria-label="Campus actions and utilities"
-        className="cp-dock-bar pointer-events-auto flex items-center gap-1 flex-wrap justify-end rounded-full px-2 py-1.5 max-w-[56vw]"
+        className={`pointer-events-auto flex items-center gap-0.5 flex-wrap justify-end rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} p-1 max-w-[58vw]`}
       >
         {playModeActive && localPlayer ? (
           <>
@@ -460,7 +484,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               onClick={onEditCharacter}
               aria-label="Edit character"
               title="Edit character"
-              className="cp-btn-ice flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+              className={`flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] font-extrabold border border-transparent ${themeTokens.surfaceHover} cursor-pointer whitespace-nowrap`}
             >
               <Pencil className="w-3 h-3" />
               <span className="hidden xl:inline">Edit</span>
@@ -471,7 +495,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               onClick={onOpenWardrobe}
               aria-label="Open campus outfits"
               title="Campus outfits"
-              className="cp-btn-ice flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+              className={`flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] font-extrabold border border-transparent ${themeTokens.surfaceHover} cursor-pointer whitespace-nowrap`}
             >
               <Shirt className="w-3 h-3" />
               <span className="hidden xl:inline">Outfits</span>
@@ -482,12 +506,12 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               onClick={onOpenFriends}
               aria-label="Open campus friends and inbox"
               title="Friends & inbox"
-              className="cp-btn-ice relative flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+              className={`relative flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] font-extrabold border border-transparent ${themeTokens.surfaceHover} cursor-pointer whitespace-nowrap`}
             >
               <Users className="w-3 h-3" />
               <span className="hidden xl:inline">Friends</span>
               {socialBadgeCount > 0 && (
-                <span className="w-4 h-4 rounded-full bg-[#E02438] text-white text-[9px] font-black flex items-center justify-center border border-white">
+                <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
                   {socialBadgeCount > 9 ? '9+' : socialBadgeCount}
                 </span>
               )}
@@ -495,12 +519,46 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
             <button
               type="button"
+              onClick={onToggleFirstPerson}
+              aria-pressed={firstPersonMode}
+              title="Toggle 1st / 3rd Person View [F5]"
+              className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer whitespace-nowrap transition-colors ${
+                firstPersonMode
+                  ? themeTokens.accentSecondary
+                  : `border border-transparent ${themeTokens.surfaceHover}`
+              }`}
+            >
+              {firstPersonMode ? <Compass className="w-3 h-3" /> : <Video className="w-3 h-3" />}
+              <span>{firstPersonMode ? '3rd [F5]' : '1st [F5]'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onTogglePointerCapture}
+              aria-pressed={pointerCaptureWanted}
+              title="Toggle mouse capture [F1]"
+              className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer whitespace-nowrap transition-colors ${
+                pointerCaptureWanted
+                  ? themeTokens.accentPrimary
+                  : `border border-transparent ${themeTokens.surfaceHover}`
+              }`}
+            >
+              {pointerLocked || pointerCaptureWanted ? (
+                <MousePointerClick className="w-3 h-3" />
+              ) : (
+                <MousePointer className="w-3 h-3" />
+              )}
+              <span>{pointerCaptureWanted ? 'Lock [F1]' : 'Free [F1]'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onLeaveBodyOrCreator}
-              aria-label={localPlayer.godModeActive ? 'Leave mortal body into Free Mode' : 'Switch to Free Mode'}
-              className="cp-btn-red flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-display font-bold cursor-pointer whitespace-nowrap"
+              aria-label={localPlayer.godModeActive ? 'Leave mortal body into Creator Mode' : 'Switch to Creator Mode'}
+              className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer whitespace-nowrap hover:brightness-105 ${themeTokens.accentDanger}`}
             >
               <LogOut className="w-3 h-3" />
-              <span>{localPlayer.godModeActive ? 'Leave Body' : 'Free Mode'}</span>
+              <span>{localPlayer.godModeActive ? 'Leave Body' : 'Creator'}</span>
             </button>
           </>
         ) : (
@@ -510,8 +568,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               onClick={onToggleSearch}
               aria-label="Search people"
               aria-pressed={searchOpen}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                searchOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
+              className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                searchOpen
+                  ? themeTokens.accentPrimary
+                  : `border border-transparent ${themeTokens.surfaceHover}`
               }`}
             >
               <Search className="w-3.5 h-3.5" />
@@ -522,7 +582,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               type="button"
               onClick={onResumePlayOrCreate}
               aria-label={localPlayer ? `Play as ${localPlayer.name}` : 'Enter Play Mode'}
-              className="cp-btn-yellow flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-display font-bold cursor-pointer whitespace-nowrap shrink-0"
+              className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-extrabold ${themeTokens.accentSecondary} hover:brightness-105 cursor-pointer whitespace-nowrap shrink-0`}
             >
               <Gamepad2 className="w-3.5 h-3.5" />
               <span>{localPlayer ? `Play ${playerFirstName}` : 'Play Mode'}</span>
@@ -530,14 +590,18 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           </>
         )}
 
+        <div className={`h-4 w-px ${themeTokens.divider}`} aria-hidden="true" />
+
         <button
           type="button"
           onClick={onToggleStories}
           aria-label="Toggle campus journal and guestbook"
           aria-pressed={storiesOpen}
           title="Campus Journal & Guestbook"
-          className={`flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-            storiesOpen ? 'cp-btn-yellow' : 'cp-btn-ice'
+          className={`flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            storiesOpen
+              ? themeTokens.accentPrimary
+              : `border border-transparent ${themeTokens.surfaceHover}`
           }`}
         >
           <BookOpen className="w-3.5 h-3.5" />
@@ -552,7 +616,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             onClick={onOpenAdminPanel}
             aria-label="Open Admin Control Center"
             title="Admin Control Center"
-            className="cp-btn-yellow flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500 text-white text-[11px] font-extrabold hover:brightness-105 transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
             <Shield className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Admin</span>
@@ -564,10 +628,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             type="button"
             onClick={onOpenAuthModal}
             aria-label={`Account: ${userDisplayName}`}
-            className="cp-btn-ice flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            className={`flex items-center gap-1 px-2 py-1 rounded-xl ${themeTokens.accentSecondary} text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0`}
           >
-            <UserCheck className="w-3 h-3 text-[#0074D9]" />
-            <span className="max-w-[72px] truncate hidden sm:inline">{userDisplayName}</span>
+            <UserCheck className="w-3 h-3" />
+            <span className="max-w-[70px] truncate hidden sm:inline">{userDisplayName}</span>
           </button>
         ) : (
           <button
@@ -575,9 +639,9 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             onClick={onOpenAuthModal}
             aria-label="Sign in or create account"
             title="Sign in or create account"
-            className="cp-btn-ice flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            className={`flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] font-extrabold ${themeTokens.accentSecondaryText} border border-transparent ${themeTokens.surfaceHover} transition-colors cursor-pointer whitespace-nowrap shrink-0`}
           >
-            <LogIn className="w-3.5 h-3.5 text-[#0074D9]" />
+            <LogIn className="w-3.5 h-3.5" />
             <span className="hidden 2xl:inline">Sign In</span>
           </button>
         )}
@@ -587,7 +651,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           onClick={onToggleZen}
           aria-label="Hide HUD"
           title="Hide HUD [H]"
-          className="cp-btn-ice flex items-center justify-center p-1.5 rounded-full cursor-pointer shrink-0"
+          className={`flex items-center gap-1 px-1.5 py-1 rounded-xl text-[11px] font-extrabold ${themeTokens.inkMuted} border border-transparent ${themeTokens.surfaceHover} transition-colors cursor-pointer whitespace-nowrap shrink-0`}
         >
           <EyeOff className="w-3.5 h-3.5" />
         </button>

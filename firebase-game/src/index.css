@@ -1,0 +1,187 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Fredoka', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Nunito', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Fredoka', system-ui, -apple-system, sans-serif;
+  }
+
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #63c5ff;
+    color: #072b52;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Club Penguin Iconic Glossy Blue Bar & Ice Cards (zero backdrop-blur for smooth WebGL) */
+.cp-dock-bar {
+  background: linear-gradient(180deg, #43beff 0%, #0d89ed 48%, #0064c4 100%);
+  border: 3px solid #00356b;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -2px 0 rgba(0, 46, 98, 0.35),
+    0 5px 0 #00356b,
+    0 10px 22px rgba(0, 42, 86, 0.28);
+}
+
+.cp-card {
+  background: linear-gradient(180deg, #ffffff 0%, #eaf7ff 100%);
+  border: 3px solid #003e7e;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.9),
+    0 5px 0 rgba(0, 56, 114, 0.36),
+    0 12px 24px rgba(0, 44, 92, 0.2);
+}
+
+.cp-card-header {
+  background: linear-gradient(180deg, #35b4ff 0%, #0077db 100%);
+  border-bottom: 2.5px solid #003e7e;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45);
+}
+
+.cp-btn-blue {
+  background: linear-gradient(180deg, #40bdff 0%, #0078dc 100%);
+  border: 2px solid #003870;
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    0 2px 0 #003870;
+}
+
+.cp-btn-blue:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.cp-btn-blue:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0.5px 0 #003870;
+}
+
+.cp-btn-yellow {
+  background: linear-gradient(180deg, #ffea66 0%, #ffba08 100%);
+  border: 2px solid #7c4900;
+  color: #072b52;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.7),
+    0 2px 0 #7c4900;
+}
+
+.cp-btn-yellow:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.cp-btn-yellow:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0.5px 0 #7c4900;
+}
+
+.cp-btn-ice {
+  background: linear-gradient(180deg, #ffffff 0%, #d4eeff 100%);
+  border: 2px solid #00478f;
+  color: #072b52;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.85),
+    0 2px 0 #00478f;
+}
+
+.cp-btn-ice:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffffff 0%, #bee5ff 100%);
+}
+
+.cp-btn-ice:active:not(:disabled) {
+  transform: translateY(1.5px);
+}
+
+.cp-btn-red {
+  background: linear-gradient(180deg, #ff707c 0%, #e02438 100%);
+  border: 2px solid #750c17;
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    0 2px 0 #750c17;
+}
+
+.cp-btn-red:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.cp-btn-red:active:not(:disabled) {
+  transform: translateY(1.5px);
+}
+
+/* Right-Click Radial Action Pie Menu Spring Animations */
+@keyframes cp-pie-hub-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.08) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes cp-pie-petal-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--cp-from-x, 0px), var(--cp-from-y, 0px)) scale(0.25);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(0px, 0px) scale(1.09);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(0px, 0px) scale(1);
+  }
+}
+
+.cp-pie-hub-anim {
+  animation: cp-pie-hub-pop 230ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.cp-pie-petal-anim {
+  animation: cp-pie-petal-pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Crisp Club Penguin arctic scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(188, 227, 255, 0.55);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 106, 204, 0.55);
+  border-radius: 999px;
+  border: 1.5px solid #eaf7ff;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 82, 168, 0.8);
+}

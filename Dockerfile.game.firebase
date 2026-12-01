@@ -1,0 +1,15 @@
+FROM oven/bun:1.4.5 AS build
+
+WORKDIR /app
+COPY firebase-game/package.json firebase-game/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY firebase-game/ ./
+ENV VITE_FIREBASE_ONLY=1
+RUN bun run build
+
+FROM nginx:1.27-alpine AS runtime
+
+COPY infra/game/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+
+EXPOSE 80

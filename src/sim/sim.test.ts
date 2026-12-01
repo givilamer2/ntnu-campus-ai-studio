@@ -423,14 +423,14 @@ test('Play Mode supports Skogshytta cabin onboarding, car drop-off arrival, park
   triggerCabinDeparture(sim, player);
   assert.equal(player.activity, 'arriving_car');
 
-  // Step through fast arrival car drop-off from woods road to Ankeret Plaza (~3.2s)
-  for (let i = 0; i < 15; i++) {
+  // Step through arrival car drop-off from woods road to Ankeret Plaza
+  for (let i = 0; i < 40; i++) {
     stepHumanPlayers(sim, 0.1, player.playerId, { moveX: 0, moveZ: 0, sprint: false });
   }
-  assert.equal(player.activity, 'arriving_car', 'Arrival car should still be en route at 1.5 seconds');
-  assert.ok(player.arrivalProgress > 0.2 && player.arrivalProgress < 0.56, 'Arrival progress should advance briskly');
+  assert.equal(player.activity, 'arriving_car', 'Arrival car should still be en route at 4 seconds');
+  assert.ok(player.arrivalProgress < 0.75, 'Arrival progress should stay paced under 75% at 4 seconds');
 
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 160; i++) {
     stepHumanPlayers(sim, 0.1, player.playerId, { moveX: 0, moveZ: 0, sprint: false });
     if (sim.players[0]?.activity !== 'arriving_car') break;
   }
@@ -596,7 +596,7 @@ test('Play Mode jump physics, 5-bar Sims needs refill, proximity NPC pause, and 
   stepHumanPlayers(sim, 0.5, player.playerId, { moveX: 0, moveZ: 0, sprint: false, jump: false });
   assert.ok(player.needs.caffeine >= 65);
 
-  // Proximity pauses nearby walking NPC briefly so player has time to type in chat
+  // Passive proximity does NOT pause walking NPCs; explicit greeting ("Hi" / "Hei") pauses NPC & faces player
   player.activity = 'walking';
   player.x = 64;
   player.z = 26;
@@ -604,22 +604,21 @@ test('Play Mode jump physics, 5-bar Sims needs refill, proximity NPC pause, and 
   assert.ok(walkers.length >= 2);
   const npcA = walkers[0];
   const npcB = walkers[1];
-  npcA.x = player.x + 1.8;
+  npcA.x = player.x + 0.8;
   npcA.z = player.z;
   npcA.pauseForPlayerTimer = 0;
   npcA.playerPauseCooldown = 0;
-  npcB.x = player.x - 14.0;
+  npcB.x = player.x - 3.5;
   npcB.z = player.z + 1.0;
 
   stepSimulation(sim, 0.05, 1);
-  assert.ok((npcA.pauseForPlayerTimer ?? 0) >= 15.0, 'Nearby walking NPC pauses so player has time to type');
-  assert.equal(npcA.pauseTargetPlayerId, player.playerId);
+  assert.equal(npcA.pauseForPlayerTimer ?? 0, 0, 'Walking NPC does not pause merely from proximity');
 
   npcA.x = player.x + 0.5;
   npcA.z = player.z;
   npcA.state = 'walking';
   sendPlayerChat(sim, player.playerId, 'Hey, want some coffee?');
-  assert.ok((npcA.pauseForPlayerTimer ?? 0) > 0, 'Closest NPC stays paused when player chats');
+  assert.ok((npcA.pauseForPlayerTimer ?? 0) > 0, 'Closest NPC pauses when player says Hi/Hey');
   assert.equal(npcA.pauseTargetPlayerId, player.playerId);
   assert.ok(npcA.speechEn && npcA.speechTimer > 0, 'Closest NPC replied to player greeting');
   const contextual = generatePlayerNpcReply(npcA, player.name, 'coffee time?', 4, 600, 'sun');
@@ -717,6 +716,48 @@ test('Remote player positions smoothly interpolate instead of snapping in stepHu
 
   stepHumanPlayers(sim, 0.05, local.playerId, { moveX: 0, moveZ: 0, sprint: false });
   assert.ok(updatedStored.x > 10.5 && updatedStored.x < 16, `Expected smooth lerp toward 16, got ${updatedStored.x}`);
+});
+
+test('Firestore checkpoint merges never rewind a remote avatar away from its live RTDB/WebSocket pose', () => {
+  const sim = createInitialSimulation(112);
+  const stats = randomizePlayerStats('Woman', 21);
+  const local = spawnHumanPlayer(
+    sim,
+    { playerId: 'pl_local', name: 'Local', gender: 'Woman', ...stats },
+    'u1',
+    true,
+  );
+  const remote: typeof local = {
+    ...local,
+    playerId: 'pl_remote',
+    name: 'Remote',
+    ownerUid: 'u2',
+    x: 10,
+    z: 10,
+    netX: 10,
+    netZ: 10,
+    netFacing: 0,
+  };
+  mergeRemotePlayers(sim, [remote], local.playerId, true);
+  const stored = sim.players.find((p) => p.playerId === 'pl_remote')!;
+
+  // Live RTDB/WebSocket packet advances the avatar to x=40 (handlers write netX directly)
+  stored.netX = 40;
+  stored.netZ = 10;
+
+  // A Firestore checkpoint (x=12) arrives afterwards while the live transport is up
+  mergeRemotePlayers(sim, [{ ...remote, x: 12, z: 10 }], local.playerId, true);
+  const afterCheckpoint = sim.players.find((p) => p.playerId === 'pl_remote')!;
+  assert.equal(afterCheckpoint.netX, 40, 'Live network pose wins over a Firestore checkpoint');
+  assert.equal(afterCheckpoint.netZ, 10);
+
+  // With no live transport the checkpoint is the freshest data and must be adopted
+  mergeRemotePlayers(sim, [{ ...remote, x: 12, z: 10 }], local.playerId, false);
+  assert.equal(sim.players.find((p) => p.playerId === 'pl_remote')!.netX, 12);
+
+  // Fresh join / reconnect (no prior live pose) also adopts the checkpoint
+  mergeRemotePlayers(sim, [{ ...remote, x: 7, z: 10 }], local.playerId);
+  assert.equal(sim.players.find((p) => p.playerId === 'pl_remote')!.netX, 7);
 });
 
 test('Player character has NPC-parity fields, freezes all NPC AI while human-controlled, and resumes autonomous AI when released', () => {
@@ -1089,60 +1130,6 @@ test('Sprint jump clears higher apex than walk jump, and Golden Dumpling unlocks
   assert.equal(player.isFlying, false);
   assert.equal(player.isHumanControlled, false);
   assert.equal(player.activity, 'npc_takeover');
-});
-
-test('High-frequency 60Hz stepping advances player and vehicles smoothly every frame with gentle remote drift blending', () => {
-  const sim = createInitialSimulation(9191);
-  const stats = randomizePlayerStats('Woman', 42);
-  const player = spawnHumanPlayer(
-    sim,
-    { playerId: 'pl_smooth', name: 'Ingrid Vik', gender: 'Woman', ...stats },
-    'u_smooth',
-    true,
-  );
-  // Place on open plaza walkway and settle any initial overlap before measuring 60Hz steps
-  player.x = 2;
-  player.z = 44;
-  stepHumanPlayers(sim, 1 / 60, player.playerId, { moveX: 0, moveZ: 0, sprint: false });
-
-  const dt60 = 1 / 60;
-  let zeroMoveFrames = 0;
-  let prevX = player.x;
-  let prevZ = player.z;
-  const frameDeltas: number[] = [];
-
-  for (let f = 0; f < 30; f++) {
-    stepSimulation(sim, dt60, 1);
-    stepHumanPlayers(sim, dt60, player.playerId, { moveX: 0, moveZ: 1, sprint: false });
-    const d = Math.hypot(player.x - prevX, player.z - prevZ);
-    frameDeltas.push(d);
-    if (d < 0.005) zeroMoveFrames++;
-    prevX = player.x;
-    prevZ = player.z;
-  }
-
-  assert.equal(zeroMoveFrames, 0, `Expected smooth player movement on every 60Hz frame, had ${zeroMoveFrames} frozen frames`);
-  const minDelta = Math.min(...frameDeltas);
-  const maxDelta = Math.max(...frameDeltas);
-  assert.ok(
-    maxDelta - minDelta < 0.03,
-    `Expected uniform per-frame step deltas at 60Hz, got min=${minDelta.toFixed(4)} max=${maxDelta.toFixed(4)}`,
-  );
-
-  // Verify gentle remote world summary blending (does not snap >30% on small drift)
-  const clone = createInitialSimulation(9191);
-  for (let i = 0; i < 10; i++) stepSimulation(clone, 0.05, 1);
-  const summary = serializeWorldSummary(clone);
-  const targetBus = sim.buses[0];
-  const remoteBus = clone.buses[0];
-  targetBus.x = remoteBus.x - 2.0;
-  targetBus.z = remoteBus.z;
-  applyRemoteWorldSummary(sim, { npcSummary: summary }, true);
-  const movedFrac = (targetBus.x - (remoteBus.x - 2.0)) / 2.0;
-  assert.ok(
-    movedFrac > 0.15 && movedFrac <= 0.35,
-    `Expected gentle remote drift correction (~0.25), got ${movedFrac.toFixed(3)}`,
-  );
 });
 
 

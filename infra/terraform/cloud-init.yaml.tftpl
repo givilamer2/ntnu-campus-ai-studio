@@ -1,0 +1,43 @@
+#cloud-config
+ssh_pwauth: false
+disable_root: true
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - fail2ban
+  - gnupg
+
+write_files:
+  - path: /etc/ntnu-campus.env
+    owner: root:ubuntu
+    permissions: "0640"
+    content: |
+      GEMINI_API_KEY=
+  - path: /etc/sudoers.d/ntnu-campus-deploy
+    owner: root:root
+    permissions: "0440"
+    content: |
+      ubuntu ALL=(root) NOPASSWD: /usr/bin/tee /etc/ntnu-campus.env
+  - path: /etc/caddy/Caddyfile
+    owner: root:root
+    permissions: "0644"
+    content: |
+      ${domain_name} {
+        reverse_proxy 127.0.0.1:3000
+      }
+
+runcmd:
+  - [install, -m, "0755", -d, /etc/apt/keyrings]
+  - [bash, -lc, "curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc"]
+  - [chmod, a+r, /etc/apt/keyrings/docker.asc]
+  - [bash, -lc, "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\" > /etc/apt/sources.list.d/docker.list"]
+  - [apt-get, update]
+  - [apt-get, install, -y, docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+  - [usermod, -aG, docker, ubuntu]
+  - [systemctl, enable, --now, docker]
+  - [bash, -lc, "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg"]
+  - [bash, -lc, "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list"]
+  - [apt-get, update]
+  - [apt-get, install, -y, caddy]
+  - [systemctl, enable, --now, caddy]

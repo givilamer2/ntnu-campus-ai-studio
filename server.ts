@@ -1,10 +1,22 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { WebSocket, WebSocketServer } from 'ws';
+import { GoogleGenAI, Type } from '@google/genai';
+import { WebSocketServer } from 'ws';
+import { CampusDatabase } from './server/db.ts';
+import { AuthService } from './server/auth.ts';
+import { registerApi } from './server/api.ts';
+import { ChangeFeed } from './server/realtime.ts';
+import { readGoogleConfig, registerGoogleOAuth } from './server/google-oauth.ts';
+import { readAppleConfig, registerAppleOAuth } from './server/apple-oauth.ts';
+import { isMailConfigured, Mailer, readMailConfig } from './server/mailer.ts';
+import { clientAddress, RateLimiter } from './server/rate-limit.ts';
+import { PlayerRelay } from './server/player-relay.ts';
+import { BackupService } from './server/backups.ts';
+import { generateLocalNpcReply } from './server/local-npc.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,45 +26,26 @@ const PORT = IS_PROD
   ? Number(process.env.PORT) || 3000
   : Number(process.env.DEFAULT_APP_PORT) || 3000;
 
-// Free-tier token-conserving Gemini models:
-// Primary: gemini-3.1-flash-lite with ThinkingLevel.MINIMAL (virtually zero thinking tokens!)
-// Secondary: gemini-4-hydrogen with ThinkingLevel.LOW for richer conversations
-const ALLOWED_GEMINI_MODELS = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'] as const;
-type GeminiNpcModelId = (typeof ALLOWED_GEMINI_MODELS)[number];
+const ALLOWED_GEMMA_MODELS = ['gemma-4-26b-a4b-it', 'gemma-4-31b-it'] as const;
+type GemmaModelId = (typeof ALLOWED_GEMMA_MODELS)[number];
 
-const MODEL_ALIASES: Record<string, GeminiNpcModelId> = {
-  'gemini-3.1-flash-lite': 'gemini-3.1-flash-lite',
-  'flash-lite': 'gemini-3.1-flash-lite',
-  'gemma-4-26b-a4b-it': 'gemini-3.1-flash-lite',
-  'gemini-4-hydrogen': 'gemini-4-hydrogen',
-  'hydrogen': 'gemini-4-hydrogen',
-  'gemma-4-31b-it': 'gemini-4-hydrogen',
-};
-
-function resolveGeminiApiKey(): string | null {
+function resolveGemmaApiKey(): string | null {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key || key === 'MY_GEMINI_API_KEY') return null;
   return key;
 }
 
-function resolveGeminiModel(raw: unknown): GeminiNpcModelId {
-  if (typeof raw === 'string' && raw in MODEL_ALIASES) {
-    return MODEL_ALIASES[raw];
+function resolveGemmaModel(raw: unknown): GemmaModelId {
+  if (typeof raw === 'string' && (ALLOWED_GEMMA_MODELS as readonly string[]).includes(raw)) {
+    return raw as GemmaModelId;
   }
-  return 'gemini-3.1-flash-lite';
+  return 'gemma-4-26b-a4b-it';
 }
 
-let cachedGeminiClient: GoogleGenAI | null = null;
-let cachedGeminiKey: string | null = null;
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = resolveGeminiApiKey();
+function getGemmaClient(): GoogleGenAI | null {
+  const apiKey = resolveGemmaApiKey();
   if (!apiKey) return null;
-  if (cachedGeminiClient && cachedGeminiKey === apiKey) {
-    return cachedGeminiClient;
-  }
-  cachedGeminiKey = apiKey;
-  cachedGeminiClient = new GoogleGenAI({
+  return new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
@@ -60,7 +53,6 @@ function getGeminiClient(): GoogleGenAI | null {
       },
     },
   });
-  return cachedGeminiClient;
 }
 
 function cleanStr(val: unknown, maxLen: number, fallback = ''): string {
@@ -72,7 +64,7 @@ function extractGeminiError(err: unknown): { status: number; code: string; messa
   const e = err as { status?: number; code?: string | number; message?: string };
   let status =
     typeof e?.status === 'number' && e.status >= 400 && e.status <= 599 ? e.status : 502;
-  let code = typeof e?.code === 'string' ? e.code : `GEMINI_HTTP_${status}`;
+  let code = typeof e?.code === 'string' ? e.code : `GEMMA_HTTP_${status}`;
   let rawMessage = typeof e?.message === 'string' ? e.message : '';
 
   if (rawMessage.trim().startsWith('{')) {
@@ -99,321 +91,258 @@ function extractGeminiError(err: unknown): { status: number; code: string; messa
     }
   }
 
-  const message = cleanStr(rawMessage, 240, 'Upstream Gemini API request failed.');
+  const message = cleanStr(rawMessage, 240, 'Upstream Gemma 4 API request failed.');
   return { status, code, message };
 }
 
-function getAlternateGeminiModel(model: GeminiNpcModelId): GeminiNpcModelId {
-  return model === 'gemini-3.1-flash-lite' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
+function getAlternateGemmaModel(model: GemmaModelId): GemmaModelId {
+  return model === 'gemma-4-26b-a4b-it' ? 'gemma-4-31b-it' : 'gemma-4-26b-a4b-it';
 }
 
-// Token-saving LRU cache (15 min TTL, 250 max entries) for repeated/common NPC prompts
-interface CachedNpcReply {
-  model: GeminiNpcModelId;
-  result: Record<string, unknown>;
-  expiresAtMs: number;
-}
-const npcReplyCache = new Map<string, CachedNpcReply>();
-const NPC_CACHE_MAX = 400;
-const NPC_CACHE_TTL_MS = 20 * 60 * 1000;
-
-function getCachedReply(key: string): CachedNpcReply | null {
-  const hit = npcReplyCache.get(key);
-  if (!hit) return null;
-  if (Date.now() > hit.expiresAtMs) {
-    npcReplyCache.delete(key);
-    return null;
-  }
-  // Refresh LRU order
-  npcReplyCache.delete(key);
-  npcReplyCache.set(key, hit);
-  return hit;
-}
-
-function setCachedReply(key: string, model: GeminiNpcModelId, result: Record<string, unknown>): void {
-  if (npcReplyCache.size >= NPC_CACHE_MAX) {
-    const oldestKey = npcReplyCache.keys().next().value;
-    if (oldestKey) npcReplyCache.delete(oldestKey);
-  }
-  npcReplyCache.set(key, { model, result, expiresAtMs: Date.now() + NPC_CACHE_TTL_MS });
-}
-
-function buildQuickSuggestions(mbti: string, romanceScore: number): string[] {
-  if (romanceScore >= 45) {
-    return ['Want to grab coffee together?', 'You make campus way brighter 😉'];
-  }
-  if (mbti.startsWith('I')) {
-    return ['Tell me your real dream here', 'Need a quiet break by the fjord?'];
-  }
-  return ['Tell me your backstory!', 'What’s your wildest Ålesund goal?'];
-}
-
-// Per-IP sliding window rate limiter to protect free-tier RPM quota (35 req/min)
-const ipHitLog = new Map<string, number[]>();
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const windowMs = 60_000;
-  const list = (ipHitLog.get(ip) || []).filter((ts) => now - ts < windowMs);
-  if (list.length >= 35) {
-    ipHitLog.set(ip, list);
-    return true;
-  }
-  list.push(now);
-  ipHitLog.set(ip, list);
-  return false;
-}
-
-async function generateNpcJsonWithRetry(
+async function generateGemmaJsonWithRetry(
   ai: GoogleGenAI,
-  primaryModel: GeminiNpcModelId,
-  systemInstruction: string,
+  primaryModel: GemmaModelId,
   contents: string,
   responseSchema: Record<string, unknown>,
-): Promise<{
-  model: GeminiNpcModelId;
-  text: string;
-  promptTokens: number;
-  outputTokens: number;
-}> {
-  const callModel = async (m: GeminiNpcModelId) => {
-    const thinkingLevel =
-      m === 'gemini-3.1-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
+): Promise<{ model: GemmaModelId; text: string }> {
+  try {
     const response = await ai.models.generateContent({
-      model: m,
+      model: primaryModel,
       contents,
       config: {
-        systemInstruction,
-        thinkingConfig: { thinkingLevel },
-        maxOutputTokens: 105,
-        temperature: 0.8,
         responseMimeType: 'application/json',
         responseSchema,
       },
     });
-    const usage = response.usageMetadata;
-    return {
-      model: m,
-      text: response.text || '{}',
-      promptTokens: Number(usage?.promptTokenCount ?? 0),
-      outputTokens: Number(usage?.candidatesTokenCount ?? 0),
-    };
-  };
-
-  try {
-    return await callModel(primaryModel);
+    return { model: primaryModel, text: response.text || '{}' };
   } catch (err) {
     const info = extractGeminiError(err);
     if (info.status === 503 || info.status === 429) {
-      return await callModel(getAlternateGeminiModel(primaryModel));
+      const fallbackModel = getAlternateGemmaModel(primaryModel);
+      const retryResponse = await ai.models.generateContent({
+        model: fallbackModel,
+        contents,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema,
+        },
+      });
+      return { model: fallbackModel, text: retryResponse.text || '{}' };
     }
     throw err;
   }
 }
 
-interface LivePlayerPacket {
-  playerId: string;
-  sessionId?: string;
-  name?: string;
-  gender?: string;
-  age?: number;
-  birthday?: string;
-  orientation?: string;
-  role?: string;
-  roleNo?: string;
-  lifeGoalEn?: string;
-  lifeGoalNo?: string;
-  mbti?: string;
-  ownerUid?: string;
-  isHumanControlled: boolean;
-  x: number;
-  z: number;
-  facing: number;
-  jumpY?: number;
-  carSpeed?: number;
-  activity: string;
-  activityTargetId?: string | null;
-  insideFloor?: number;
-  godModeActive?: boolean;
-  isFlying?: boolean;
-  arrivalProgress?: number;
-  chatMessage?: string | null;
-  chatSentAtMs?: number;
-  outfitId?: string;
-  appearance?: Record<string, unknown>;
-  personality?: Record<string, unknown>;
-  needs?: Record<string, number>;
-  updatedMs: number;
-}
-
-const VALID_ID_RE = /^[a-zA-Z0-9_\-]{1,80}$/;
-const clampCoord = (v: unknown, fallback = 0) =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.max(-135, Math.min(135, v)) : fallback;
-const clampAngle = (v: unknown, fallback = 0) =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.max(-7, Math.min(7, v)) : fallback;
-const clampFloor = (v: unknown, fallback = 0) =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.max(-2, Math.min(4, Math.round(v))) : fallback;
-
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '128kb' }));
+  // Apple posts its OAuth callback as application/x-www-form-urlencoded.
+  app.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
-  const livePlayers = new Map<string, LivePlayerPacket>();
-  const socketToPlayer = new Map<WebSocket, string>();
-  const playerToSocket = new Map<string, WebSocket>();
+  // Local backend: SQLite storage, our own auth, and a realtime change feed.
+  // This replaces Firebase entirely; nothing here talks to Google except the
+  // optional OAuth handlers and NPC dialogue.
+  const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const database = new CampusDatabase(path.join(dataDir, 'campus.sqlite'));
+  const adminEmails = (process.env.ADMIN_EMAILS || 'givilamer2@gmail.com')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const authService = new AuthService(database, adminEmails);
 
-  app.get('/api/health', (_req, res) => {
+  // Migrate moderation written by the old client-only admin panel. Those writes
+  // only created documents; the authoritative users/bans tables are now the
+  // source of truth, so replay them once at startup.
+  for (const role of database.queryDocs('campus_roles')) {
+    if (role.data.role === 'admin' && typeof role.data.uid === 'string') {
+      database.setUserAdmin(role.data.uid, true);
+    }
+  }
+  for (const ban of database.queryDocs('campus_bans')) {
+    if (typeof ban.data.uid === 'string') {
+      database.banUser(
+        ban.data.uid,
+        typeof ban.data.reason === 'string' ? ban.data.reason : 'Campus rules violation',
+        typeof ban.data.bannedBy === 'string' ? ban.data.bannedBy : 'legacy-admin',
+      );
+    }
+  }
+
+  const changeFeed = new ChangeFeed();
+  const limiter = new RateLimiter();
+  const mailer = new Mailer(readMailConfig());
+  const publicOrigin = (
+    process.env.PUBLIC_ORIGIN?.trim() || `http://localhost:${PORT}`
+  ).replace(/\/+$/, '');
+  const exposeDevLinks =
+    !IS_PROD || process.env.ALLOW_DEV_AUTH_LINKS === '1';
+
+  const backupService = new BackupService(database, {
+    dataDir,
+    intervalHours: Number(process.env.BACKUP_INTERVAL_HOURS) || 24,
+    retentionDays: Number(process.env.BACKUP_RETENTION_DAYS) || 7,
+    runOnStart: process.env.BACKUP_RUN_ON_START !== '0',
+  });
+
+  registerApi(app, database, authService, changeFeed, {
+    mailer,
+    publicOrigin,
+    exposeDevLinks,
+    limiter,
+    onBackup: () => backupService.runOnce(),
+    onAdminMovePlayer: (playerId, x, z) => playerRelay?.teleport(playerId, x, z),
+  });
+
+  const googleConfig = readGoogleConfig();
+  const appleConfig = readAppleConfig();
+  if (googleConfig) registerGoogleOAuth(app, authService, googleConfig);
+  if (appleConfig) registerAppleOAuth(app, authService, appleConfig);
+
+  app.get('/api/auth/providers', (_req, res) => {
     res.json({
-      ok: true,
-      transport: 'websocket',
-      livePlayers: livePlayers.size,
-      gemmaConfigured: Boolean(resolveGeminiApiKey()),
-      gemmaModels: ALLOWED_GEMINI_MODELS,
-      defaultGemmaModel: 'gemini-3.1-flash-lite',
+      password: true,
+      google: Boolean(googleConfig),
+      apple: Boolean(appleConfig),
+      emailDelivery: isMailConfigured(mailer.config),
     });
   });
 
-  app.post('/api/npc/converse', async (req, res) => {
-    const ai = getGeminiClient();
-    const model = resolveGeminiModel(req.body?.model);
-    if (!ai) {
-      return res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured on the server.',
-        code: 'MISSING_API_KEY',
-        model,
-      });
-    }
+  let playerRelay: PlayerRelay | null = null;
 
-    const clientIp = String(req.ip || req.socket.remoteAddress || 'local');
-    if (isRateLimited(clientIp)) {
+  app.get('/api/health', (_req, res) => {
+    const gemmaConfigured = Boolean(resolveGemmaApiKey());
+    res.json({
+      ok: true,
+      transport: 'websocket',
+      backend: 'local',
+      livePlayers: playerRelay?.playerCount ?? 0,
+      gemmaConfigured,
+      gemmaModels: ALLOWED_GEMMA_MODELS,
+      defaultGemmaModel: 'gemma-4-26b-a4b-it',
+      // NPC dialogue always works: Gemma when the key is present, local brain otherwise.
+      npcDialogue: true,
+      localNpcFallback: !gemmaConfigured,
+      googleSignIn: Boolean(googleConfig),
+      appleSignIn: Boolean(appleConfig),
+      emailDelivery: isMailConfigured(mailer.config),
+      backups: process.env.BACKUP_DISABLED !== '1',
+    });
+  });
+
+  const npcRule = { name: 'npc-converse', limit: 30, windowMs: 60_000 };
+  app.post('/api/npc/converse', async (req, res) => {
+    const rate = limiter.check(clientAddress(req), npcRule);
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))));
       return res.status(429).json({
-        error: 'Free-tier token guard: slow down slightly (max 35 NPC replies/min).',
-        code: 'RATE_LIMITED',
-        model,
+        error: 'Too many conversations. Take a breath and try again shortly.',
+        code: 'rate-limited',
       });
     }
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const model = resolveGemmaModel(body.model);
     const speaker = (body.speaker && typeof body.speaker === 'object' ? body.speaker : {}) as Record<string, unknown>;
-    const partnerName = cleanStr(body.partnerName, 36, 'Student');
-    const playerMessage = cleanStr(body.playerMessage, 140, 'Hei!');
+    const partnerName = cleanStr(body.partnerName, 60, 'Student');
+    const playerMessage = cleanStr(body.playerMessage, 180, 'Hei!');
     const bystander = (body.bystander && typeof body.bystander === 'object' ? body.bystander : null) as Record<string, unknown> | null;
-    const weather = cleanStr(body.weather, 14, 'sun');
-    const simTimeLabel = cleanStr(body.simTimeLabel, 10, '10:30');
-    const romanceTier = cleanStr(body.romanceTier, 14, 'Stranger');
-    const romanceScore = typeof body.romanceScore === 'number' ? Math.max(0, Math.min(100, Math.round(body.romanceScore))) : 0;
-    const history = Array.isArray(body.history)
-      ? body.history
-          .slice(-2)
-          .map((h) => {
-            if (!h || typeof h !== 'object') return '';
-            const rec = h as Record<string, unknown>;
-            return `${cleanStr(rec.who, 8)}:${cleanStr(rec.text, 55)}`;
-          })
-          .filter(Boolean)
+    const weather = cleanStr(body.weather, 24, 'sun');
+    const simTimeLabel = cleanStr(body.simTimeLabel, 12, '10:30');
+
+    const spName = cleanStr(speaker.name, 60, 'Astrid');
+    const spRole = cleanStr(speaker.role, 60, 'Student');
+    const spMbti = cleanStr(speaker.mbti, 4, 'ENFJ');
+    const spMood = cleanStr(speaker.mood, 24, 'Lykkelig');
+    const spMemories = Array.isArray(speaker.recentMemories)
+      ? speaker.recentMemories.slice(0, 4).map((m) => cleanStr(m, 110)).filter(Boolean)
       : [];
 
-    const spName = cleanStr(speaker.name, 42, 'Astrid');
-    const spRole = cleanStr(speaker.role, 40, 'Student');
-    const spMbti = cleanStr(speaker.mbti, 4, 'ENFJ');
-    const spVoice = cleanStr(speaker.mbtiVoice, 42, 'warm student');
-    const spMood = cleanStr(speaker.mood, 18, 'Lykkelig');
-    const spGoal = cleanStr(speaker.lifeGoalEn, 70, 'Graduate from NTNU Ålesund');
-    const spBackstory = cleanStr(speaker.backstoryEn, 95, 'Studies by Borgundfjorden in Ålesund.');
-    const spQuirk = cleanStr(speaker.quirk, 45, '');
-
-    // Aggressive LRU cache for common greetings & first-turn prompts (0ms, 0 tokens!)
-    const normMsg = playerMessage.toLowerCase().replace(/[^a-z0-9æøå\s]/gi, '').trim();
-    const cacheable = history.length === 0 && !bystander;
-    const cacheKey = `${model}|${spName}|${spMbti}|${romanceTier}|${normMsg}`;
-    if (cacheable) {
-      const hit = getCachedReply(cacheKey);
-      if (hit) {
-        return res.json({
-          model: hit.model,
-          cached: true,
-          usage: { promptTokens: 0, outputTokens: 0 },
-          result: hit.result,
-        });
-      }
+    const ai = getGemmaClient();
+    if (!ai) {
+      const local = generateLocalNpcReply({
+        speakerName: spName,
+        speakerRole: spRole,
+        speakerMood: spMood,
+        partnerName,
+        playerMessage,
+        bystanderName: bystander ? cleanStr(bystander.name, 50) : undefined,
+        weather,
+        simTimeLabel,
+      });
+      return res.json({
+        model,
+        fallback: true,
+        result: local,
+      });
     }
 
-    // Ultra-lean instruction (~32 tokens) + compact JSON keys (no/en/a/r/m) => ~3x faster & 65% less output tokens!
-    const systemInstruction =
-      'NTNU Ålesund NPC chat. Stay strictly in MBTI voice, backstory & goal. Output tiny JSON: no (<=12w casual Norwegian), en (<=12w natural English), a (affinity int -8..12), r (romance int -5..12), m (mood).';
-
-    const promptLines = [
-      `${spName}|${spRole}|${spMbti}(${spVoice})|${spMood}|${romanceTier}(${romanceScore})`,
-      `Goal:${spGoal}|Lore:${spBackstory}${spQuirk ? `|${spQuirk}` : ''}`,
-      `${simTimeLabel} ${weather}${history.length > 0 ? `|Prev:${history.join('/')}` : ''}`,
-      `${partnerName}:"${playerMessage}"`,
-    ];
-
-    const schemaProps: Record<string, unknown> = {
-      no: { type: Type.STRING },
-      en: { type: Type.STRING },
-      a: { type: Type.INTEGER },
-      r: { type: Type.INTEGER },
-      m: {
-        type: Type.STRING,
-        enum: ['Lykkelig', 'Inspirert', 'Stressa', 'Kaffetørst', 'Forelsket', 'Yr', 'Grumpy', 'Koselig'],
-      },
-    };
-    if (bystander) {
-      promptLines.push(`Nearby:${cleanStr(bystander.name, 22)}(${cleanStr(bystander.mbti, 4)}) optional cEn <=8w.`);
-      schemaProps.cEn = { type: Type.STRING };
-    }
+    const prompt = [
+      `Roleplay a grounded live campus conversation at NTNU Ålesund (${simTimeLabel}, weather: ${weather}).`,
+      `You are ${spName} (${spRole}, MBTI ${spMbti}, Mood ${spMood}).`,
+      `Your recent memories: ${spMemories.length > 0 ? spMemories.join(' | ') : 'Just finished morning coffee at Ankeret.'}`,
+      `${partnerName} just said to you: "${playerMessage}"`,
+      bystander
+        ? `Also standing nearby is ${cleanStr(bystander.name, 50)} (${cleanStr(bystander.role, 40)}). Optionally include a short chime-in line from them.`
+        : 'Respond directly in character with natural everyday student Norwegian + matching English translation.',
+    ].join('\n');
 
     try {
-      const { model: activeModel, text, promptTokens, outputTokens } =
-        await generateNpcJsonWithRetry(ai, model, systemInstruction, promptLines.join('\n'), {
-          type: Type.OBJECT,
-          properties: schemaProps,
-          required: ['no', 'en', 'a', 'r'],
-        });
+      const { model: activeModel, text } = await generateGemmaJsonWithRetry(ai, model, prompt, {
+        type: Type.OBJECT,
+        properties: {
+          replyNo: { type: Type.STRING },
+          replyEn: { type: Type.STRING },
+          speakerMood: {
+            type: Type.STRING,
+            enum: ['Lykkelig', 'Inspirert', 'Stressa', 'Kaffetørst', 'Forelsket', 'Yr', 'Grumpy', 'Koselig'],
+          },
+          memoryNote: { type: Type.STRING },
+          chimeInNo: { type: Type.STRING },
+          chimeInEn: { type: Type.STRING },
+          deltaAffinity: { type: Type.INTEGER },
+        },
+        required: ['replyNo', 'replyEn', 'memoryNote', 'deltaAffinity'],
+      });
 
       const parsed = JSON.parse(text || '{}') as Record<string, unknown>;
-      const rawDelta = typeof parsed.a === 'number' && Number.isFinite(parsed.a) ? parsed.a : 5;
-      const rawRom = typeof parsed.r === 'number' && Number.isFinite(parsed.r) ? parsed.r : 0;
-      const replyNo = cleanStr(parsed.no, 110, 'Hei! Hyggelig å prate her på campus!');
-      const replyEn = cleanStr(parsed.en, 110, 'Hey! Nice chatting here on campus!');
-      const chimeEn = cleanStr(parsed.cEn, 75) || undefined;
-
-      const resultPayload = {
-        replyNo,
-        replyEn,
-        speakerMood: cleanStr(parsed.m, 20) || undefined,
-        memoryNote: `${partnerName}: "${playerMessage.slice(0, 36)}"`,
-        chimeInNo: chimeEn,
-        chimeInEn: chimeEn,
-        deltaAffinity: Math.max(-15, Math.min(20, Math.round(rawDelta))),
-        romanceDelta: Math.max(-10, Math.min(18, Math.round(rawRom))),
-        suggestedReplies: buildQuickSuggestions(spMbti, romanceScore + rawRom),
-      };
-
-      if (cacheable) {
-        setCachedReply(cacheKey, activeModel, resultPayload);
-      }
-
+      const rawDelta = typeof parsed.deltaAffinity === 'number' && Number.isFinite(parsed.deltaAffinity) ? parsed.deltaAffinity : 4;
       return res.json({
         model: activeModel,
-        cached: false,
-        usage: { promptTokens, outputTokens },
-        result: resultPayload,
+        fallback: false,
+        result: {
+          replyNo: cleanStr(parsed.replyNo, 95, 'Hei! Hyggelig å prate her på campus!'),
+          replyEn: cleanStr(parsed.replyEn, 95, 'Hey! Nice chatting here on campus!'),
+          speakerMood: cleanStr(parsed.speakerMood, 24) || undefined,
+          memoryNote: cleanStr(parsed.memoryNote, 110, `Chatted with ${partnerName}: "${playerMessage.slice(0, 40)}"`),
+          chimeInNo: cleanStr(parsed.chimeInNo, 85) || undefined,
+          chimeInEn: cleanStr(parsed.chimeInEn, 85) || undefined,
+          deltaAffinity: Math.max(-15, Math.min(20, Math.round(rawDelta))),
+        },
       });
     } catch (err) {
-      const info = extractGeminiError(err);
-      return res.status(info.status).json({
-        error: info.message,
-        code: info.code,
+      // An upstream quota/outage should not break the feature completely.
+      const local = generateLocalNpcReply({
+        speakerName: spName,
+        speakerRole: spRole,
+        speakerMood: spMood,
+        partnerName,
+        playerMessage,
+        bystanderName: bystander ? cleanStr(bystander.name, 50) : undefined,
+        weather,
+        simTimeLabel,
+      });
+      return res.json({
         model,
+        fallback: true,
+        result: local,
+        warning: extractGeminiError(err).message,
       });
     }
   });
 
-  let viteMiddleware: express.RequestHandler | null = null;
-  let viteReadyPromise: Promise<void> | null = null;
-
-  if (IS_PROD) {
+  if (IS_PROD && process.env.SERVE_GAME === '1') {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res, next) => {
@@ -422,287 +351,59 @@ async function startServer() {
       }
       res.sendFile(path.join(distPath, 'index.html'));
     });
-  } else {
-    // HMR is intentionally disabled; serve a lightweight /@vite/client shim so
-    // CSS/React dev modules work cleanly without opening a failing HMR WebSocket.
-    app.get('/@vite/client', (_req, res) => {
-      res.type('application/javascript; charset=utf-8').send(`
-const sheetsMap = new Map();
-export function updateStyle(id, content) {
-  let style = sheetsMap.get(id);
-  if (!style) {
-    style = document.createElement('style');
-    style.setAttribute('type', 'text/css');
-    style.setAttribute('data-vite-dev-id', id);
-    style.textContent = content;
-    document.head.appendChild(style);
-  } else if (style.textContent !== content) {
-    style.textContent = content;
-  }
-  sheetsMap.set(id, style);
-}
-export function removeStyle(id) {
-  const style = sheetsMap.get(id);
-  if (style) {
-    style.remove();
-    sheetsMap.delete(id);
-  }
-}
-export function createHotContext() {
-  return {
-    data: {},
-    accept() {},
-    acceptExports() {},
-    dispose() {},
-    prune() {},
-    decline() {},
-    invalidate() {},
-    on() {},
-    off() {},
-    send() {},
-  };
-}
-export function injectQuery(url, queryToInject) {
-  if (url[0] !== '.' && url[0] !== '/') return url;
-  const pathname = url.replace(/[?#].*$/, '');
-  const { search, hash } = new URL(url, 'http://vite.dev');
-  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
-}
-export class ErrorOverlay extends HTMLElement {}
-`);
+  } else if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
+      appType: 'spa',
     });
-
-    // Mount async readiness gate so HTTP server binds port 3000 immediately
-    viteReadyPromise = import('vite')
-      .then(({ createServer: createViteServer }) =>
-        createViteServer({
-          server: {
-            middlewareMode: true,
-            hmr: false,
-            ws: false,
-          },
-          appType: 'spa',
-        }),
-      )
-      .then((vite) => {
-        viteMiddleware = vite.middlewares;
-      });
-
-    app.use((req, res, next) => {
-      if (viteMiddleware) {
-        return viteMiddleware(req, res, next);
-      }
-      if (!viteReadyPromise) return next();
-      viteReadyPromise
-        .then(() => {
-          if (viteMiddleware) {
-            viteMiddleware(req, res, next);
-          } else {
-            next();
-          }
-        })
-        .catch(next);
-    });
+    app.use(vite.middlewares);
   }
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({
     server,
     path: '/ws',
-    maxPayload: 16 * 1024,
+    maxPayload: 32 * 1024,
   });
 
-  const broadcast = (payload: unknown, exclude?: WebSocket) => {
-    const raw = JSON.stringify(payload);
-    for (const client of wss.clients) {
-      if (client !== exclude && client.readyState === WebSocket.OPEN) {
-        client.send(raw);
-      }
+  // Document change notifications for the browser (replaces Firestore onSnapshot).
+  changeFeed.attach(wss, authService);
+
+  playerRelay = new PlayerRelay(wss, database, authService);
+  playerRelay.attach();
+  playerRelay.start();
+
+  backupService.start();
+
+  const cleanupTimer = setInterval(() => {
+    try {
+      database.purgeExpiredSessions();
+      database.purgeExpiredEmailTokens();
+      database.purgeExpiredOAuthCodes();
+    } catch (err) {
+      console.error('[cleanup] failed:', err);
     }
+  }, 60 * 60 * 1000);
+  cleanupTimer.unref();
+
+  const shutdown = (signal: string) => {
+    console.log(`[server] ${signal}; closing gracefully`);
+    playerRelay?.stop();
+    backupService.stop();
+    clearInterval(cleanupTimer);
+    wss.close();
+    server.close(() => {
+      database.close();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
   };
-
-  // Prune idle stale packets older than 5 minutes
-  setInterval(() => {
-    const cutoff = Date.now() - 5 * 60 * 1000;
-    for (const [pid, pkt] of livePlayers.entries()) {
-      if (pkt.updatedMs < cutoff && !playerToSocket.has(pid)) {
-        livePlayers.delete(pid);
-      }
-    }
-  }, 60000);
-
-  wss.on('connection', (ws) => {
-    // Immediately hydrate newly joined client with current low-latency player positions
-    ws.send(
-      JSON.stringify({
-        type: 'snapshot',
-        players: Array.from(livePlayers.values()),
-        serverTimeMs: Date.now(),
-      }),
-    );
-
-    ws.on('message', (rawBuf) => {
-      let msg: Record<string, unknown>;
-      try {
-        msg = JSON.parse(rawBuf.toString('utf8')) as Record<string, unknown>;
-      } catch {
-        return;
-      }
-      if (!msg || typeof msg.type !== 'string') return;
-
-      if (msg.type === 'ping') {
-        ws.send(JSON.stringify({ type: 'pong', t: Date.now() }));
-        return;
-      }
-
-      if (msg.type === 'player:upsert') {
-        const p = msg.player as Record<string, unknown> | undefined;
-        if (!p || typeof p.playerId !== 'string' || !VALID_ID_RE.test(p.playerId)) return;
-        const playerId = p.playerId;
-
-        const prevPid = socketToPlayer.get(ws);
-        if (prevPid && prevPid !== playerId) {
-          if (playerToSocket.get(prevPid) === ws) {
-            playerToSocket.delete(prevPid);
-          }
-        }
-        socketToPlayer.set(ws, playerId);
-        playerToSocket.set(playerId, ws);
-
-        const packet: LivePlayerPacket = {
-          playerId,
-          sessionId: typeof p.activeSessionId === 'string' ? p.activeSessionId.slice(0, 64) : undefined,
-          name: typeof p.name === 'string' ? p.name.slice(0, 48) : 'Campus Player',
-          gender: typeof p.gender === 'string' ? p.gender.slice(0, 20) : 'Non-binary',
-          age: typeof p.age === 'number' ? Math.max(18, Math.min(99, Math.round(p.age))) : 22,
-          birthday: typeof p.birthday === 'string' ? p.birthday.slice(0, 32) : 'May 17, 2004',
-          orientation: typeof p.orientation === 'string' ? p.orientation.slice(0, 24) : 'Straight',
-          role: typeof p.role === 'string' ? p.role.slice(0, 60) : 'Campus Student',
-          roleNo: typeof p.roleNo === 'string' ? p.roleNo.slice(0, 60) : 'NTNU-student',
-          lifeGoalEn: typeof p.lifeGoalEn === 'string' ? p.lifeGoalEn.slice(0, 120) : 'Explore NTNU Ålesund',
-          lifeGoalNo: typeof p.lifeGoalNo === 'string' ? p.lifeGoalNo.slice(0, 120) : 'Utforske NTNU Ålesund',
-          mbti: typeof p.mbti === 'string' ? p.mbti.slice(0, 4) : undefined,
-          ownerUid: typeof p.ownerUid === 'string' ? p.ownerUid.slice(0, 128) : 'guest',
-          isHumanControlled: Boolean(p.isHumanControlled),
-          x: clampCoord(p.x, 4),
-          z: clampCoord(p.z, 34),
-          facing: clampAngle(p.facing, 0),
-          jumpY: typeof p.jumpY === 'number' && Number.isFinite(p.jumpY) ? Math.max(0, Math.min(36, p.jumpY)) : 0,
-          carSpeed: typeof p.carSpeed === 'number' && Number.isFinite(p.carSpeed) ? Math.max(-20, Math.min(30, p.carSpeed)) : 0,
-          activity: typeof p.activity === 'string' ? p.activity.slice(0, 32) : 'walking',
-          activityTargetId: typeof p.activityTargetId === 'string' ? p.activityTargetId.slice(0, 80) : null,
-          insideFloor: clampFloor(p.insideFloor, 0),
-          godModeActive: Boolean(p.godModeActive),
-          isFlying: Boolean(p.isFlying),
-          arrivalProgress: typeof p.arrivalProgress === 'number' ? Math.max(0, Math.min(1, p.arrivalProgress)) : 1,
-          chatMessage: typeof p.chatMessage === 'string' ? p.chatMessage.slice(0, 160) : null,
-          chatSentAtMs: typeof p.chatSentAtMs === 'number' ? Math.max(0, p.chatSentAtMs) : 0,
-          outfitId: typeof p.outfitId === 'string' ? p.outfitId.slice(0, 48) : undefined,
-          appearance: p.appearance && typeof p.appearance === 'object' ? (p.appearance as Record<string, unknown>) : undefined,
-          personality: p.personality && typeof p.personality === 'object' ? (p.personality as Record<string, unknown>) : undefined,
-          needs: p.needs && typeof p.needs === 'object' ? (p.needs as Record<string, number>) : undefined,
-          updatedMs: Date.now(),
-        };
-        livePlayers.set(playerId, packet);
-        broadcast({ type: 'player:upsert', player: packet }, ws);
-        return;
-      }
-
-      if (msg.type === 'player:move') {
-        const playerId = typeof msg.playerId === 'string' ? msg.playerId : '';
-        if (!VALID_ID_RE.test(playerId)) return;
-
-        // Bind socket ownership if not yet registered
-        if (!socketToPlayer.has(ws)) {
-          socketToPlayer.set(ws, playerId);
-          playerToSocket.set(playerId, ws);
-        }
-        if (socketToPlayer.get(ws) !== playerId) return;
-
-        const existing = livePlayers.get(playerId);
-        const delta: LivePlayerPacket = {
-          ...(existing || {
-            playerId,
-            isHumanControlled: true,
-            activity: 'walking',
-            x: 4,
-            z: 34,
-            facing: 0,
-          }),
-          x: clampCoord(msg.x, existing?.x ?? 4),
-          z: clampCoord(msg.z, existing?.z ?? 34),
-          facing: clampAngle(msg.facing, existing?.facing ?? 0),
-          jumpY: typeof msg.jumpY === 'number' && Number.isFinite(msg.jumpY) ? Math.max(0, Math.min(36, msg.jumpY)) : 0,
-          carSpeed: typeof msg.carSpeed === 'number' && Number.isFinite(msg.carSpeed) ? Math.max(-20, Math.min(30, msg.carSpeed)) : 0,
-          activity: typeof msg.activity === 'string' ? msg.activity.slice(0, 32) : (existing?.activity || 'walking'),
-          activityTargetId:
-            typeof msg.activityTargetId === 'string'
-              ? msg.activityTargetId.slice(0, 80)
-              : msg.activityTargetId === null
-                ? null
-                : existing?.activityTargetId ?? null,
-          insideFloor: typeof msg.insideFloor === 'number' ? clampFloor(msg.insideFloor, 0) : (existing?.insideFloor ?? 0),
-          godModeActive:
-            typeof msg.godModeActive === 'boolean'
-              ? msg.godModeActive
-              : (existing?.godModeActive ?? false),
-          isFlying:
-            typeof msg.isFlying === 'boolean'
-              ? msg.isFlying
-              : (existing?.isFlying ?? false),
-          arrivalProgress:
-            typeof msg.arrivalProgress === 'number'
-              ? Math.max(0, Math.min(1, msg.arrivalProgress))
-              : (existing?.arrivalProgress ?? 1),
-          isHumanControlled:
-            typeof msg.isHumanControlled === 'boolean'
-              ? msg.isHumanControlled
-              : (existing?.isHumanControlled ?? true),
-          updatedMs: Date.now(),
-        };
-        livePlayers.set(playerId, delta);
-        broadcast({ type: 'player:move', delta }, ws);
-        return;
-      }
-
-      if (msg.type === 'player:leave') {
-        const playerId = socketToPlayer.get(ws);
-        if (!playerId) return;
-        const pkt = livePlayers.get(playerId);
-        if (pkt) {
-          pkt.isHumanControlled = false;
-          pkt.updatedMs = Date.now();
-        }
-        if (playerToSocket.get(playerId) === ws) {
-          playerToSocket.delete(playerId);
-        }
-        socketToPlayer.delete(ws);
-        broadcast({ type: 'player:leave', playerId }, ws);
-        return;
-      }
-
-      if (msg.type === 'player:removed') {
-        const targetId = typeof msg.playerId === 'string' ? msg.playerId : '';
-        if (!VALID_ID_RE.test(targetId)) return;
-        livePlayers.delete(targetId);
-        broadcast({ type: 'player:removed', playerId: targetId }, ws);
-      }
-    });
-
-    ws.on('close', () => {
-      const pid = socketToPlayer.get(ws);
-      socketToPlayer.delete(ws);
-      if (pid && playerToSocket.get(pid) === ws) {
-        playerToSocket.delete(pid);
-        const pkt = livePlayers.get(pid);
-        if (pkt) {
-          pkt.isHumanControlled = false;
-          pkt.updatedMs = Date.now();
-        }
-        broadcast({ type: 'player:leave', playerId: pid });
-      }
-    });
-  });
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`NTNU Ålesund Campus Liv server running on http://0.0.0.0:${PORT} (ws:/ws)`);

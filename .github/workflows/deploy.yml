@@ -1,0 +1,585 @@
+name: Deploy to Oracle Cloud
+
+on:
+  push:
+    branches:
+      - t3
+      - main
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      audit_only:
+        description: 'Only run the read-only Always Free audit (skip deploy)'
+        type: boolean
+        default: false
+      backup_only:
+        description: 'Only run the off-site SQLite backup (skip deploy)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+concurrency:
+  group: oracle-production
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: ${{ inputs.audit_only }}
+    runs-on: ubuntu-latest
+    env:
+      OCI_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+      OCI_user_ocid: ${{ vars.OCI_USER_OCID }}
+      OCI_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+      OCI_region: ${{ vars.OCI_REGION }}
+      OCI_COMPARTMENT_OCID: ${{ vars.OCI_COMPARTMENT_OCID }}
+      OCI_NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Authenticate to Google Cloud
+        id: gcp-auth
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Load deployment secrets from Google Secret Manager
+        id: gcp-secrets
+        uses: google-github-actions/get-secretmanager-secrets@v3
+        with:
+          secrets: |-
+            oci_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-oci-private-key
+            deploy_ssh_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-deploy-ssh-key
+            duckdns_token:${{ vars.GCP_PROJECT_ID }}/ntnu-duckdns-token
+
+      - name: Prepare OCI signing key
+        env:
+          OCI_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.oci_private_key }}
+        run: |
+          set -euo pipefail
+          test -n "$OCI_PRIVATE_KEY" || { echo "::error::Could not load OCI_PRIVATE_KEY from Google Secret Manager."; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/oci"
+          printf '%s' "$OCI_PRIVATE_KEY" | openssl rsa -traditional -out "$RUNNER_TEMP/oci/oci_api_key.pem" >/dev/null 2>&1
+          chmod 600 "$RUNNER_TEMP/oci/oci_api_key.pem"
+          echo "OCI_private_key_path=$RUNNER_TEMP/oci/oci_api_key.pem" >> "$GITHUB_ENV"
+
+      - name: Install OCI CLI
+        run: python3 -m pip install --quiet --disable-pip-version-check oci-cli
+
+      - name: Run read-only Always Free audit
+        run: bash infra/audit-free-tier.sh
+
+
+  backup:
+    if: ${{ (inputs.backup_only || github.event_name == 'schedule') && !inputs.audit_only }}
+    runs-on: ubuntu-latest
+    env:
+      OCI_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+      OCI_user_ocid: ${{ vars.OCI_USER_OCID }}
+      OCI_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+      OCI_region: ${{ vars.OCI_REGION }}
+      OCI_COMPARTMENT_OCID: ${{ vars.OCI_COMPARTMENT_OCID }}
+      OCI_NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+      OCI_STATE_BUCKET: ${{ vars.OCI_STATE_BUCKET }}
+      OCI_BACKUP_BUCKET: ${{ vars.OCI_BACKUP_BUCKET }}
+      DOMAIN: ntnucampus.duckdns.org
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Authenticate to Google Cloud
+        id: gcp-auth
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Load deployment secrets from Google Secret Manager
+        id: gcp-secrets
+        uses: google-github-actions/get-secretmanager-secrets@v3
+        with:
+          secrets: |-
+            oci_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-oci-private-key
+            deploy_ssh_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-deploy-ssh-key
+            duckdns_token:${{ vars.GCP_PROJECT_ID }}/ntnu-duckdns-token
+
+      - name: Prepare OCI signing key
+        env:
+          OCI_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.oci_private_key }}
+        run: |
+          set -euo pipefail
+          test -n "$OCI_PRIVATE_KEY" || { echo "::error::Could not load OCI_PRIVATE_KEY from Google Secret Manager."; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/oci"
+          printf '%s' "$OCI_PRIVATE_KEY" | openssl rsa -traditional -out "$RUNNER_TEMP/oci/oci_api_key.pem" >/dev/null 2>&1
+          chmod 600 "$RUNNER_TEMP/oci/oci_api_key.pem"
+          cat > "$RUNNER_TEMP/oci/config" <<CONFIG
+          [DEFAULT]
+          user=$OCI_user_ocid
+          fingerprint=$OCI_fingerprint
+          key_file=$RUNNER_TEMP/oci/oci_api_key.pem
+          tenancy=$OCI_tenancy_ocid
+          region=$OCI_region
+          CONFIG
+          chmod 600 "$RUNNER_TEMP/oci/config"
+          echo "OCI_CLI_CONFIG_FILE=$RUNNER_TEMP/oci/config" >> "$GITHUB_ENV"
+
+      - name: Install OCI CLI
+        run: python3 -m pip install --quiet --disable-pip-version-check oci-cli
+
+      - name: Prepare SSH connection
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.deploy_ssh_private_key }}
+          SSH_HOST_KEY_FINGERPRINT: ${{ secrets.SSH_HOST_KEY_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_PRIVATE_KEY" || { echo "::error::Could not load DEPLOY_SSH_PRIVATE_KEY from Google Secret Manager."; exit 1; }
+          test -n "$SSH_HOST_KEY_FINGERPRINT" || { echo "::error::Set the SSH_HOST_KEY_FINGERPRINT repository secret."; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/ssh/key"
+          chmod 600 "$RUNNER_TEMP/ssh/key"
+          host="$(getent ahostsv4 "$DOMAIN" | awk 'NR == 1 {print $1; exit}')"
+          test -n "$host" || { echo "::error::Could not resolve $DOMAIN."; exit 1; }
+          echo "VM_HOST=$host" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 30); do
+            if ssh-keyscan -T 5 -t ed25519 "$host" > "$RUNNER_TEMP/ssh/known_hosts" 2>/dev/null && [ -s "$RUNNER_TEMP/ssh/known_hosts" ]; then
+              break
+            fi
+            sleep 5
+          done
+          actual="$(ssh-keygen -lf "$RUNNER_TEMP/ssh/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          if ! grep -Fxq "$SSH_HOST_KEY_FINGERPRINT" <<< "$actual"; then
+            echo "::error::The VM SSH host fingerprint does not match SSH_HOST_KEY_FINGERPRINT."
+            exit 1
+          fi
+
+      - name: Create database backup on the VM
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          remote="/data/backups/campus-backup-${stamp}.sqlite"
+          ssh_opts=(-i "$RUNNER_TEMP/ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          ssh "${ssh_opts[@]}" "ubuntu@$VM_HOST" \
+            "docker exec ntnu-campus-api bun run /app/server/backup-cli.ts --db /data/campus.sqlite --out '$remote' && docker cp ntnu-campus-api:'$remote' /tmp/campus-backup.sqlite"
+          scp "${ssh_opts[@]}" "ubuntu@$VM_HOST:/tmp/campus-backup.sqlite" "$RUNNER_TEMP/campus-backup.sqlite"
+          ls -lh "$RUNNER_TEMP/campus-backup.sqlite"
+          echo "BACKUP_STAMP=$stamp" >> "$GITHUB_ENV"
+
+      - name: Upload backup to OCI Object Storage
+        run: |
+          set -euo pipefail
+          bucket="${OCI_BACKUP_BUCKET:-$OCI_STATE_BUCKET}"
+          test -n "$bucket" || { echo "::error::Set OCI_BACKUP_BUCKET or OCI_STATE_BUCKET."; exit 1; }
+          object="ntnu-campus-backups/campus-${BACKUP_STAMP}.sqlite"
+          oci os object put \
+            --bucket-name "$bucket" \
+            --file "$RUNNER_TEMP/campus-backup.sqlite" \
+            --name "$object" \
+            --force
+          echo "Uploaded backup to oci://$bucket/$object"
+
+  deploy:
+    if: ${{ !inputs.audit_only && !inputs.backup_only && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      OCI_STATE_BUCKET: ${{ vars.OCI_STATE_BUCKET }}
+      OCI_NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+      OCI_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+      OCI_user_ocid: ${{ vars.OCI_USER_OCID }}
+      OCI_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+      OCI_region: ${{ vars.OCI_REGION }}
+      OCI_auth: APIKey
+      TF_VAR_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ vars.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+      TF_VAR_region: ${{ vars.OCI_REGION }}
+      TF_VAR_compartment_ocid: ${{ vars.OCI_COMPARTMENT_OCID }}
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      TF_VAR_ssh_allowed_cidr: ${{ vars.SSH_ALLOWED_CIDR }}
+      TF_VAR_duckdns_domain: ntnucampus
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Authenticate to Google Cloud
+        id: gcp-auth
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Load deployment secrets from Google Secret Manager
+        id: gcp-secrets
+        uses: google-github-actions/get-secretmanager-secrets@v3
+        with:
+          secrets: |-
+            oci_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-oci-private-key
+            deploy_ssh_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-deploy-ssh-key
+            duckdns_token:${{ vars.GCP_PROJECT_ID }}/ntnu-duckdns-token
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Set up Node for server tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Nakama runtime dependencies
+        run: bun install --cwd infra/nakama --frozen-lockfile
+
+      - name: Type-check
+        run: bun run lint
+
+      - name: Test Nakama runtime
+        run: bun run --cwd infra/nakama test
+
+      - name: Test simulation and server
+        run: bun run test
+
+      - name: Verify production build
+        run: bun run build
+
+      - name: Validate deployment prerequisites
+        env:
+          DUCKDNS_TOKEN: ${{ steps.gcp-secrets.outputs.duckdns_token }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.deploy_ssh_private_key }}
+          OCI_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.oci_private_key }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "$OCI_STATE_BUCKET" ]; then
+            echo "::error::Set the OCI_STATE_BUCKET repository variable."
+            missing=1
+          fi
+          if [ -z "$OCI_NAMESPACE" ]; then
+            echo "::error::Set the OCI_NAMESPACE repository variable."
+            missing=1
+          fi
+          if [ -z "$OCI_PRIVATE_KEY" ]; then
+            echo "::error::Could not load OCI_PRIVATE_KEY from Google Secret Manager."
+            missing=1
+          elif ! install -m 700 -d "$RUNNER_TEMP/oci" \
+            || ! printf '%s' "$OCI_PRIVATE_KEY" | openssl rsa -check -noout >/dev/null 2>&1 \
+            || ! printf '%s' "$OCI_PRIVATE_KEY" |
+              openssl rsa -traditional -out "$RUNNER_TEMP/oci/oci_api_key.pem" >/dev/null 2>&1; then
+            echo "::error::The OCI_PRIVATE_KEY Secret Manager value must be an unencrypted RSA PEM private key."
+            missing=1
+          else
+            chmod 600 "$RUNNER_TEMP/oci/oci_api_key.pem"
+            if ! head -n 1 "$RUNNER_TEMP/oci/oci_api_key.pem" | grep -Fxq -- "-----BEGIN RSA PRIVATE KEY-----"; then
+              echo "::error::OCI_PRIVATE_KEY could not be normalized to PKCS#1 PEM."
+              missing=1
+            fi
+            echo "OCI_private_key_path=$RUNNER_TEMP/oci/oci_api_key.pem" >> "$GITHUB_ENV"
+            echo "TF_VAR_private_key_path=$RUNNER_TEMP/oci/oci_api_key.pem" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$DUCKDNS_TOKEN" ]; then
+            echo "::error::Could not load DUCKDNS_TOKEN from Google Secret Manager."
+            missing=1
+          fi
+          if [ -z "$DEPLOY_SSH_PRIVATE_KEY" ]; then
+            echo "::error::Could not load DEPLOY_SSH_PRIVATE_KEY from Google Secret Manager."
+            missing=1
+          fi
+          exit "$missing"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build API and select game image
+        id: images
+        run: |
+          set -euo pipefail
+          image_base="ghcr.io/${GITHUB_REPOSITORY,,}"
+          api_ref="${image_base}:${GITHUB_SHA}-api"
+          backend="$(jq -r '.backend // empty' config/game-backend.json)"
+          if [ "$backend" != "custom" ] && [ "$backend" != "firebase" ]; then
+            echo "::error::config/game-backend.json backend must be 'custom' or 'firebase'."
+            exit 1
+          fi
+
+          docker buildx build \
+            --platform linux/arm64 \
+            --file Dockerfile.api \
+            --cache-from type=gha,scope=api \
+            --cache-to type=gha,mode=max,scope=api \
+            --tag "$api_ref" \
+            --push .
+
+          if [ "$backend" = "custom" ]; then
+            game_ref="${image_base}:${GITHUB_SHA}-game"
+            docker buildx build \
+              --platform linux/arm64 \
+              --file Dockerfile.game \
+              --cache-from type=gha,scope=game \
+              --cache-to type=gha,mode=max,scope=game \
+              --tag "$game_ref" \
+              --push .
+          else
+            game_ref="$(jq -r '.firebaseImage // empty' config/game-backend.json)"
+            if [ -n "$game_ref" ]; then
+              if [[ ! "$game_ref" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+:[a-f0-9]{40}-game$ ]]; then
+                echo "::error::firebaseImage must be an immutable ghcr.io/owner/repository:<full-commit-sha>-game image when set."
+                exit 1
+              fi
+              echo "Using prebuilt Firebase game image: $game_ref"
+            else
+              game_ref="${image_base}:${GITHUB_SHA}-game"
+              docker buildx build \
+                --platform linux/arm64 \
+                --file Dockerfile.game.firebase \
+                --cache-from type=gha,scope=firebase-game \
+                --cache-to type=gha,mode=max,scope=firebase-game \
+                --tag "$game_ref" \
+                --push .
+            fi
+          fi
+
+          echo "api_ref=$api_ref" >> "$GITHUB_OUTPUT"
+          echo "game_ref=$game_ref" >> "$GITHUB_OUTPUT"
+          echo "game_backend=$backend" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Initialize Terraform
+        working-directory: infra/terraform
+        run: |
+          set -euo pipefail
+          test -n "$OCI_STATE_BUCKET" || { echo "::error::Set the OCI_STATE_BUCKET repository variable."; exit 1; }
+          test -n "$OCI_NAMESPACE" || { echo "::error::Set the OCI_NAMESPACE repository variable."; exit 1; }
+          test -s "$OCI_private_key_path" || { echo "::error::OCI API signing key file was not prepared."; exit 1; }
+          terraform init -input=false \
+            -backend-config="bucket=$OCI_STATE_BUCKET" \
+            -backend-config="namespace=$OCI_NAMESPACE" \
+            -backend-config="key=ntnu-campus/prod/terraform.tfstate"
+
+      - name: Apply infrastructure
+        id: infrastructure
+        working-directory: infra/terraform
+        run: |
+          terraform apply -input=false -auto-approve -lock-timeout=5m
+          echo "public_ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
+          echo "duckdns_domain=$(terraform output -raw duckdns_domain)" >> "$GITHUB_OUTPUT"
+
+      - name: Update DuckDNS record
+        env:
+          DUCKDNS_DOMAIN: ${{ steps.infrastructure.outputs.duckdns_domain }}
+          DUCKDNS_TOKEN: ${{ steps.gcp-secrets.outputs.duckdns_token }}
+          PUBLIC_IP: ${{ steps.infrastructure.outputs.public_ip }}
+        run: |
+          set -euo pipefail
+          test -n "$DUCKDNS_TOKEN"
+          response="$(curl --fail --silent --show-error --get \
+            --data-urlencode "domains=$DUCKDNS_DOMAIN" \
+            --data-urlencode "token=$DUCKDNS_TOKEN" \
+            --data-urlencode "ip=$PUBLIC_IP" \
+            https://www.duckdns.org/update)"
+          if [ "$response" != "OK" ]; then
+            echo "::error::DuckDNS did not accept the DNS update."
+            exit 1
+          fi
+
+      - name: Deploy to Oracle VM
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.deploy_ssh_private_key }}
+          SSH_HOST_KEY_FINGERPRINT: ${{ secrets.SSH_HOST_KEY_FINGERPRINT }}
+          GHCR_USERNAME: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          APPLE_CLIENT_ID: ${{ secrets.APPLE_CLIENT_ID }}
+          APPLE_CLIENT_SECRET: ${{ secrets.APPLE_CLIENT_SECRET }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          SMTP_URL: ${{ secrets.SMTP_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          ADMIN_EMAILS: ${{ vars.ADMIN_EMAILS }}
+          MONITOR_EMAIL: givilamer2@gmail.com
+          MONITOR_PASSWORD: ${{ secrets.MONITOR_PASSWORD }}
+          VM_HOST: ${{ steps.infrastructure.outputs.public_ip }}
+          API_IMAGE: ${{ steps.images.outputs.api_ref }}
+          GAME_IMAGE: ${{ steps.images.outputs.game_ref }}
+          GAME_BACKEND: ${{ steps.images.outputs.game_backend }}
+          DOMAIN: ${{ steps.infrastructure.outputs.duckdns_domain }}.duckdns.org
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_PRIVATE_KEY"
+          test -n "$GHCR_USERNAME"
+          test -n "$GHCR_TOKEN"
+          test -n "$MONITOR_PASSWORD" || { echo "::error::Set the MONITOR_PASSWORD repository secret."; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/ntnu-ssh"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/ntnu-ssh/deploy_key"
+          chmod 600 "$RUNNER_TEMP/ntnu-ssh/deploy_key"
+
+          known_hosts="$RUNNER_TEMP/ntnu-ssh/known_hosts"
+          for attempt in $(seq 1 60); do
+            if ssh-keyscan -T 5 -t ed25519 "$VM_HOST" > "$known_hosts" 2>/dev/null && [ -s "$known_hosts" ]; then
+              break
+            fi
+            sleep 10
+          done
+          test -s "$known_hosts" || { echo "Could not read the VM SSH host key." >&2; exit 1; }
+
+          actual_fingerprint="$(ssh-keygen -lf "$known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          if [ -z "$SSH_HOST_KEY_FINGERPRINT" ]; then
+            echo "::error::Set the SSH_HOST_KEY_FINGERPRINT repository secret. Observed fingerprint(s): $actual_fingerprint"
+            exit 1
+          fi
+          if ! grep -Fxq "$SSH_HOST_KEY_FINGERPRINT" <<< "$actual_fingerprint"; then
+            echo "::error::The VM SSH host fingerprint does not match SSH_HOST_KEY_FINGERPRINT."
+            exit 1
+          fi
+
+          ssh_options=(-i "$RUNNER_TEMP/ntnu-ssh/deploy_key" -o UserKnownHostsFile="$known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          if ! ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "cloud-init status --wait"; then
+            cloud_init_status="$(ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "sudo cloud-init status --long" 2>&1 || true)"
+            printf '%s\n' "$cloud_init_status"
+            if ! grep -Fq "Unknown user or group" <<< "$cloud_init_status"; then
+              echo "::error::Cloud-init failed for a reason other than the known ubuntu-group ordering issue."
+              exit 1
+            fi
+            echo "::warning::Repairing files skipped by cloud-init's ubuntu-group ordering issue."
+          fi
+
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "sudo -n install -d -m 0755 /etc/caddy"
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "sudo -n systemctl enable --now docker caddy"
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "docker info >/dev/null"
+
+          # Oracle's Ubuntu image ships an iptables INPUT chain that accepts only 22 and then
+          # REJECTs the rest, so Caddy's 80/443 are unreachable even though the OCI security
+          # list allows them. Enforce the rule on every deploy (idempotent) and persist it.
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "sudo -n bash -s" <<'REMOTE_FIREWALL'
+          set -euo pipefail
+          if ! iptables -C INPUT -p tcp -m multiport --dports 80,443,9443 -j ACCEPT 2>/dev/null; then
+            iptables -I INPUT 1 -p tcp -m multiport --dports 80,443,9443 -j ACCEPT
+          fi
+          if ! command -v netfilter-persistent >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent >/dev/null 2>&1 || true
+          fi
+          netfilter-persistent save >/dev/null 2>&1 || true
+          iptables -S INPUT
+          REMOTE_FIREWALL
+
+          printf 'GEMINI_API_KEY=%s\n' "$GEMINI_API_KEY" |
+            ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "sudo -n /usr/bin/tee /etc/ntnu-campus.env >/dev/null"
+          # Optional self-hosted Google OAuth. When these are unset the server
+          # simply reports google:false and email/password still works.
+          {
+            printf 'PUBLIC_ORIGIN=https://%s\n' "$DOMAIN"
+            printf 'ADMIN_EMAILS=%s\n' "${ADMIN_EMAILS:-givilamer2@gmail.com}"
+            if [ -n "${GOOGLE_CLIENT_ID:-}" ] && [ -n "${GOOGLE_CLIENT_SECRET:-}" ]; then
+              printf 'GOOGLE_CLIENT_ID=%s\n' "$GOOGLE_CLIENT_ID"
+              printf 'GOOGLE_CLIENT_SECRET=%s\n' "$GOOGLE_CLIENT_SECRET"
+            fi
+            if [ -n "${APPLE_CLIENT_ID:-}" ]; then
+              printf 'APPLE_CLIENT_ID=%s\n' "$APPLE_CLIENT_ID"
+              printf 'APPLE_CLIENT_SECRET=%s\n' "${APPLE_CLIENT_SECRET:-}"
+              printf 'APPLE_TEAM_ID=%s\n' "${APPLE_TEAM_ID:-}"
+              printf 'APPLE_KEY_ID=%s\n' "${APPLE_KEY_ID:-}"
+              printf 'APPLE_PRIVATE_KEY=%s\n' "${APPLE_PRIVATE_KEY//$'\n'/\\n}"
+            fi
+            if [ -n "${RESEND_API_KEY:-}" ]; then printf 'RESEND_API_KEY=%s\n' "$RESEND_API_KEY"; fi
+            if [ -n "${SMTP_URL:-}" ]; then printf 'SMTP_URL=%s\n' "$SMTP_URL"; fi
+            if [ -n "${SMTP_HOST:-}" ]; then printf 'SMTP_HOST=%s\n' "$SMTP_HOST"; fi
+            if [ -n "${SMTP_PORT:-}" ]; then printf 'SMTP_PORT=%s\n' "$SMTP_PORT"; fi
+            if [ -n "${SMTP_USER:-}" ]; then printf 'SMTP_USER=%s\n' "$SMTP_USER"; fi
+            if [ -n "${SMTP_PASS:-}" ]; then printf 'SMTP_PASS=%s\n' "$SMTP_PASS"; fi
+            if [ -n "${SMTP_SECURE:-}" ]; then printf 'SMTP_SECURE=%s\n' "$SMTP_SECURE"; fi
+            if [ -n "${MAIL_FROM:-}" ]; then printf 'MAIL_FROM=%s\n' "$MAIL_FROM"; fi
+          } | ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "sudo -n /usr/bin/tee -a /etc/ntnu-campus.env >/dev/null"
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" \
+            "sudo -n chown root:ubuntu /etc/ntnu-campus.env && sudo -n chmod 0640 /etc/ntnu-campus.env"
+          printf 'MONITOR_EMAIL=%s\nMONITOR_PASSWORD=%s\n' "$MONITOR_EMAIL" "$MONITOR_PASSWORD" |
+            ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "sudo -n /usr/bin/tee /etc/ntnu-campus-monitor.env >/dev/null"
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" \
+            "sudo -n chown root:root /etc/ntnu-campus-monitor.env && sudo -n chmod 0600 /etc/ntnu-campus-monitor.env"
+
+          trap 'ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "docker logout ghcr.io >/dev/null 2>&1 || true" || true' EXIT
+          printf '%s' "$GHCR_TOKEN" |
+            ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
+
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" "bash -s -- '$API_IMAGE' '$GAME_IMAGE' '$GAME_BACKEND' '$DOMAIN'" < infra/deploy-stack.sh
+          ssh "${ssh_options[@]}" "ubuntu@$VM_HOST" \
+            "sudo -n systemctl is-active caddy docker; sudo -n ss -lntp; sudo -n ufw status verbose || true; sudo -n iptables -S INPUT || true; sudo -n nft list ruleset || true"
+
+      - name: Verify public HTTPS deployment
+        env:
+          DOMAIN: ntnucampus.duckdns.org
+          PUBLIC_IP: ${{ steps.infrastructure.outputs.public_ip }}
+          MONITOR_EMAIL: givilamer2@gmail.com
+          MONITOR_PASSWORD: ${{ secrets.MONITOR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          resolved_ip=""
+          for attempt in $(seq 1 6); do
+            resolved_ip="$(getent ahostsv4 "$DOMAIN" | awk 'NR == 1 {print $1; exit}' || true)"
+            if [ "$resolved_ip" = "$PUBLIC_IP" ]; then
+              break
+            fi
+            sleep 10
+          done
+          if [ "$resolved_ip" = "$PUBLIC_IP" ]; then
+            for attempt in $(seq 1 3); do
+              health="$(curl --fail --silent --connect-timeout 5 --max-time 12 \
+                "https://$DOMAIN/api/health" 2>/dev/null || true)"
+              monitor_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+                --connect-timeout 5 --max-time 12 "https://$DOMAIN:9443/" 2>/dev/null || true)"
+              monitor_first_run="$(curl --silent --connect-timeout 5 --max-time 12 \
+                "https://$DOMAIN:9443/api/beszel/first-run" 2>/dev/null || true)"
+              monitor_login_body="$(printf '{"identity":"%s","password":"%s"}' "$MONITOR_EMAIL" "$MONITOR_PASSWORD")"
+              monitor_login_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+                --connect-timeout 5 --max-time 12 -X POST \
+                -H 'Content-Type: application/json' --data "$monitor_login_body" \
+                "https://$DOMAIN:9443/api/collections/users/auth-with-password" 2>/dev/null || true)"
+              if [ -n "$health" ] && jq -e '.ok == true' >/dev/null <<< "$health" \
+                && [ "$monitor_status" = "200" ] \
+                && jq -e '.firstRun == false' >/dev/null <<< "$monitor_first_run" \
+                && [ "$monitor_login_status" = "200" ] \
+                && curl --fail --silent --connect-timeout 5 --max-time 12 \
+                  "https://$DOMAIN/" >/dev/null 2>&1; then
+                printf '%s\n' "$health"
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "::group::Public HTTPS diagnostics"
+            curl --verbose --connect-timeout 5 --max-time 12 "http://$DOMAIN/" || true
+            curl --verbose --insecure --connect-timeout 5 --max-time 12 "https://$DOMAIN/api/health" || true
+            echo "::endgroup::"
+          fi
+          echo "::error::Public HTTPS health check did not succeed. DNS resolved to '${resolved_ip:-no address}', expected '$PUBLIC_IP'."
+          exit 1

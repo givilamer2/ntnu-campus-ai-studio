@@ -22,7 +22,7 @@ export default defineConfig(() => {
           name: 'NTNU Ålesund — Campus Liv',
           short_name: 'NTNU Campus',
           description:
-            'Cozy 3D isometric & Play Mode simulator of NTNU Ålesund with real-time public Firebase sync.',
+            'Cozy 3D isometric & Play Mode simulator of NTNU Ålesund with real-time campus sync.',
           theme_color: '#1E6B7B',
           background_color: '#8fd3f4',
           display: 'standalone',
@@ -83,7 +83,8 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
+          type: 'module',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

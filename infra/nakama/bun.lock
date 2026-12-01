@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "ntnu-campus-nakama-runtime",
+      "devDependencies": {
+        "nakama-runtime": "https://github.com/heroiclabs/nakama-common",
+        "typescript": "5.9.3",
+      },
+    },
+  },
+  "packages": {
+    "nakama-runtime": ["nakama-runtime@github:heroiclabs/nakama-common#172dada", {}, "heroiclabs-nakama-common-172dada", "sha512-ul3FLXH6nWRJ5AsYiLt87UjdXIttj5aUBIdLUM6kGhWZY3zFV5bXXMf1rmMk2E75EEThLePkSkKk2bNx5oJI/A=="],
+
+    "typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
+  }
+}

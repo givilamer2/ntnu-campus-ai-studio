@@ -1,0 +1,8 @@
+{
+  "name": "NTNU Ålesund Campus (Port)",
+  "description": "A cozy 3D isometric campus life simulator of NTNU Ålesund ",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

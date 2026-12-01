@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { LocalUser } from '../services/localBackend';
 import {
   CheckCircle2,
   KeyRound,
@@ -10,14 +10,13 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { ADMIN_EMAIL } from '../firebase';
 import type { CampusThemeTokens } from '../theme';
 
-type AuthTab = 'signin' | 'signup' | 'reset';
+type AuthTab = 'signin' | 'signup' | 'reset' | 'resetConfirm';
 
 interface AuthModalProps {
   open: boolean;
-  user: User | null;
+  user: LocalUser | null;
   isAdmin: boolean;
   themeTokens: CampusThemeTokens;
   onClose: () => void;
@@ -34,6 +33,12 @@ interface AuthModalProps {
   onResendVerification: () => Promise<boolean>;
   onRefreshUser: () => Promise<boolean>;
   onSignOut: () => Promise<void> | void;
+  providers?: { google: boolean; apple: boolean; emailDelivery: boolean } | null;
+  authNotice?: string | null;
+  pendingResetToken?: string | null;
+  onConfirmPasswordReset?: (token: string, password: string) => Promise<unknown>;
+  onClearResetToken?: () => void;
+  onClearAuthNotice?: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -50,6 +55,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onResendVerification,
   onRefreshUser,
   onSignOut,
+  providers = null,
+  authNotice = null,
+  pendingResetToken = null,
+  onConfirmPasswordReset,
+  onClearResetToken,
+  onClearAuthNotice,
 }) => {
   const [tab, setTab] = useState<AuthTab>('signin');
   const [identifier, setIdentifier] = useState('');
@@ -60,6 +71,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -67,11 +81,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setStatusMsg(null);
   }, [open, tab]);
 
+  useEffect(() => {
+    if (!open || !pendingResetToken) return;
+    setResetToken(pendingResetToken);
+    setTab('resetConfirm');
+  }, [open, pendingResetToken]);
+
   if (!open) return null;
 
-  const isSignedAccount = Boolean(user && !user.isAnonymous);
-  const isUnverifiedAdminEmail =
-    Boolean(isSignedAccount && user?.email?.toLowerCase() === ADMIN_EMAIL && !user?.emailVerified);
+  const isSignedAccount = Boolean(user && Boolean(user)) && !pendingResetToken;
 
   const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,8 +113,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setBusy(true);
     try {
       await onSignUpPassword({ username, email, password, displayName });
-      setStatusMsg('Account created! Check your email inbox to verify your address.');
-      onClose();
+      setStatusMsg('Account created. Check the verification message below or your inbox.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
@@ -110,10 +127,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setStatusMsg(null);
     setBusy(true);
     try {
-      const targetEmail = await onResetPassword(identifier);
-      setStatusMsg(`Password reset email sent to ${targetEmail}. Check your inbox & spam folder.`);
+      const message = await onResetPassword(identifier);
+      setStatusMsg(message);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not send reset email.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (!onConfirmPasswordReset) {
+      setErrorMsg('Password reset is not available right now.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErrorMsg('The two passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onConfirmPasswordReset(resetToken, newPassword);
+      setStatusMsg('Password updated. Sign in with your new password.');
+      setTab('signin');
+      setNewPassword('');
+      setConfirmPassword('');
+      onClearResetToken?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not reset the password.');
     } finally {
       setBusy(false);
     }
@@ -124,8 +168,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setStatusMsg(null);
     setBusy(true);
     try {
-      await onResendVerification();
-      setStatusMsg('Verification email sent! Click the link in your email, then tap Refresh.');
+      const sent = await onResendVerification();
+      setStatusMsg(
+        sent
+          ? 'Verification email sent. Click the link, then tap Refresh.'
+          : 'A verification link was created, but email delivery is not configured. Ask the administrator for the link.',
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not send verification email.');
     } finally {
@@ -139,7 +187,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setBusy(true);
     try {
       const ok = await onRefreshUser();
-      setStatusMsg(ok ? 'Verified! Admin Shield unlocked.' : 'Email is still unverified.');
+      setStatusMsg(ok ? 'Verified! Account recovery is unlocked.' : 'Email is still unverified.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not refresh status.');
     } finally {
@@ -212,33 +260,55 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </button>
             </div>
 
-            {isUnverifiedAdminEmail && (
-              <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-2.5 space-y-2 text-[11px]">
-                <div className="font-extrabold text-amber-900">
-                  Verify {ADMIN_EMAIL} to unlock full Admin world controls:
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleResend()}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${themeTokens.accentPrimary} cursor-pointer`}
-                  >
-                    <Mail className="w-3 h-3" />
-                    <span>Send Verification Email</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleRefresh()}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${themeTokens.surface} ${themeTokens.border} cursor-pointer`}
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>I Verified — Refresh</span>
-                  </button>
-                </div>
-              </div>
+          </div>
+        )}
+
+        {authNotice && (
+          <div
+            role="status"
+            className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-3 py-2 text-xs font-bold text-emerald-900 flex items-start gap-1.5"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{authNotice}</span>
+            {onClearAuthNotice && (
+              <button
+                type="button"
+                onClick={onClearAuthNotice}
+                aria-label="Dismiss notice"
+                className="ml-auto shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             )}
+          </div>
+        )}
+
+        {isSignedAccount && user && !user.emailVerified && (
+          <div className={`rounded-2xl ${themeTokens.surfaceAlt} ${themeTokens.border} p-3 space-y-2 text-[11px]`}>
+            <div className="font-extrabold">Verify your email address</div>
+            <p className={`font-semibold ${themeTokens.inkMuted}`}>
+              Verification unlocks account recovery and admin privileges for the configured admin email.
+            </p>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleResend()}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${themeTokens.accentPrimary} cursor-pointer disabled:opacity-60`}
+              >
+                <Mail className="w-3 h-3" />
+                <span>Send Verification Email</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRefresh()}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${themeTokens.surface} ${themeTokens.border} cursor-pointer disabled:opacity-60`}
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>I Verified — Refresh</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -262,9 +332,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="button"
                   role="tab"
                   aria-selected={tab === item.id}
-                  onClick={() => setTab(item.id)}
+                  onClick={() => {
+                    setTab(item.id);
+                    onClearResetToken?.();
+                  }}
                   className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
-                    tab === item.id
+                    tab === item.id || (tab === 'resetConfirm' && item.id === 'reset')
                       ? themeTokens.accentPrimary
                       : `border border-transparent ${themeTokens.inkMuted} ${themeTokens.surfaceHover}`
                   }`}
@@ -392,12 +465,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                 <label className="block space-y-1">
                   <span className={`text-[11px] font-extrabold ${themeTokens.inkMuted}`}>
-                    Password * (min 6 chars)
+                    Password * (min 8 chars)
                   </span>
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Create a strong password"
@@ -419,18 +492,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {tab === 'reset' && (
               <form onSubmit={handleResetSubmit} className="space-y-2.5">
                 <p className={`text-xs font-semibold ${themeTokens.inkMuted}`}>
-                  Enter your username or email and we will send a password reset link.
+                  Enter your email and we will send a password reset link.
                 </p>
                 <label className="block space-y-1">
                   <span className={`text-[11px] font-extrabold ${themeTokens.inkMuted}`}>
-                    Username or Email
+                    Email Address
                   </span>
                   <input
-                    type="text"
+                    type="email"
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="username or name@email.com"
+                    placeholder="name@email.com"
                     className={`w-full px-3 py-2 rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} text-xs font-bold`}
                   />
                 </label>
@@ -443,6 +516,62 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <Mail className="w-3.5 h-3.5" />
                   <span>{busy ? 'Sending Reset Link...' : 'Send Password Reset Email'}</span>
                 </button>
+              </form>
+            )}
+
+            {tab === 'resetConfirm' && (
+              <form onSubmit={handleConfirmReset} className="space-y-2.5">
+                <p className={`text-xs font-semibold ${themeTokens.inkMuted}`}>
+                  Choose a new password for your campus account. The link works once and expires after 30 minutes.
+                </p>
+                <label className="block space-y-1">
+                  <span className={`text-[11px] font-extrabold ${themeTokens.inkMuted}`}>
+                    New Password * (min 8 chars)
+                  </span>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="New password"
+                    className={`w-full px-3 py-2 rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} text-xs font-bold`}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className={`text-[11px] font-extrabold ${themeTokens.inkMuted}`}>
+                    Confirm Password
+                  </span>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repeat new password"
+                    className={`w-full px-3 py-2 rounded-xl ${themeTokens.surfaceAlt} ${themeTokens.border} text-xs font-bold`}
+                  />
+                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('signin');
+                      onClearResetToken?.();
+                    }}
+                    className={`text-[11px] font-extrabold ${themeTokens.accentSecondaryText} hover:underline cursor-pointer`}
+                  >
+                    Back to sign in
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold ${themeTokens.accentPrimary} cursor-pointer disabled:opacity-60`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{busy ? 'Updating...' : 'Set New Password'}</span>
+                  </button>
+                </div>
               </form>
             )}
 
@@ -460,7 +589,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || providers?.google === false}
+                title={providers?.google === false ? 'Google sign-in is not configured on this server' : undefined}
                 onClick={async () => {
                   await onSignInGoogle();
                   onClose();
@@ -474,7 +604,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || providers?.apple === false}
+                title={providers?.apple === false ? 'Apple sign-in is not configured on this server' : undefined}
                 onClick={async () => {
                   await onSignInApple();
                   onClose();
