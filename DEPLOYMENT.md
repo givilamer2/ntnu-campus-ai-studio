@@ -173,7 +173,7 @@ The runtime is intentionally split:
 | --- | --- | --- | --- |
 | API | `Dockerfile.api` | Bun/Express, auth, SQLite, WebSocket relay, admin, backups | `/api/*` and `/ws*` through Caddy |
 | Game | `Dockerfile.game` | Current static Vite build served by nginx | Everything else through Caddy |
-| AI Studio Firebase game | `Dockerfile.game.firebase` | Vendored AI Studio build from `firebase-game/` | Everything else through Caddy when `backend: firebase` |
+| AI Studio Firebase game | `Dockerfile.game.firebase` | AI Studio frontend in `firebase-game/` | Everything else through Caddy when `backend: firebase` |
 
 The API image has no game bundle and runs with `SERVE_GAME=0`; the game image has no server code or database. The API is on `127.0.0.1:3001`; the game is on `127.0.0.1:3000`. Caddy is the only public listener. `infra/deploy-stack.sh` deploys the pair and owns the Caddy route split; it preserves the data volume and rolls both containers back together if startup or health checks fail.
 
@@ -217,17 +217,17 @@ The backend choice lives in one deployment config file:
 }
 ```
 
-`config/game-backend.json` is the only place to change this. The normal `main`
+`config/game-backend.json` is the only place to change this. The normal `t3`
 deploy reads it:
 
-- `"backend": "custom"` builds the current game from `Dockerfile.game`; it
-  talks to the custom API at `/api` and `/ws`.
-- `"backend": "custom"` (the current setting) builds the custom game and API. `"backend": "firebase"` builds the vendored AI Studio game from
-  `firebase-game/` using `Dockerfile.game.firebase`. It talks to the AI Studio
-  Firebase project directly. The API container is still deployed and remains at
-  `/api`, so switching back is non-destructive.
+- `"backend": "custom"` (the current setting) builds the custom game from
+  `Dockerfile.game`; it talks to the custom API at `/api` and `/ws`.
+- `"backend": "firebase"` builds the AI Studio frontend from `firebase-game/`
+  using `Dockerfile.game.firebase`. It talks to the AI Studio Firebase project
+  directly. The API container is still deployed and remains at `/api`, so
+  switching back is non-destructive.
 - If `firebaseImage` is non-empty, the deploy uses that prebuilt image instead
-  of building the vendored snapshot. This is the hook for the AI Studio build.
+  of building the `firebase-game/` frontend. This is the hook for the AI Studio build.
 
 The `firebaseImage` value, when used, must be immutable, ARM64, and follow the
 game contract (port 80 and SPA fallback at `/`), with a full-commit tag:
@@ -245,7 +245,7 @@ with `VITE_FIREBASE_ONLY=1` and uses Firestore. If the Firebase image is
 in another GHCR package, grant this repository's Actions token read access to
 that package.
 
-The vendored game is a snapshot of `givilamer2/ntnu-campus-ai-studio` at
+The AI Studio frontend under `firebase-game/` is based on commit
 `47424a60bb0f89e4f3bcc3cdaaa90ffecc7e924e`. Its Firebase project is
 `gen-lang-client-0029156855`, Firestore database
 `ai-studio-ntnulesundcampus-97b83679-ef01-4fda-9a1b-3156d6f079ea`. Firestore

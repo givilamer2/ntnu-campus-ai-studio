@@ -54,8 +54,8 @@ uses `/api` and `/ws`; the AI Studio Firebase game uses Firestore and only calls
 
 **The current custom game is Firebase-free.** No Firestore, no RTDB, no Firebase
 Auth, no Google identity dependency. The `firebase` package is uninstalled from
-the root app and all rules/config files are deleted there. A vendored legacy
-Firebase game now lives in `firebase-game/` and is selected by
+the root app and all rules/config files are deleted there. The AI Studio
+Firebase frontend now lives in `firebase-game/` and is selected by
 `config/game-backend.json`; the API image stays Firebase-free.
 
 **The native relay is the realtime backend.** `server/player-relay.ts` validates
@@ -104,7 +104,7 @@ Both the instance and the data volume have `prevent_destroy`.
 
 - `Dockerfile.api` contains the Bun/Express backend only.
 - `Dockerfile.game` builds the current Vite app and serves it from nginx only.
-- `Dockerfile.game.firebase` builds the vendored AI Studio game.
+- `Dockerfile.game.firebase` builds the AI Studio Firebase frontend.
 - `infra/deploy-stack.sh` starts `ntnu-campus-api` on `127.0.0.1:3001` and
   `ntnu-campus-game` on `127.0.0.1:3000`, writes the Caddy route split, and
   rolls back both containers together if startup or health checks fail.
@@ -130,7 +130,7 @@ Both the instance and the data volume have `prevent_destroy`.
   `API unchanged`.
 - `config/game-backend.json` is the single backend switch. `custom` builds the
   current game against `/api`; `firebase` builds the vendored AI Studio Firebase
-  game in `firebase-game/` (or uses `firebaseImage` if set). The API stays
+  frontend in `firebase-game/` (or uses `firebaseImage` if set). The API stays
   deployed either way, so switching back is safe. In Firebase mode Caddy leaves
   `/ws` unproxied; the AI Studio game uses Firestore and calls only `/api` for health/NPC.
 - Production runs `46487924432` and `46488833909` verified the `custom` config
@@ -166,7 +166,7 @@ Both the instance and the data volume have `prevent_destroy`.
    replacement, which `prevent_destroy` correctly blocks (failed run `46279389798`).
 
 2. **Google sign-in failed.** `ntnucampus.duckdns.org` was missing from the Firebase authorized
-   domains list. The custom backend no longer uses Firebase, but the vendored legacy game does.
+   domains list. The custom backend no longer uses Firebase, but the AI Studio Firebase frontend does.
 
 3. **Runtime image missing server code.** The Dockerfile copied `server.ts` but not `server/`.
    Fixed in `c3e3559`.
