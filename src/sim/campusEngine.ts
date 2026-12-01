@@ -740,28 +740,7 @@ export function createInitialSimulation(seed = 20261119): SimulationState {
     chooseNextGoal(npcs[i], hitboxes, npcs, 'normal', rng, i);
   }
 
-  // Place two friends chatting at Ankeret Plaza at start so bubbles shine immediately
-  if (npcs[22] && npcs[23]) {
-    npcs[22].x = 18.2;
-    npcs[22].z = 42.5;
-    npcs[22].facing = Math.PI * 0.5;
-    npcs[22].state = 'socializing';
-    npcs[22].stateTimer = 11;
-    npcs[22].speechNo = 'Kaffe på Ankeret?';
-    npcs[22].speechEn = 'Coffee at Ankeret?';
-    npcs[22].speechPartnerId = npcs[23].id;
-    npcs[22].speechTimer = 11;
 
-    npcs[23].x = 20.0;
-    npcs[23].z = 42.5;
-    npcs[23].facing = -Math.PI * 0.5;
-    npcs[23].state = 'socializing';
-    npcs[23].stateTimer = 11;
-    npcs[23].speechNo = 'Ja, trenger koffein!';
-    npcs[23].speechEn = 'Yes, need caffeine!';
-    npcs[23].speechPartnerId = npcs[22].id;
-    npcs[23].speechTimer = 11;
-  }
 
   const initialStories: CampusStoryItem[] = [
     {

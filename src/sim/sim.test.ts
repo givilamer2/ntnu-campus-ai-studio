@@ -1251,3 +1251,8 @@ test('sparkNpcThought clears a bulk plan and starts a live-interaction window', 
   assert.equal(npc.aiPlan, null);
   assert.ok((npc.aiInteractionUntil ?? 0) >= before + 29_000);
 });
+
+test('initial campus has no scripted NPC speech at load', () => {
+  const sim = createInitialSimulation(20261119);
+  assert.ok(sim.npcs.every((npc) => npc.speechNo === null && npc.speechTimer === 0));
+});
