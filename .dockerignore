@@ -7,5 +7,3 @@ node_modules
 .env
 .env.*
 data/
-firebase-game/node_modules
-firebase-game/dist

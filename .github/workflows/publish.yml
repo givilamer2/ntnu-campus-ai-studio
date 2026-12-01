@@ -64,11 +64,6 @@ jobs:
           set -euo pipefail
           image_base="ghcr.io/${GITHUB_REPOSITORY,,}"
           api_ref="${image_base}:${GITHUB_SHA}-api"
-          backend="$(jq -r '.backend // empty' config/game-backend.json)"
-          if [ "$backend" != "custom" ] && [ "$backend" != "firebase" ]; then
-            echo "::error::config/game-backend.json backend must be 'custom' or 'firebase'."
-            exit 1
-          fi
 
           # Build the API first. The game image is the release marker for the
           # pull-based deployment: a new -game tag proves both images exist.
@@ -80,44 +75,15 @@ jobs:
             --tag "$api_ref" \
             --push .
 
-          if [ "$backend" = "custom" ]; then
-            game_ref="${image_base}:${GITHUB_SHA}-game"
-            docker buildx build \
-              --platform linux/arm64 \
-              --file Dockerfile.game \
-              --build-arg GIT_SHA="${GITHUB_SHA}" \
-              --cache-from type=gha,scope=game \
-              --cache-to type=gha,mode=max,scope=game \
-              --tag "$game_ref" \
-              --push .
-          else
-            game_ref="$(jq -r '.firebaseImage // empty' config/game-backend.json)"
-            if [ -n "$game_ref" ]; then
-              if [[ ! "$game_ref" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+:[a-f0-9]{40}-game$ ]]; then
-                echo "::error::firebaseImage must be an immutable ghcr.io/owner/repository:<full-commit-sha>-game image when set."
-                exit 1
-              fi
-              echo "Using prebuilt Firebase game image: $game_ref"
-              # The Oracle release marker must share this repository's API SHA.
-              # Retag the selected prebuilt image as <current-sha>-game so API
-              # and game still roll together atomically.
-              source_game_ref="$game_ref"
-              game_ref="${image_base}:${GITHUB_SHA}-game"
-              docker buildx imagetools create \
-                --tag "$game_ref" \
-                "$source_game_ref"
-            else
-              game_ref="${image_base}:${GITHUB_SHA}-game"
-              docker buildx build \
-                --platform linux/arm64 \
-                --file Dockerfile.game.firebase \
-                --build-arg GIT_SHA="${GITHUB_SHA}" \
-                --cache-from type=gha,scope=firebase-game \
-                --cache-to type=gha,mode=max,scope=firebase-game \
-                --tag "$game_ref" \
-                --push .
-            fi
-          fi
+          game_ref="${image_base}:${GITHUB_SHA}-game"
+          docker buildx build \
+            --platform linux/arm64 \
+            --file Dockerfile.game \
+            --build-arg GIT_SHA="${GITHUB_SHA}" \
+            --cache-from type=gha,scope=game \
+            --cache-to type=gha,mode=max,scope=game \
+            --tag "$game_ref" \
+            --push .
 
           {
             echo "### Published images"

@@ -1,0 +1,55 @@
+{
+  "lanes": {
+    "game": {
+      "globs": [
+        "src/App.tsx",
+        "src/sim/**",
+        "src/three/**",
+        "src/components/PlayModeControls.tsx",
+        "src/components/NpcChatModal.tsx",
+        "src/components/CampusChatBox.tsx",
+        "src/services/npcPlanService.ts",
+        "src/services/gemmaNpcService.ts",
+        "src/services/astronomy.ts",
+        "src/services/weatherService.ts",
+        "src/services/starCatalog.ts",
+        "src/services/soundFx.ts",
+        "src/hooks/useNpcRoutineDirector.ts"
+      ]
+    },
+    "ui": {
+      "globs": [
+        "src/components/**",
+        "src/index.css",
+        "src/theme.ts",
+        "src/changelog.ts",
+        "src/hooks/usePWAInstall.ts"
+      ],
+      "exclude": [
+        "src/components/PlayModeControls.tsx",
+        "src/components/NpcChatModal.tsx",
+        "src/components/CampusChatBox.tsx"
+      ]
+    },
+    "platform": {
+      "globs": [
+        "server/**",
+        "config/**",
+        "scripts/**",
+        "src/services/localBackend.ts",
+        "src/hooks/useCampusBackendSync.ts",
+        "src/main.tsx",
+        "src/vite-env.d.ts",
+        "vite.config.ts",
+        "package.json",
+        "index.html",
+        "Dockerfile*",
+        ".github/workflows/**",
+        "src/components/AuthModal.tsx"
+      ]
+    },
+    "integrator": {
+      "globs": []
+    }
+  }
+}

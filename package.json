@@ -10,10 +10,15 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    
     "test": "tsx --test src/sim/sim.test.ts src/sim/gameplay.test.ts src/sim/sessionStore.test.ts src/hooks/accountMigration.test.ts src/components/ErrorBoundary.test.tsx src/services/localBackend.test.ts server/*.test.ts",
     "loadtest": "node scripts/load-test.mjs",
-    "import:firebase": "node scripts/import-firebase.mjs"
+    "check:client": "tsc --noEmit && vite build",
+    "check:server": "tsx --test server/*.test.ts",
+    "check:sim": "tsx --test src/sim/*.test.ts src/hooks/*.test.ts src/components/*.test.tsx src/services/*.test.ts",
+    "check:game": "bun run check:client && bun run check:sim",
+    "check:ui": "bun run check:client",
+    "check:platform": "bun run check:server && bun run check:client",
+    "check": "bun run lint && bun run test && bun run build"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

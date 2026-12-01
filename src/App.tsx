@@ -23,7 +23,7 @@ import { TopBarHUD } from './components/TopBarHUD';
 import { VendingTycoonModal } from './components/VendingTycoonModal';
 import { VersionBadge } from './components/VersionBadge';
 import { WardrobeTentModal } from './components/WardrobeTentModal';
-import { useCampusFirebaseSync } from './hooks/useCampusFirebaseSync';
+import { useCampusBackendSync } from './hooks/useCampusBackendSync';
 import { useNpcRoutineDirector } from './hooks/useNpcRoutineDirector';
 import {
   fetchGemmaHealth,
@@ -493,7 +493,7 @@ function CampusSimulatorApp() {
     clearPendingResetToken,
     clearAuthNotice,
     resetChatSessionStart,
-  } = useCampusFirebaseSync(
+  } = useCampusBackendSync(
     simRef,
     isPlaying,
     playModeActive,

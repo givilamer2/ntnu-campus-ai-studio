@@ -190,7 +190,7 @@ function parsePlayerDoc(doc: LocalDoc): HumanPlayerState {
   };
 }
 
-export function useCampusFirebaseSync(
+export function useCampusBackendSync(
   simRef: React.MutableRefObject<SimulationState>,
   isPlaying: boolean,
   playModeActive: boolean,
