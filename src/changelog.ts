@@ -82,6 +82,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       {
         heading: 'Highlights',
         items: [
+          'The women of campus have fresh, varied looks: layered hair, tailored Nordic outfits, and subtle low-poly faces, with their backstories and behavior unchanged.',
           'Damaged save data is repaired, so vending, the garage, mini-games, and deliveries recover instead of breaking.',
           'Broken campus updates are ignored, and routes, vehicle exits, props, and interaction spots line up with the world.',
           'The sky follows the real Ålesund sun, moon, and stars, and campus time runs at real speed.',
@@ -95,6 +96,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
+      { sha: 'a89f1ec', subject: 'Polish feminine NPC student appearance' },
       { sha: '8334838', subject: 'Make nights dark with lit windows and street lamps' },
       { sha: 'b753508', subject: 'Play Mode input, jump, selection, and logoff fixes' },
       { sha: 'bc15721', subject: 'Repair damaged save data instead of crashing' },
