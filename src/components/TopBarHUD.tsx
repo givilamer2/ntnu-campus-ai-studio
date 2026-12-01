@@ -270,7 +270,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               )}
               <span
                 title={playerActivity?.label}
-                className={`min-w-0 truncate text-[11px] font-extrabold ${themeTokens.inkMuted}`}
+                className={`hidden min-w-0 truncate text-[11px] font-extrabold sm:inline ${themeTokens.inkMuted}`}
               >
                 {playerActivity?.label}
               </span>
