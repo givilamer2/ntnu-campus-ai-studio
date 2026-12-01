@@ -47,9 +47,9 @@ export function mapWmoToWeatherType(
   if (windKmh >= 24) {
     return 'breeze';
   }
-  if (wmoCode <= 1 && (localHour >= 22 || localHour < 5)) {
-    return 'aurora';
-  }
+  // Clear nights stay clear: the astronomical sky handles darkness and stars.
+  // Aurora remains an explicit weather choice rather than being inferred from
+  // a clear night.
   return 'sun';
 }
 

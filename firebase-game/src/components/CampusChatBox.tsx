@@ -78,6 +78,7 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
   const isHoveredRef = useRef(false);
   const isFocusedRef = useRef(false);
   const lastTopChatIdRef = useRef<string | null>(chats[0]?.chatId ?? null);
+  const suppressAutoOpenRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recTimerRef = useRef<number | null>(null);
   const recStartMsRef = useRef<number>(0);
@@ -128,18 +129,21 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
     return clearHideTimer;
   }, [clearHideTimer, scheduleAutoHide]);
 
-  // Reveal history log automatically when a new message (or NPC AI reply!) arrives
+  // Reveal the log for other players' messages. Never for NPC replies or for
+  // the local player's own send (the send handler explicitly exits the box).
   useEffect(() => {
-    const topId = chats[0]?.chatId ?? null;
-    if (topId && topId !== lastTopChatIdRef.current) {
-      lastTopChatIdRef.current = topId;
-      setVisible(true);
-      setHistoryOpen(true);
-      scheduleAutoHide();
-      window.requestAnimationFrame(() => {
-        historyEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-      });
-    }
+    const topChat = chats[0];
+    const topId = topChat?.chatId ?? null;
+    if (!topId || topId === lastTopChatIdRef.current) return;
+    lastTopChatIdRef.current = topId;
+    const isNpcReply = topChat.playerId.startsWith('npc_');
+    if (isNpcReply || suppressAutoOpenRef.current) return;
+    setVisible(true);
+    setHistoryOpen(true);
+    scheduleAutoHide();
+    window.requestAnimationFrame(() => {
+      historyEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
   }, [chats, scheduleAutoHide]);
 
   // Global Enter key shortcut to open & focus chat input (and Esc to close/blur)
@@ -186,7 +190,13 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
     };
   }, []);
 
-  const orderedChats = useMemo(() => chats.slice(0, 25).reverse(), [chats]);
+  // MapleStory-style log: only the local player's recent lines, never NPC
+  // replies, and only the last handful so the box stays compact.
+  const playerChats = useMemo(
+    () => chats.filter((c) => !c.playerId.startsWith('npc_')),
+    [chats],
+  );
+  const orderedChats = useMemo(() => playerChats.slice(0, 5).reverse(), [playerChats]);
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,11 +209,19 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
       return;
     }
     if (disabled) return;
+    suppressAutoOpenRef.current = true;
     onSendChat(trimmed);
     setChatText('');
     setEmotesOpen(false);
-    setHistoryOpen(true);
+    setHistoryOpen(false);
+    inputRef.current?.blur();
+    isFocusedRef.current = false;
+    onFocusChange?.(false);
+    if (!alwaysShowInput) setVisible(false);
     scheduleAutoHide();
+    window.setTimeout(() => {
+      suppressAutoOpenRef.current = false;
+    }, 250);
   };
 
   const stopRecording = () => {
@@ -336,9 +354,9 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         >
           <MessageCircle className="w-3.5 h-3.5 text-[#0074D9]" />
           <span>Chat [Enter]</span>
-          {chats.length > 0 && (
+          {playerChats.length > 0 && (
             <span className="px-1.5 py-0.2 rounded-full bg-[#FFE45E] border border-[#7A4A00] text-[#072B52] text-[10px] font-mono-tabular font-black">
-              {chats.length}
+              {playerChats.length}
             </span>
           )}
         </button>
@@ -368,17 +386,17 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
         <div
           data-testid="campus-chat-scroll"
           aria-label="Campus chat history"
-          className="cp-card absolute bottom-full left-0 mb-2.5 w-[min(92vw,420px)] rounded-3xl px-3 py-2 space-y-1.5 max-h-36 overflow-y-auto text-[#072B52] z-30"
+          className="absolute bottom-full left-0 mb-2.5 w-[min(92vw,400px)] rounded-2xl border border-white/50 bg-[#071a2f]/55 px-3 py-2 space-y-1 max-h-28 overflow-y-auto text-white shadow-lg backdrop-blur-md z-30"
         >
-          <div className="flex items-center justify-between border-b border-[#004A94]/15 pb-1">
-            <span className="font-display text-[11px] font-bold text-[#006ACC]">
+          <div className="flex items-center justify-between border-b border-white/20 pb-1">
+            <span className="font-display text-[11px] font-bold text-[#bfe8ff]">
               💬 Campus Chat Log
             </span>
             <button
               type="button"
               onClick={() => setHistoryOpen(false)}
               aria-label="Hide chat history"
-              className="rounded-full p-0.5 hover:bg-[#D6EEFF] text-[#004A94] cursor-pointer"
+              className="rounded-full p-0.5 hover:bg-white/15 text-white/80 cursor-pointer"
             >
               <ChevronDown className="w-3.5 h-3.5" />
             </button>
@@ -388,17 +406,15 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
             const progress = isPlayingThis ? playbackProgress : 0;
             const timeLabel = formatChatTime(c.createdMs);
             const seedOffset = c.chatId.charCodeAt(c.chatId.length - 1) || 0;
-            const isNpcReply = c.playerId.startsWith('npc_');
-
             if (c.audioDataUrl) {
               return (
                 <div
                   key={c.chatId}
-                  className="flex flex-col gap-0.5 rounded-2xl bg-[#D9FDD3] border-2 border-emerald-700/40 px-2.5 py-1.5 text-slate-900"
+                  className="flex flex-col gap-0.5 rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-2.5 py-1.5 text-white"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-900">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-emerald-100">
                     <span className="truncate">{c.senderName}</span>
-                    <span className="font-mono-tabular text-[9px] text-emerald-900/70 shrink-0">
+                    <span className="font-mono-tabular text-[9px] text-emerald-100/60 shrink-0">
                       {timeLabel}
                     </span>
                   </div>
@@ -424,14 +440,14 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
                           <span
                             key={idx}
                             className={`flex-1 rounded-full transition-colors ${
-                              active ? 'bg-emerald-700' : 'bg-emerald-950/30'
+                              active ? 'bg-emerald-300' : 'bg-white/20'
                             }`}
                             style={{ height: `${Math.max(22, h)}%` }}
                           />
                         );
                       })}
                     </div>
-                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-950/80 shrink-0">
+                    <span className="text-[10px] font-mono-tabular font-bold text-emerald-100/70 shrink-0">
                       {formatAudioSeconds(c.audioDurationMs)}
                     </span>
                   </div>
@@ -442,21 +458,17 @@ export const CampusChatBox: React.FC<CampusChatBoxProps> = ({
             return (
               <div
                 key={c.chatId}
-                className={`flex items-baseline justify-between gap-2 rounded-xl px-2 py-1 text-[11px] leading-snug ${
-                  isNpcReply ? 'bg-[#DFF4FF] border border-[#33B5FF]/50' : 'bg-white/80'
-                }`}
+                className="flex items-baseline justify-between gap-2 rounded-xl bg-white/10 px-2 py-1 text-[11px] leading-snug text-white"
               >
                 <div className="min-w-0 break-words">
                   <span
-                    className={`font-extrabold ${
-                      isNpcReply ? 'text-[#0062BF]' : 'text-[#072B52]'
-                    }`}
+                    className="font-extrabold text-[#9be7ff]"
                   >
                     {c.senderName.split(' ')[0]}:{' '}
                   </span>
                   <span className="font-bold">{c.message}</span>
                 </div>
-                <span className={`font-mono-tabular text-[9px] font-bold ${themeTokens.inkMuted} shrink-0`}>
+                <span className="font-mono-tabular text-[9px] font-bold text-white/55 shrink-0">
                   {timeLabel}
                 </span>
               </div>

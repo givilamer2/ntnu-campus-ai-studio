@@ -29,6 +29,7 @@ import {
   type GemmaModelId,
 } from './services/gemmaNpcService';
 import { soundFx } from './services/soundFx';
+import { getAlesundMinuteOfDay } from './services/astronomy';
 import { fetchAlesundWeather } from './services/weatherService';
 import {
   applyGemmaConversation,
@@ -136,11 +137,17 @@ function CampusSimulatorApp() {
   const initialSavedSessionRef = useRef<SavedCampusSession | null>(
     autostart ? null : loadPlayerSession(),
   );
-  const simRef = useRef(createInitialSimulation(20261119));
+  const simRef = useRef((() => {
+    // Start at the real local time in Ålesund so the sky and HUD agree.
+    const state = createInitialSimulation(20261119);
+    state.simMinuteOfDay = getAlesundMinuteOfDay();
+    return state;
+  })());
   const [isPlaying, setIsPlaying] = useState(
     autostart || Boolean(initialSavedSessionRef.current),
   );
   const [timeScale, setTimeScale] = useState(1);
+  const [liveSkyLabel, setLiveSkyLabel] = useState(() => formatSimTime(getAlesundMinuteOfDay()));
   const [zenMode, setZenMode] = useState(false);
   const [storiesOpen, setStoriesOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -207,6 +214,13 @@ function CampusSimulatorApp() {
       waypointTargetRef.current = null;
     }
   }, [gameplay.activeDelivery, gameplay.activeDate]);
+
+  useEffect(() => {
+    const update = () => setLiveSkyLabel(formatSimTime(getAlesundMinuteOfDay()));
+    update();
+    const timer = window.setInterval(update, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Real Ålesund live weather sync state (default ON)
   const [alesundLiveWeather, setAlesundLiveWeather] = useState(true);
@@ -2216,6 +2230,7 @@ function CampusSimulatorApp() {
 
           <TopBarHUD
             simTimeLabel={formatSimTime(sim.simMinuteOfDay)}
+        liveTimeLabel={liveSkyLabel}
             dayCount={sim.dayCount}
             weather={sim.weather}
             onSelectWeather={handleSelectWeather}

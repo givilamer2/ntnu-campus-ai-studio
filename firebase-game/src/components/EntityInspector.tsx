@@ -844,30 +844,8 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
                 </button>
               )}
 
-              {onChangeGemmaModel && onSayHiToNpc && gemmaStatus && (
-                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                  <div className="flex items-center gap-1" role="group" aria-label="Gemini model variant">
-                    {(
-                      [
-                        { id: 'gemini-3.1-flash-lite', label: 'Eco Lite' },
-                        { id: 'gemini-4-hydrogen', label: 'Deep' },
-                      ] as const
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => onChangeGemmaModel(m.id)}
-                        aria-pressed={gemmaStatus.model === m.id}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold cursor-pointer ${
-                          gemmaStatus.model === m.id
-                            ? themeTokens.accentSecondary
-                            : `${themeTokens.surface} ${themeTokens.border} ${themeTokens.surfaceHover}`
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
+              {onSayHiToNpc && gemmaStatus && (
+                <div className="flex items-center justify-end">
                   <button
                     type="button"
                     data-testid="say-hi-npc-btn"
@@ -893,7 +871,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({
 
               {gemmaStatus && !gemmaStatus.configured && (
                 <p className={`text-[10px] font-bold ${themeTokens.inkMuted}`}>
-                  Set GEMINI_API_KEY on server for Gemini live NPC dialogue.
+                  NPC dialogue is offline right now. Try again in a moment.
                 </p>
               )}
               {gemmaStatus?.lastError && (

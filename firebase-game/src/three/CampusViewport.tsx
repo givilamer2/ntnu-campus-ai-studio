@@ -27,6 +27,14 @@ import {
 } from '../sim/campusEngine';
 import { FLOOR_HEIGHT_M } from '../sim/interiorCatalog';
 import {
+  ALESUND_LAT,
+  equatorialToHorizontal,
+  getSkyState,
+  horizontalToScene,
+  type SkyState,
+} from '../services/astronomy';
+import { BRIGHT_STARS, type StarRecord } from '../services/starCatalog';
+import {
   MOOD_TRANSLATIONS,
   type BuiltItemType,
   type SelectedEntityRef,
@@ -492,6 +500,201 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       },
     };
 
+    // Real astronomical keyframes for Ålesund. Weather still modulates these
+    // (clouds, rain, snow, fog), but the sun altitude drives the sky phase.
+    interface TimeSkyKey {
+      altitude: number;
+      atmo: WeatherAtmosphere;
+    }
+
+    const TIME_SKY: TimeSkyKey[] = [
+      {
+        altitude: -18,
+        atmo: {
+          skyTop: '#01040d', skyMid: '#061226', skyHorizon: '#0c1c2e',
+          fogHex: 0x06101c, fogDensity: 0.00085,
+          sunColor: 0x8fb5e8, sunIntensity: 0.24, sunPos: [0, 0, 0],
+          hemiSky: 0x10243b, hemiGround: 0x05080a, hemiIntensity: 0.42,
+          rimColor: 0x1e3a5a, rimIntensity: 0.12,
+          cloudColor: 0x0a1424, cloudEmissive: 0x040912,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xdfe9ff, exposure: 0.8,
+        },
+      },
+      {
+        altitude: -12,
+        atmo: {
+          skyTop: '#041023', skyMid: '#0a2340', skyHorizon: '#24435c',
+          fogHex: 0x0a1a2c, fogDensity: 0.00082,
+          sunColor: 0xa6c4ef, sunIntensity: 0.32, sunPos: [0, 0, 0],
+          hemiSky: 0x173552, hemiGround: 0x0a1210, hemiIntensity: 0.48,
+          rimColor: 0x2b5275, rimIntensity: 0.2,
+          cloudColor: 0x13263e, cloudEmissive: 0x0a1624,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xdfe9ff, exposure: 0.84,
+        },
+      },
+      {
+        altitude: -6,
+        atmo: {
+          skyTop: '#0d2144', skyMid: '#284b70', skyHorizon: '#b8785e',
+          fogHex: 0x3a4a5c, fogDensity: 0.0008,
+          sunColor: 0xffb27a, sunIntensity: 0.5, sunPos: [0, 0, 0],
+          hemiSky: 0x315a7a, hemiGround: 0x1b2218, hemiIntensity: 0.6,
+          rimColor: 0xc97a5a, rimIntensity: 0.3,
+          cloudColor: 0x5a4a5e, cloudEmissive: 0x3a2a3e,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xffd6a3, exposure: 0.88,
+        },
+      },
+      {
+        altitude: -2,
+        atmo: {
+          skyTop: '#2a2f66', skyMid: '#9c5a6e', skyHorizon: '#f2a15e',
+          fogHex: 0xa06a5e, fogDensity: 0.00072,
+          sunColor: 0xff9a55, sunIntensity: 1.05, sunPos: [0, 0, 0],
+          hemiSky: 0xb06a7a, hemiGround: 0x3a2a22, hemiIntensity: 0.72,
+          rimColor: 0xff8a4c, rimIntensity: 0.42,
+          cloudColor: 0xffb08a, cloudEmissive: 0xb06a6a,
+          showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xff8a3d, exposure: 0.95,
+        },
+      },
+      {
+        altitude: 4,
+        atmo: {
+          skyTop: '#3a5fa8', skyMid: '#e08a6a', skyHorizon: '#ffe0a0',
+          fogHex: 0xe0a080, fogDensity: 0.00068,
+          sunColor: 0xffc07a, sunIntensity: 1.65, sunPos: [0, 0, 0],
+          hemiSky: 0xf0b090, hemiGround: 0x4a3a2a, hemiIntensity: 0.82,
+          rimColor: 0xffb060, rimIntensity: 0.5,
+          cloudColor: 0xffd0b0, cloudEmissive: 0xe0a090,
+          showSun: true, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xffb347, exposure: 1.0,
+        },
+      },
+      {
+        altitude: 15,
+        atmo: {
+          skyTop: '#2b9fe8', skyMid: '#7fd2fa', skyHorizon: '#fff0c7',
+          fogHex: 0xbde7fa, fogDensity: 0.00055,
+          sunColor: 0xfff1d6, sunIntensity: 1.78, sunPos: [0, 0, 0],
+          hemiSky: 0x9fd8ff, hemiGround: 0x455a36, hemiIntensity: 0.86,
+          rimColor: 0x8bb6e8, rimIntensity: 0.44,
+          cloudColor: 0xffffff, cloudEmissive: 0xdbeafe,
+          showSun: true, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xffd24c, exposure: 0.96,
+        },
+      },
+      {
+        altitude: 45,
+        atmo: {
+          skyTop: '#1a7fc9', skyMid: '#5fc0f0', skyHorizon: '#e8f7ff',
+          fogHex: 0xb0e0f5, fogDensity: 0.0005,
+          sunColor: 0xfffaf0, sunIntensity: 2.0, sunPos: [0, 0, 0],
+          hemiSky: 0xaee4ff, hemiGround: 0x4a6038, hemiIntensity: 0.95,
+          rimColor: 0x7aaee0, rimIntensity: 0.4,
+          cloudColor: 0xffffff, cloudEmissive: 0xe0f2fe,
+          showSun: true, showMoon: false, sunVisPos: [0, 0, 0],
+          sunDiscHex: 0xfff4d6, exposure: 1.0,
+        },
+      },
+    ];
+
+    interface ComputedSkyAtmosphere {
+      atmo: WeatherAtmosphere;
+      starOpacity: number;
+      nightFactor: number;
+      sunScene: [number, number, number];
+      moonScene: [number, number, number];
+    }
+
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+    const lerpHex = (a: number, b: number, t: number) =>
+      new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
+    const lerpCss = (a: string, b: string, t: number) =>
+      `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+
+    const lerpAtmosphere = (a: WeatherAtmosphere, b: WeatherAtmosphere, t: number): WeatherAtmosphere => ({
+      skyTop: lerpCss(a.skyTop, b.skyTop, t),
+      skyMid: lerpCss(a.skyMid, b.skyMid, t),
+      skyHorizon: lerpCss(a.skyHorizon, b.skyHorizon, t),
+      fogHex: lerpHex(a.fogHex, b.fogHex, t),
+      fogDensity: lerp(a.fogDensity, b.fogDensity, t),
+      sunColor: lerpHex(a.sunColor, b.sunColor, t),
+      sunIntensity: lerp(a.sunIntensity, b.sunIntensity, t),
+      sunPos: [0, 0, 0],
+      hemiSky: lerpHex(a.hemiSky, b.hemiSky, t),
+      hemiGround: lerpHex(a.hemiGround, b.hemiGround, t),
+      hemiIntensity: lerp(a.hemiIntensity, b.hemiIntensity, t),
+      rimColor: lerpHex(a.rimColor, b.rimColor, t),
+      rimIntensity: lerp(a.rimIntensity, b.rimIntensity, t),
+      cloudColor: lerpHex(a.cloudColor, b.cloudColor, t),
+      cloudEmissive: lerpHex(a.cloudEmissive, b.cloudEmissive, t),
+      showSun: false,
+      showMoon: false,
+      sunVisPos: [0, 0, 0],
+      sunDiscHex: lerpHex(a.sunDiscHex, b.sunDiscHex, t),
+      exposure: lerp(a.exposure, b.exposure, t),
+    });
+
+    const timeAtmosphere = (sunAltitude: number): WeatherAtmosphere => {
+      if (sunAltitude <= TIME_SKY[0].altitude) return TIME_SKY[0].atmo;
+      for (let i = 1; i < TIME_SKY.length; i++) {
+        const hi = TIME_SKY[i];
+        if (sunAltitude <= hi.altitude) {
+          const lo = TIME_SKY[i - 1];
+          const t = (sunAltitude - lo.altitude) / (hi.altitude - lo.altitude);
+          return lerpAtmosphere(lo.atmo, hi.atmo, clamp01(t));
+        }
+      }
+      return TIME_SKY[TIME_SKY.length - 1].atmo;
+    };
+
+    const computeSkyAtmosphere = (weather: WeatherType, sky: SkyState): ComputedSkyAtmosphere => {
+      const sunScene = horizontalToScene(sky.sun.altitude, sky.sun.azimuth, 600);
+      const moonScene = horizontalToScene(sky.moon.altitude, sky.moon.azimuth, 600);
+      const nightFactor = clamp01((-sky.sun.altitude - 1) / 11);
+      const daylight = clamp01((sky.sun.altitude + 6) / 18);
+      let base = timeAtmosphere(sky.sun.altitude);
+
+      if (weather === 'aurora') {
+        base = { ...WEATHER_ATMOSPHERE.aurora, sunPos: [0, 0, 0], sunVisPos: [0, 0, 0] };
+      } else if (weather === 'golden') {
+        base = timeAtmosphere(0);
+      } else if (weather === 'rain' || weather === 'overcast' || weather === 'snow') {
+        const w = WEATHER_ATMOSPHERE[weather];
+        const strength = weather === 'rain' ? 0.62 : weather === 'overcast' ? 0.68 : 0.5;
+        const f = strength * (0.2 + daylight * 0.8);
+        base = lerpAtmosphere(base, w, f);
+        base.fogDensity = lerp(base.fogDensity, w.fogDensity, strength * (0.45 + daylight * 0.55));
+        base.sunIntensity *= weather === 'rain' ? 0.35 : weather === 'overcast' ? 0.45 : 0.6;
+        base.cloudColor = w.cloudColor;
+        base.cloudEmissive = w.cloudEmissive;
+      }
+
+      const starClear = weather === 'rain' ? 0.04 : weather === 'overcast' ? 0.12 : weather === 'snow' ? 0.28 : weather === 'aurora' ? 1 : 1;
+      const starOpacity = weather === 'aurora' ? 1 : nightFactor * starClear;
+      const showSun = sky.sun.altitude > -1.5 && weather !== 'rain' && weather !== 'overcast' && weather !== 'snow';
+      const showMoon = sky.moon.altitude > -1.5 && nightFactor > 0.04;
+      const lightScene = sky.sun.altitude > -2 ? sunScene : moonScene;
+
+      return {
+        atmo: {
+          ...base,
+          sunPos: [lightScene[0] * 0.55, Math.max(25, lightScene[1] * 0.55), lightScene[2] * 0.55],
+          showSun,
+          showMoon,
+          sunVisPos: sunScene,
+        },
+        starOpacity,
+        nightFactor,
+        sunScene,
+        moonScene,
+      };
+    };
+
     scene.background = new THREE.Color(WEATHER_ATMOSPHERE.sun.fogHex);
     scene.fog = new THREE.FogExp2(WEATHER_ATMOSPHERE.sun.fogHex, WEATHER_ATMOSPHERE.sun.fogDensity);
 
@@ -743,7 +946,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     moonGroup.add(moonDisc, moonGlow);
     moonGroup.visible = false;
     celestialGroup.add(moonGroup);
-    celestialGroup.position.set(185, 22, -75);
 
     // Cute Multi-Puff Drifting 3D Clouds (clearly visible across the sky!)
     const cloudMat = new THREE.MeshStandardMaterial({
@@ -851,23 +1053,117 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       auroraBands.push({ geo, basePos, phase: bs.phase });
     }
 
-    const starCount = 240;
-    const starPositions = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const theta = ((i * 137.5) % 360) * (Math.PI / 180);
-      const y = 26 + ((i * 29) % 140);
-      const r = 260 + ((i * 19) % 90);
-      starPositions[i * 3] = Math.cos(theta) * r;
-      starPositions[i * 3 + 1] = y;
-      starPositions[i * 3 + 2] = Math.sin(theta) * r;
+    // Real night sky: bright stars from the HYG catalogue, projected for
+    // Ålesund's latitude and the current local sidereal time.
+    const starTextureCanvas = document.createElement('canvas');
+    starTextureCanvas.width = 64;
+    starTextureCanvas.height = 64;
+    const starTexCtx = starTextureCanvas.getContext('2d')!;
+    const starGrad = starTexCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    starGrad.addColorStop(0, 'rgba(255,255,255,1)');
+    starGrad.addColorStop(0.22, 'rgba(255,255,255,0.92)');
+    starGrad.addColorStop(0.55, 'rgba(255,255,255,0.25)');
+    starGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    starTexCtx.fillStyle = starGrad;
+    starTexCtx.fillRect(0, 0, 64, 64);
+    const starTexture = new THREE.CanvasTexture(starTextureCanvas);
+    starTexture.colorSpace = THREE.SRGBColorSpace;
+
+    const starColor = (colorIndex: number): THREE.Color => {
+      if (colorIndex < -0.1) return new THREE.Color(0xaac8ff);
+      if (colorIndex < 0.3) return new THREE.Color(0xd6e2ff);
+      if (colorIndex < 0.65) return new THREE.Color(0xfff8f0);
+      if (colorIndex < 1.1) return new THREE.Color(0xffe4c4);
+      if (colorIndex < 1.6) return new THREE.Color(0xffc890);
+      return new THREE.Color(0xffb070);
+    };
+
+    interface StarLayer {
+      records: readonly StarRecord[];
+      points: THREE.Points;
+      positions: Float32Array;
+      material: THREE.PointsMaterial;
+      baseOpacity: number;
     }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const starPoints = new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({ color: 0xf8fafc, size: 1.5, transparent: true, opacity: 0.85, fog: false }),
-    );
-    auroraGroup.add(starPoints);
+    const STAR_RADIUS = 660;
+    const starLayers: StarLayer[] = [];
+    const starBuckets = [
+      { maxMagnitude: 1.5, size: 4.8, opacity: 1 },
+      { maxMagnitude: 3.0, size: 3.2, opacity: 0.95 },
+      { maxMagnitude: 4.6, size: 2.1, opacity: 0.8 },
+    ];
+    let starMinMagnitude = -2;
+    for (const bucket of starBuckets) {
+      const records = BRIGHT_STARS.filter(
+        (star) => star[2] > starMinMagnitude && star[2] <= bucket.maxMagnitude,
+      );
+      starMinMagnitude = bucket.maxMagnitude;
+      if (records.length === 0) continue;
+      const positions = new Float32Array(records.length * 3);
+      const colors = new Float32Array(records.length * 3);
+      for (let i = 0; i < records.length; i++) {
+        const c = starColor(records[i][3]);
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const material = new THREE.PointsMaterial({
+        size: bucket.size,
+        map: starTexture,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: false,
+        alphaTest: 0.02,
+        fog: false,
+      });
+      const points = new THREE.Points(geometry, material);
+      points.frustumCulled = false;
+      scene.add(points);
+      starLayers.push({ records, points, positions, material, baseOpacity: bucket.opacity });
+    }
+
+    const updateStarField = (localSiderealTime: number) => {
+      for (const layer of starLayers) {
+        for (let i = 0; i < layer.records.length; i++) {
+          const star = layer.records[i];
+          const horizontal = equatorialToHorizontal(
+            star[0],
+            star[1],
+            ALESUND_LAT,
+            localSiderealTime,
+          );
+          if (horizontal.altitude < -1) {
+            layer.positions[i * 3] = 0;
+            layer.positions[i * 3 + 1] = -1000;
+            layer.positions[i * 3 + 2] = 0;
+          } else {
+            const [x, y, z] = horizontalToScene(
+              horizontal.altitude,
+              horizontal.azimuth,
+              STAR_RADIUS,
+            );
+            layer.positions[i * 3] = x;
+            layer.positions[i * 3 + 1] = y;
+            layer.positions[i * 3 + 2] = z;
+          }
+        }
+        const position = layer.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+        position.needsUpdate = true;
+      }
+    };
+
+    const setStarOpacity = (opacity: number) => {
+      for (const layer of starLayers) {
+        layer.material.opacity = opacity * layer.baseOpacity;
+        layer.points.visible = opacity > 0.01;
+      }
+    };
 
     // Rain Streak System (500 drops around camera target)
     const rainCount = 500;
@@ -3130,6 +3426,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let worldSyncCheckAccum = 0.2;
     let flyoverAngle = 0;
     let appliedWeather: WeatherType | null = null;
+    let skyState: SkyState | null = null;
+    let appliedSkyKey = '';
+    let lastSkyUpdateMs = 0;
+    let lastStarUpdateMs = 0;
     let shadowFrameCounter = 0;
     let lastDeletedSig = -1;
     let lastBuiltCount = -1;
@@ -3670,10 +3970,36 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       const elapsedSec = now * 0.001;
 
-      // Update Sky Dome, Sun/Moon, Clouds & Polished Weather Environment FX on change
-      const atmo = WEATHER_ATMOSPHERE[s.weather] || WEATHER_ATMOSPHERE.sun;
-      if (appliedWeather !== s.weather) {
+      // Update the astronomical sky, sun/moon, stars, clouds and weather FX.
+      // The game clock starts at real Ålesund time; the sky is computed from
+      // Ålesund's latitude/longitude and the real date.
+      const nowMs = Date.now();
+      if (!skyState || nowMs - lastSkyUpdateMs > 2000) {
+        lastSkyUpdateMs = nowMs;
+        // Real Ålesund sky: independent of the game clock/remote world time.
+        skyState = getSkyState(new Date());
+        if (nowMs - lastStarUpdateMs > 8000) {
+          lastStarUpdateMs = nowMs;
+          updateStarField(skyState.sun.localSiderealTime);
+        }
+      }
+      const sky = skyState!;
+      const computedSky = computeSkyAtmosphere(s.weather, sky);
+      const atmo = computedSky.atmo;
+      const atmoKey = [
+        s.weather,
+        atmo.skyTop, atmo.skyMid, atmo.skyHorizon,
+        atmo.fogHex, atmo.fogDensity.toFixed(5),
+        atmo.sunColor, atmo.sunIntensity.toFixed(2),
+        atmo.hemiSky, atmo.hemiGround, atmo.hemiIntensity.toFixed(2),
+        atmo.rimColor, atmo.rimIntensity.toFixed(2),
+        atmo.cloudColor, atmo.cloudEmissive, atmo.exposure.toFixed(2),
+        atmo.showSun, atmo.showMoon,
+        computedSky.starOpacity.toFixed(3),
+      ].join('|');
+      if (appliedWeather !== s.weather || atmoKey !== appliedSkyKey) {
         appliedWeather = s.weather;
+        appliedSkyKey = atmoKey;
         drawSkyGradient(atmo);
         (scene.background as THREE.Color).setHex(atmo.fogHex);
         if (scene.fog instanceof THREE.FogExp2) {
@@ -3729,7 +4055,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           s.weather === 'aurora' ? 0x0b4a62 : s.weather === 'golden' ? 0x20708e : 0x136f8a,
         );
 
-        const isCozyGlow = s.weather === 'aurora' || s.weather === 'snow' || s.weather === 'rain';
+        const isCozyGlow =
+          s.weather === 'aurora' ||
+          s.weather === 'snow' ||
+          s.weather === 'rain' ||
+          computedSky.nightFactor > 0.35;
         const lanternIntensity = s.weather === 'aurora' ? 1.65 : isCozyGlow ? 1.05 : 0.3;
         const doorGlowIntensity = s.weather === 'aurora' ? 0.85 : isCozyGlow ? 0.52 : 0.1;
         for (const gm of entranceGlowMats) {
@@ -3741,11 +4071,18 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
       }
 
-      celestialGroup.position.set(
-        atmo.sunVisPos[0],
-        atmo.sunVisPos[1] + Math.sin(elapsedSec * 0.45) * 0.6,
-        atmo.sunVisPos[2],
+      sunDisc.position.set(...computedSky.sunScene);
+      sunHalo.position.set(...computedSky.sunScene);
+      moonGroup.position.set(...computedSky.moonScene);
+      sunLight.position.set(
+        atmo.sunPos[0],
+        Math.max(25, atmo.sunPos[1]),
+        atmo.sunPos[2],
       );
+      sunDisc.visible = atmo.showSun;
+      sunHalo.visible = atmo.showSun;
+      moonGroup.visible = atmo.showMoon;
+      setStarOpacity(computedSky.starOpacity);
       if (sunHalo.visible) {
         const pulse = 1 + Math.sin(elapsedSec * 1.4) * 0.05;
         sunHalo.scale.setScalar(pulse);
@@ -4823,6 +5160,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       cartoonHullMat.dispose();
       toonMatCache.forEach((m) => m.dispose());
       controls.dispose();
+      for (const layer of starLayers) {
+        layer.points.geometry.dispose();
+        layer.material.dispose();
+      }
+      starTexture.dispose();
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;

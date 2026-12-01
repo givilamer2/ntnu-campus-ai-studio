@@ -20,8 +20,6 @@ import {
   LIFE_GOALS,
   ROLES,
   generateConversation,
-  generateGroupChimeIn,
-  generatePlayerNpcReply,
   pickRoutineAwareThought,
   pickThoughtForNpc,
   reactionForEntity,
@@ -1726,6 +1724,11 @@ function startSocialInteraction(
   b: NpcAgent,
   rng: () => number,
 ): void {
+  // Do not fill the player's local chat log with random NPC-to-NPC lines.
+  const humanNearby = state.players.some(
+    (p) => p.isHumanControlled && Math.hypot(p.x - a.x, p.z - a.z) < 14,
+  );
+  if (humanNearby) return;
   const existingRel = a.relationships[b.id];
   const affinity = existingRel ? existingRel.affinity : 15;
   const script = generateConversation(a, b, affinity, state.tickCount + Math.floor(rng() * 100));
@@ -3197,24 +3200,10 @@ export function greetNpcFromPlayer(
   if (typeof px === 'number' && typeof pz === 'number') {
     npc.facing = Math.atan2(px - npc.x, pz - npc.z);
   }
-  const reply = generatePlayerNpcReply(
-    npc,
-    greeterName,
-    'Hei!',
-    state.tickCount + 7,
-    state.simMinuteOfDay,
-    state.weather,
-  );
-  npc.speechNo = reply.no;
-  npc.speechEn = reply.en;
-  npc.speechTimer = 7.5;
-  npc.recentChatLog.unshift({
-    speaker: npc.name.split(' ')[0],
-    no: reply.no,
-    en: reply.en,
-    timeLabel: formatSimTime(state.simMinuteOfDay),
-  });
-  if (npc.recentChatLog.length > 8) npc.recentChatLog.length = 8;
+  // No scripted greeting speech: the AI reply is requested by the caller.
+  npc.speechNo = null;
+  npc.speechEn = null;
+  npc.speechTimer = 0;
   return true;
 }
 
@@ -3235,57 +3224,20 @@ export function sendPlayerChat(
   player.needs.social = Math.min(100, player.needs.social + 10);
   player.needs.fun = Math.min(100, player.needs.fun + 5);
 
-  const saidHi = isGreetingMessage(msg);
-  const nearbyCandidates = state.npcs
+  const nearby = state.npcs
     .filter((n) => isOutdoorWalker(n))
     .map((n) => ({ npc: n, d: Math.hypot(n.x - player.x, n.z - player.z) }))
     .filter((item) => item.d < 12)
     .sort((a, b) => a.d - b.d);
-
-  if (nearbyCandidates.length > 0) {
-    const closest = nearbyCandidates[0].npc;
-    // Keep nearby NPC paused & attentive so the player can keep chatting smoothly
-    closest.pauseForPlayerTimer = saidHi ? 22.0 : 18.0;
+  if (nearby.length > 0) {
+    const closest = nearby[0].npc;
+    // Keep the nearest NPC attentive, but do not generate scripted speech.
+    closest.pauseForPlayerTimer = 22;
     closest.pauseTargetPlayerId = player.playerId;
     closest.playerPauseCooldown = 0;
     closest.vx = 0;
     closest.vz = 0;
-    const reply = generatePlayerNpcReply(
-      closest,
-      player.name,
-      msg,
-      state.tickCount + Math.floor(Math.abs(player.x) * 7),
-      state.simMinuteOfDay,
-      state.weather,
-    );
-    closest.speechNo = reply.no;
-    closest.speechEn = reply.en;
-    closest.speechTimer = 7.5;
     closest.facing = Math.atan2(player.x - closest.x, player.z - closest.z);
-    closest.recentChatLog.unshift({
-      speaker: closest.name.split(' ')[0],
-      no: reply.no,
-      en: reply.en,
-      timeLabel: formatSimTime(state.simMinuteOfDay),
-    });
-    if (closest.recentChatLog.length > 8) closest.recentChatLog.length = 8;
-
-    const otherHumanNearby = state.players.some(
-      (p) =>
-        p.playerId !== player.playerId &&
-        p.isHumanControlled &&
-        Math.hypot(p.x - player.x, p.z - player.z) < 10,
-    );
-    if ((otherHumanNearby || nearbyCandidates.length > 1) && nearbyCandidates.length > 1) {
-      const second = nearbyCandidates[1].npc;
-      if (otherHumanNearby || Math.abs(state.tickCount) % 2 === 0) {
-        const chime = generateGroupChimeIn(second, player.name, msg, state.tickCount + 19);
-        second.speechNo = chime.no;
-        second.speechEn = chime.en;
-        second.speechTimer = 6.8;
-        second.facing = Math.atan2(player.x - second.x, player.z - second.z);
-      }
-    }
   }
   return msg;
 }

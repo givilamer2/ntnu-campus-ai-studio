@@ -508,7 +508,6 @@ test('Play Mode supports Skogshytta cabin onboarding, car drop-off arrival, park
 import { WARDROBE_CATEGORIES, WARDROBE_OUTFIT_CATALOG, applyOutfitToAppearance } from './wardrobeCatalog';
 import { mapWmoToWeatherType, describeWmoCode } from '../services/weatherService';
 import { updateHumanPlayerProfile } from './campusEngine';
-import { generatePlayerNpcReply } from './bilingualBrain';
 
 test('wardrobe tent hitbox exists and 56-outfit catalog spans all 7 categories with valid styles', () => {
   const hitboxes = buildCampusHitboxes();
@@ -553,17 +552,17 @@ test('wardrobe tent hitbox exists and 56-outfit catalog spans all 7 categories w
   assert.equal(player.appearance.jacketColor, outfit.jacketColor);
 });
 
-test('Open-Meteo WMO mapper covers snow, rain, overcast, breeze, aurora, and sun', () => {
+test('Open-Meteo WMO mapper covers snow, rain, overcast, breeze, and clear nights', () => {
   assert.equal(mapWmoToWeatherType(73, 10, 12), 'snow');
   assert.equal(mapWmoToWeatherType(61, 14, 12), 'rain');
   assert.equal(mapWmoToWeatherType(3, 10, 12), 'overcast');
   assert.equal(mapWmoToWeatherType(1, 30, 12), 'breeze');
-  assert.equal(mapWmoToWeatherType(0, 6, 23), 'aurora');
+  assert.equal(mapWmoToWeatherType(0, 6, 23), 'sun');
   assert.equal(mapWmoToWeatherType(0, 8, 13), 'sun');
   assert.equal(describeWmoCode(45), 'Coastal fog');
 });
 
-test('Play Mode jump physics, 5-bar Sims needs refill, proximity NPC pause, and NPC group chat replies work together', () => {
+test('Play Mode jump physics, 5-bar Sims needs refill, proximity NPC pause, and AI-only NPC chat work together', () => {
   const sim = createInitialSimulation(2026);
   const stats = randomizePlayerStats('Woman', 9);
   const player = spawnHumanPlayer(
@@ -621,9 +620,8 @@ test('Play Mode jump physics, 5-bar Sims needs refill, proximity NPC pause, and 
   sendPlayerChat(sim, player.playerId, 'Hey, want some coffee?');
   assert.ok((npcA.pauseForPlayerTimer ?? 0) > 0, 'Closest NPC stays paused when player chats');
   assert.equal(npcA.pauseTargetPlayerId, player.playerId);
-  assert.ok(npcA.speechEn && npcA.speechTimer > 0, 'Closest NPC replied to player greeting');
-  const contextual = generatePlayerNpcReply(npcA, player.name, 'coffee time?', 4, 600, 'sun');
-  assert.ok(contextual.no.length > 0 && contextual.en.length > 0);
+  assert.equal(npcA.speechEn, null, 'Campus chat does not generate scripted NPC speech');
+  assert.equal(npcA.speechTimer, 0, 'Campus chat does not start a scripted speech timer');
 });
 
 test('Long trips >= 12m route through walkway navigation nodes', () => {

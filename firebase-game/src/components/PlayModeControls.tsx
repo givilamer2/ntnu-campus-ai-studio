@@ -123,7 +123,6 @@ export const PlayModeControls: React.FC<PlayModeControlsProps> = ({
           modalBlocking={modalBlocking}
           canQuickEmote={true}
           docked
-          alwaysShowInput
           placeholder={
             nearbyNpcName
               ? `Chat with ${nearbyNpcName} [Enter]...`

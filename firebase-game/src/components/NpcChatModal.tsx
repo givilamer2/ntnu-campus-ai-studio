@@ -353,30 +353,6 @@ export const NpcChatModal: React.FC<NpcChatModalProps> = ({
                 {gameplay.geminiUsage.cacheHits > 0 ? ` · ${gameplay.geminiUsage.cacheHits}⚡` : ''}
               </span>
             </div>
-            <div className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 p-0.5">
-              <button
-                type="button"
-                onClick={() => onSetEcoMode('flash-lite')}
-                className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold cursor-pointer ${
-                  gameplay.geminiUsage.ecoMode === 'flash-lite'
-                    ? 'bg-emerald-500 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Zap className="inline h-2.5 w-2.5" /> Fast Lite
-              </button>
-              <button
-                type="button"
-                onClick={() => onSetEcoMode('hydrogen')}
-                className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold cursor-pointer ${
-                  gameplay.geminiUsage.ecoMode === 'hydrogen'
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Rich
-              </button>
-            </div>
           </div>
         </div>
       )}

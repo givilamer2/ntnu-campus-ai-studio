@@ -30,6 +30,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarHUDProps {
   simTimeLabel: string;
+  liveTimeLabel?: string;
   dayCount: number;
   weather: WeatherType;
   onSelectWeather: (w: WeatherType) => void;
@@ -103,6 +104,7 @@ function describePlayerActivity(activity: PlayerActivityState): string {
 
 export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   simTimeLabel,
+  liveTimeLabel,
   dayCount,
   weather,
   onSelectWeather,
@@ -197,6 +199,16 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           >
             Day {dayCount} · {simTimeLabel}
           </span>
+
+          {liveTimeLabel && (
+            <span
+              data-testid="hud-live-sky-time"
+              className="font-display font-mono-tabular px-2 py-0.5 rounded-full bg-[#071a2f]/80 text-[#bfe8ff] border border-[#2b5275] text-[10px] font-bold whitespace-nowrap"
+              title="Real local time in Ålesund; the sky and stars follow this clock"
+            >
+              Live {liveTimeLabel}
+            </span>
+          )}
 
           <button
             type="button"
