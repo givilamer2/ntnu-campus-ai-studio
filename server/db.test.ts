@@ -10,6 +10,17 @@ function tempDb(): { db: CampusDatabase; dir: string } {
   return { db: new CampusDatabase(path.join(dir, 'campus.sqlite')), dir };
 }
 
+test('health ping reflects database liveness', () => {
+  const { db, dir } = tempDb();
+  try {
+    assert.equal(db.ping(), true);
+    db.close();
+    assert.equal(db.ping(), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('documents round-trip and filters work', () => {
   const { db, dir } = tempDb();
   try {

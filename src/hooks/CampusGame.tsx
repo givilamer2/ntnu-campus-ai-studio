@@ -2277,6 +2277,25 @@ export function CampusGame() {
 
       <VersionBadge />
 
+      {/* Auth callback errors arrive before the player enters Play Mode, so this
+          alert must live outside the in-game banner area. */}
+      {fbStatus.syncError && !zenMode && (
+        <div
+          role="alert"
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-3 py-1.5 text-xs font-bold max-w-[90vw]`}
+        >
+          <span>{fbStatus.syncError}</span>
+          <button
+            type="button"
+            onClick={clearSyncError}
+            aria-label="Dismiss notice"
+            className={`p-0.5 rounded-lg ${themeTokens.surfaceAlt} ${themeTokens.surfaceHover} cursor-pointer`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {!isPlaying ? (
         <TitleScreen
           onStart={handleStart}
@@ -2385,23 +2404,6 @@ export function CampusGame() {
                 onClick={dismissFriendAlert}
                 aria-label="Dismiss friend alert"
                 className={`p-0.5 rounded-lg ${themeTokens.surfaceAlt} cursor-pointer`}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          {fbStatus.syncError && !zenMode && (
-            <div
-              role="alert"
-              className={`fixed top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-2xl ${themeTokens.surface} ${themeTokens.border} ${themeTokens.shadow} ${themeTokens.ink} px-3 py-1.5 text-xs font-bold max-w-[90vw]`}
-            >
-              <span>{fbStatus.syncError}</span>
-              <button
-                type="button"
-                onClick={clearSyncError}
-                aria-label="Dismiss notice"
-                className={`p-0.5 rounded-lg ${themeTokens.surfaceAlt} ${themeTokens.surfaceHover} cursor-pointer`}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
