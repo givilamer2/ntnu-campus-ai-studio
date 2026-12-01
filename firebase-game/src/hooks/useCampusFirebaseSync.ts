@@ -46,6 +46,7 @@ import {
   updateProfile,
 } from '../firebase';
 import { VALID_BUILT_ITEM_TYPES } from '../sim/buildCatalog';
+import { retiredGuestDocId } from './accountMigration';
 import {
   applyRemoteWorldSummary,
   DEFAULT_PLAYER_NEEDS,
@@ -185,6 +186,7 @@ export function useCampusFirebaseSync(
   const createdPlayerIdsRef = useRef<Set<string>>(new Set());
   const claimedSessionPlayerIdsRef = useRef<Set<string>>(new Set());
   const localRemovalCheckRef = useRef<Set<string>>(new Set());
+  const retiredGuestPlayerIdsRef = useRef<Set<string>>(new Set());
   const playerWriteInFlightRef = useRef<Set<string>>(new Set());
   const pendingPlayerWriteRef = useRef<
     Map<string, { player: HumanPlayerState; includeProfileFields: boolean }>
@@ -253,6 +255,22 @@ export function useCampusFirebaseSync(
     sessionChatIdsRef.current.clear();
     setStatus((prev) => ({ ...prev, chats: [] }));
   }, []);
+
+  const retireGuestPlayerDoc = useCallback(
+    (currentLocal: HumanPlayerState, localPlayerId: string | null) => {
+      const staleGuestId = retiredGuestDocId(currentLocal, localPlayerId);
+      if (!staleGuestId) return;
+      retiredGuestPlayerIdsRef.current.add(staleGuestId);
+      createdPlayerIdsRef.current.delete(staleGuestId);
+      claimedSessionPlayerIdsRef.current.delete(staleGuestId);
+      localRemovalCheckRef.current.delete(staleGuestId);
+      pendingPlayerWriteRef.current.delete(staleGuestId);
+      void deleteDoc(doc(db, 'campus_players', staleGuestId)).catch(() => {
+        // Non-fatal: a later cleanup can remove the guest record.
+      });
+    },
+    [],
+  );
 
   // 1. Test connection + probe Firebase RTDB + subscribe to Auth
   useEffect(() => {
@@ -1267,7 +1285,11 @@ export function useCampusFirebaseSync(
     const currentLocal = simRef.current.players.find((p) => p.playerId === localPlayerId);
     if (currentLocal && currentLocal.ownerUid === 'guest') {
       hydratedAccountUidRef.current = uid;
+      // The guest doc is no longer ours once the account is active; retire it
+      // before any queued checkpoint can recreate it under the old id.
+      retireGuestPlayerDoc(currentLocal, localPlayerId);
       if (existingAccountChar) {
+        localPlayerIdRef.current = existingAccountChar.playerId;
         onAccountPlayerLoadedRef.current?.(existingAccountChar);
       } else {
         const nextPlayerId = `pl_acct_${uid.slice(0, 12)}`;
@@ -1289,7 +1311,7 @@ export function useCampusFirebaseSync(
         onAccountPlayerLoadedRef.current?.(migrated);
       }
     }
-  }, [localPlayerId, simRef, status.remotePlayers, status.user]);
+  }, [localPlayerId, retireGuestPlayerDoc, simRef, status.remotePlayers, status.user]);
 
   // 4. Signed-in Friendships & Direct Inbox Listeners
   useEffect(() => {
@@ -1907,6 +1929,11 @@ export function useCampusFirebaseSync(
   const publishOrUpdatePlayer = useCallback(
     async (player: HumanPlayerState, includeProfileFields = false) => {
       const safeId = player.playerId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 80);
+      if (retiredGuestPlayerIdsRef.current.has(safeId)) {
+        playerWriteInFlightRef.current.delete(safeId);
+        pendingPlayerWriteRef.current.delete(safeId);
+        return;
+      }
       if (playerWriteInFlightRef.current.has(safeId)) {
         const prevPending = pendingPlayerWriteRef.current.get(safeId);
         pendingPlayerWriteRef.current.set(safeId, {
@@ -2122,6 +2149,11 @@ export function useCampusFirebaseSync(
           }));
         }
       } finally {
+        if (retiredGuestPlayerIdsRef.current.has(safeId)) {
+          void deleteDoc(doc(db, 'campus_players', safeId)).catch(() => {
+            // A write that was already in flight must not resurrect the guest doc.
+          });
+        }
         playerWriteInFlightRef.current.delete(safeId);
         const queued = pendingPlayerWriteRef.current.get(safeId);
         if (queued) {

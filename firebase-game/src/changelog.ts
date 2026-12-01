@@ -32,6 +32,35 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'guest-avatar-cleanup',
+    date: '2026-12-01',
+    title: 'No leftover guest avatar after signing in',
+    source: 'mission',
+    request:
+      'A guest who signs in keeps a duplicate guest-owned player document; retire the stale guest avatar so only the account character remains.',
+    groups: [
+      {
+        heading: 'Client',
+        items: [
+          'Signing into an account now retires this tab’s own guest player document, for both the existing-character and new `pl_acct_*` paths.',
+          'Only the active local guest player is eligible — remote ids and signed-in-owned players are refused by a new `retiredGuestDocId()` guard with its own tests.',
+          'The delete is fire-and-forget, so account hydration is never blocked; retired ids cannot be re-created by a queued or already in-flight checkpoint.',
+        ],
+      },
+      {
+        heading: 'Rules',
+        items: [
+          '`firestore.rules` now lets a signed-in, non-banned user delete a guest-owned player document, which is required once the guest is authenticated.',
+          'This adds no new capability: the existing rules already allow an unauthenticated client to delete any guest-owned document, and guest avatars self-heal on the guest’s next checkpoint.',
+          'Unlike the rest of the release, rules are **not** shipped by `publish.yml` — they need a separate Firestore rules deploy.',
+        ],
+      },
+    ],
+    commits: [
+      { sha: 'HEAD', subject: 'Retire the stale guest avatar on account sign-in' },
+    ],
+  },
+  {
     id: 'world-summary-hardening',
     date: '2026-12-01',
     title: 'Reject poisoned world summaries',
@@ -66,7 +95,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       },
     ],
     commits: [
-      { sha: 'HEAD', subject: 'Harden remote world-summary parsing' },
+      { sha: 'cf0f747', subject: 'Harden remote world-summary parsing' },
     ],
   },
   {

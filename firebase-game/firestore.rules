@@ -468,11 +468,15 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
 
+      // Guest avatars are ephemeral and self-heal on the guest's next
+      // checkpoint. Signed-in players may remove a stale guest avatar after
+      // upgrading to an account; without this, the old guest doc would remain
+      // visible forever because the upgrade creates a new pl_acct_* player.
       allow delete: if isValidId(playerId)
         && (
           isAdmin() ||
           (!isBanned() && (
-            (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+            (isSignedIn() && (existing().ownerUid == request.auth.uid || existing().ownerUid == 'guest')) ||
             (!isSignedIn() && existing().ownerUid == 'guest')
           ))
         );
