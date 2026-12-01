@@ -47,6 +47,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
           'The simulation keeps the local live-pose path (`applyLivePlayerPose`, `removeRemotePlayer`, `preferLiveNet`) that the WebSocket feed needs.',
           'The build badge and changelog now ship in the production client, with `__GIT_SHA__` injected at build time.',
           'The custom game image takes `GIT_SHA` as a build arg, so the badge shows the deployed SHA instead of `dev`.',
+          'The game image revalidates `sw.js`, `registerSW.js`, and the web manifest, so a new deploy is picked up immediately instead of after a stale service-worker cache.',
         ],
       },
       {
@@ -59,7 +60,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     ],
     commits: [
       { sha: 'e531167', subject: 'Port the production client to the self-hosted backend' },
-      { sha: 'HEAD', subject: 'Inject GIT_SHA into the custom game image' },
+      { sha: 'ac04629', subject: 'Inject GIT_SHA into the custom game image' },
+      { sha: 'HEAD', subject: 'Revalidate PWA entry files in the game image' },
     ],
   },
   {
