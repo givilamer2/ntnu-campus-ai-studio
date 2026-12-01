@@ -6,7 +6,9 @@ export interface CampusTextureSet {
   asphalt: THREE.CanvasTexture;
   plazaStone: THREE.CanvasTexture;
   facadeModern: THREE.CanvasTexture;
+  facadeModernLit: THREE.CanvasTexture;
   facadeWood: THREE.CanvasTexture;
+  facadeWoodLit: THREE.CanvasTexture;
   waterBump: THREE.CanvasTexture;
   shadowDisc: THREE.CanvasTexture;
   woodFloor: THREE.CanvasTexture;
@@ -144,6 +146,32 @@ export function createCampusTextures(maxAnisotropy: number): CampusTextureSet {
   facadeModern.wrapT = THREE.RepeatWrapping;
   facadeModern.anisotropy = maxAnisotropy;
 
+  // 5b. Warm lit windows for the modern facade. Black outside the panes so it
+  // can be used directly as an emissive map at night.
+  const [litModernCanvas, lmCtx] = makeCanvas(256, 256);
+  lmCtx.fillStyle = '#000000';
+  lmCtx.fillRect(0, 0, 256, 256);
+  for (let floor = 0; floor < 4; floor++) {
+    const wy = 16 + floor * 62;
+    for (let mx = 0; mx < 256; mx += 32) {
+      const lit = (mx / 32 + floor * 3) % 5 !== 0;
+      if (!lit) continue;
+      const grad = lmCtx.createLinearGradient(0, wy, 0, wy + 30);
+      grad.addColorStop(0, '#ffe2a8');
+      grad.addColorStop(0.55, '#ffc46b');
+      grad.addColorStop(1, '#e88e3a');
+      lmCtx.fillStyle = grad;
+      lmCtx.fillRect(mx + 4, wy + 2, 26, 26);
+      lmCtx.fillStyle = 'rgba(255, 246, 210, 0.75)';
+      lmCtx.fillRect(mx + 6, wy + 4, 22, 7);
+    }
+  }
+  const facadeModernLit = new THREE.CanvasTexture(litModernCanvas);
+  facadeModernLit.colorSpace = THREE.SRGBColorSpace;
+  facadeModernLit.wrapS = THREE.RepeatWrapping;
+  facadeModernLit.wrapT = THREE.RepeatWrapping;
+  facadeModernLit.anisotropy = maxAnisotropy;
+
   // 6. Historic Norwegian Clapboard Timber Facade
   const [woodCanvas, wCtx] = makeCanvas(256, 256);
   wCtx.fillStyle = '#f2efe6';
@@ -169,6 +197,29 @@ export function createCampusTextures(maxAnisotropy: number): CampusTextureSet {
   facadeWood.wrapS = THREE.RepeatWrapping;
   facadeWood.wrapT = THREE.ClampToEdgeWrapping;
   facadeWood.anisotropy = maxAnisotropy;
+
+  // 6b. Lit panes for the timber facade, leaving frames and cladding black.
+  const [litWoodCanvas, lwCtx] = makeCanvas(256, 256);
+  lwCtx.fillStyle = '#000000';
+  lwCtx.fillRect(0, 0, 256, 256);
+  for (let wy of [44, 150]) {
+    for (let wx of [34, 108, 182]) {
+      const grad = lwCtx.createLinearGradient(0, wy, 0, wy + 50);
+      grad.addColorStop(0, '#ffe9b8');
+      grad.addColorStop(0.6, '#ffc46b');
+      grad.addColorStop(1, '#d97c2f');
+      lwCtx.fillStyle = grad;
+      lwCtx.fillRect(wx, wy, 34, 50);
+      lwCtx.fillStyle = '#000000';
+      lwCtx.fillRect(wx + 16, wy, 2, 50);
+      lwCtx.fillRect(wx, wy + 24, 34, 2);
+    }
+  }
+  const facadeWoodLit = new THREE.CanvasTexture(litWoodCanvas);
+  facadeWoodLit.colorSpace = THREE.SRGBColorSpace;
+  facadeWoodLit.wrapS = THREE.RepeatWrapping;
+  facadeWoodLit.wrapT = THREE.ClampToEdgeWrapping;
+  facadeWoodLit.anisotropy = maxAnisotropy;
 
   // 7. Fjord Water Ripple Bump Map (Linear space)
   const [waterCanvas, waCtx] = makeCanvas(256, 256);
@@ -275,7 +326,9 @@ export function createCampusTextures(maxAnisotropy: number): CampusTextureSet {
     asphalt,
     plazaStone,
     facadeModern,
+    facadeModernLit,
     facadeWood,
+    facadeWoodLit,
     waterBump,
     shadowDisc,
     woodFloor,

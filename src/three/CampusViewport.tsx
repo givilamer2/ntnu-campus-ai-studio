@@ -513,8 +513,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         atmo: {
           skyTop: '#01040d', skyMid: '#061226', skyHorizon: '#0c1c2e',
           fogHex: 0x06101c, fogDensity: 0.00085,
-          sunColor: 0x8fb5e8, sunIntensity: 0.24, sunPos: [0, 0, 0],
-          hemiSky: 0x10243b, hemiGround: 0x05080a, hemiIntensity: 0.42,
+          sunColor: 0x9cc2f2, sunIntensity: 0.42, sunPos: [0, 0, 0],
+          hemiSky: 0x132c47, hemiGround: 0x060a0e, hemiIntensity: 0.56,
           rimColor: 0x1e3a5a, rimIntensity: 0.12,
           cloudColor: 0x0a1424, cloudEmissive: 0x040912,
           showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
@@ -526,8 +526,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         atmo: {
           skyTop: '#041023', skyMid: '#0a2340', skyHorizon: '#24435c',
           fogHex: 0x0a1a2c, fogDensity: 0.00082,
-          sunColor: 0xa6c4ef, sunIntensity: 0.32, sunPos: [0, 0, 0],
-          hemiSky: 0x173552, hemiGround: 0x0a1210, hemiIntensity: 0.48,
+          sunColor: 0xa6c4ef, sunIntensity: 0.46, sunPos: [0, 0, 0],
+          hemiSky: 0x1a3a58, hemiGround: 0x0a1210, hemiIntensity: 0.6,
           rimColor: 0x2b5275, rimIntensity: 0.2,
           cloudColor: 0x13263e, cloudEmissive: 0x0a1624,
           showSun: false, showMoon: false, sunVisPos: [0, 0, 0],
@@ -605,6 +605,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       atmo: WeatherAtmosphere;
       starOpacity: number;
       nightFactor: number;
+      environmentIntensity: number;
       sunScene: [number, number, number];
       moonScene: [number, number, number];
     }
@@ -657,6 +658,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const moonScene = horizontalToScene(sky.moon.altitude, sky.moon.azimuth, 600);
       const nightFactor = clamp01((-sky.sun.altitude - 1) / 11);
       const daylight = clamp01((sky.sun.altitude + 6) / 18);
+      const deepNight = TIME_SKY[0].atmo;
       let base = timeAtmosphere(sky.sun.altitude);
 
       if (weather === 'aurora') {
@@ -665,13 +667,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         base = timeAtmosphere(0);
       } else if (weather === 'rain' || weather === 'overcast' || weather === 'snow') {
         const w = WEATHER_ATMOSPHERE[weather];
+        // Overcast weather must not paint daylight over a dark sky. Keep the
+        // cloud/fog palette but pull it toward the real night palette first.
+        const nightWeather = lerpAtmosphere(w, deepNight, nightFactor * 0.92);
         const strength = weather === 'rain' ? 0.62 : weather === 'overcast' ? 0.68 : 0.5;
-        const f = strength * (0.2 + daylight * 0.8);
-        base = lerpAtmosphere(base, w, f);
-        base.fogDensity = lerp(base.fogDensity, w.fogDensity, strength * (0.45 + daylight * 0.55));
+        const f = strength * (0.58 + daylight * 0.42);
+        base = lerpAtmosphere(base, nightWeather, f);
+        base.fogDensity = lerp(base.fogDensity, nightWeather.fogDensity, strength * (0.45 + daylight * 0.55));
         base.sunIntensity *= weather === 'rain' ? 0.35 : weather === 'overcast' ? 0.45 : 0.6;
-        base.cloudColor = w.cloudColor;
-        base.cloudEmissive = w.cloudEmissive;
+        base.cloudColor = nightWeather.cloudColor;
+        base.cloudEmissive = nightWeather.cloudEmissive;
       }
 
       const starClear = weather === 'rain' ? 0.04 : weather === 'overcast' ? 0.12 : weather === 'snow' ? 0.28 : weather === 'aurora' ? 1 : 1;
@@ -679,6 +684,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const showSun = sky.sun.altitude > -1.5 && weather !== 'rain' && weather !== 'overcast' && weather !== 'snow';
       const showMoon = sky.moon.altitude > -1.5 && nightFactor > 0.04;
       const lightScene = sky.sun.altitude > -2 ? sunScene : moonScene;
+      // The studio environment map is intentionally bright; dim it at night
+      // so it cannot turn the whole diorama into daylight after sunset.
+      const environmentIntensity =
+        (0.075 + (1 - nightFactor) * 0.825) *
+        (weather === 'overcast' ? 0.9 : weather === 'rain' ? 0.8 : 1);
 
       return {
         atmo: {
@@ -690,6 +700,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         },
         starOpacity,
         nightFactor,
+        environmentIntensity,
         sunScene,
         moonScene,
       };
@@ -701,6 +712,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     // Studio Environment Reflections
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 1;
     pmremGenerator.dispose();
 
     // Near-isometric low-FOV perspective camera allowing deep street-level zoom!
@@ -796,6 +808,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       // Punch up saturation slightly for cheerful Club Penguin storybook vibrancy
       col.setHSL(hsl.h, Math.min(1, hsl.s * 1.18 + (hsl.s > 0.08 ? 0.04 : 0)), Math.min(0.95, hsl.l * 1.04));
 
+      const litSrc = src as THREE.MeshStandardMaterial;
       const toon = new THREE.MeshToonMaterial({
         color: col,
         map: src.map ?? null,
@@ -805,7 +818,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         side: src.side,
         vertexColors: src.vertexColors,
         alphaTest: src.alphaTest,
+        emissive: litSrc.emissive ?? new THREE.Color(0x000000),
+        emissiveMap: litSrc.emissiveMap ?? null,
+        emissiveIntensity: litSrc.emissiveIntensity ?? 0,
       });
+      toon.userData = { ...src.userData };
       toonMatCache.set(src, toon);
       return toon;
     };
@@ -3439,6 +3456,24 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     // Apply Club Penguin cel-shading + dark cartoon ink outlines to the entire campus diorama!
     applyCartoonToonStyle(scene);
 
+    // Window materials are tagged by the architecture builders. Collect the
+    // final (possibly toon-converted) materials once, then animate their
+    // emissive intensity with the real sky.
+    const windowGlowMaterials: (THREE.MeshStandardMaterial | THREE.MeshToonMaterial)[] = [];
+    const seenWindowMats = new Set<THREE.Material>();
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat || seenWindowMats.has(mat)) continue;
+        if (mat.userData?.windowGlow) {
+          seenWindowMats.add(mat);
+          windowGlowMaterials.push(mat as THREE.MeshStandardMaterial | THREE.MeshToonMaterial);
+        }
+      }
+    });
+
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -4002,7 +4037,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       // The game clock starts at real Ålesund time; the sky is computed from
       // Ålesund's latitude/longitude and the real date.
       const nowMs = Date.now();
-      if (!skyState || nowMs - lastSkyUpdateMs > 2000) {
+      if (!skyState || nowMs < lastSkyUpdateMs || nowMs - lastSkyUpdateMs > 2000) {
         lastSkyUpdateMs = nowMs;
         // Real Ålesund sky: independent of the game clock/remote world time.
         skyState = getSkyState(new Date());
@@ -4024,6 +4059,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         atmo.cloudColor, atmo.cloudEmissive, atmo.exposure.toFixed(2),
         atmo.showSun, atmo.showMoon,
         computedSky.starOpacity.toFixed(3),
+        computedSky.environmentIntensity.toFixed(3),
       ].join('|');
       if (appliedWeather !== s.weather || atmoKey !== appliedSkyKey) {
         appliedWeather = s.weather;
@@ -4044,6 +4080,18 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         rimLight.intensity = atmo.rimIntensity;
         cloudMat.color.setHex(atmo.cloudColor);
         cloudMat.emissive.setHex(atmo.cloudEmissive);
+        scene.environmentIntensity = computedSky.environmentIntensity;
+        const windowsOn = clamp01((computedSky.nightFactor - 0.12) / 0.32);
+        const windowIntensity = windowsOn * (s.weather === 'aurora' ? 1.5 : 1.25);
+        for (const wm of windowGlowMaterials) wm.emissiveIntensity = windowIntensity;
+        const lampGlowMat = streetDetails.userData.lampGlowMaterial as THREE.MeshBasicMaterial | undefined;
+        const lampHaloMat = streetDetails.userData.lampHaloMaterial as THREE.SpriteMaterial | undefined;
+        const lampBulbMat = streetDetails.userData.lampBulbMaterial as THREE.MeshStandardMaterial | undefined;
+        if (lampGlowMat) lampGlowMat.opacity = windowsOn * 0.58;
+        if (lampHaloMat) lampHaloMat.opacity = windowsOn * 0.58;
+        if (lampBulbMat) lampBulbMat.emissiveIntensity = 0.25 + windowsOn * 2.1;
+        mistMat.color.setHex(computedSky.nightFactor > 0.45 ? 0x4b6176 : 0xe2ecf4);
+        mistMat.opacity = 0.07 + (1 - computedSky.nightFactor) * 0.15;
         sunDiscMat.color.setHex(atmo.sunDiscHex);
         sunDisc.visible = atmo.showSun;
         sunHalo.visible = atmo.showSun;

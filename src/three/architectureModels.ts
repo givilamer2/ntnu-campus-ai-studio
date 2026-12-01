@@ -30,9 +30,13 @@ export function buildPitchedHouse(options: {
   const wallMat = new THREE.MeshStandardMaterial({
     color: wallColor,
     map: textures.facadeWood,
+    emissive: 0xffc46b,
+    emissiveMap: textures.facadeWoodLit,
+    emissiveIntensity: 0,
     roughness: 0.78,
     metalness: 0.02,
   });
+  wallMat.userData.windowGlow = true;
   const walls = new THREE.Mesh(new THREE.BoxGeometry(width, wallHeight, depth), wallMat);
   walls.position.y = 0.6 + wallHeight / 2;
   walls.castShadow = true;
@@ -148,12 +152,19 @@ export function buildModernAcademicWing(options: {
   sideTex.needsUpdate = true;
   sideTex.repeat.set(Math.max(1, Math.round(width / 16)), Math.max(1, Math.round(height / 12)));
 
+  const litTex = textures.facadeModernLit.clone();
+  litTex.needsUpdate = true;
+  litTex.repeat.copy(sideTex.repeat);
   const wallMat = new THREE.MeshStandardMaterial({
     color: wallTint,
     map: sideTex,
+    emissive: 0xffd08a,
+    emissiveMap: litTex,
+    emissiveIntensity: 0,
     roughness: 0.48,
     metalness: 0.14,
   });
+  wallMat.userData.windowGlow = true;
   const body = new THREE.Mesh(new THREE.BoxGeometry(width, height - 1.4, depth), wallMat);
   body.position.y = 1.4 + (height - 1.4) / 2;
   body.castShadow = true;
@@ -1664,11 +1675,59 @@ export function buildStreetDetailsGroup(): THREE.Group {
     new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 }),
     lampSpots.length,
   );
+  const lampBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfffbeb,
+    emissive: 0xfde047,
+    emissiveIntensity: 0.9,
+  });
   const lampBulbInst = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.24, 8, 8),
-    new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfde047, emissiveIntensity: 0.9 }),
+    lampBulbMat,
     lampSpots.length,
   );
+  const lampPoolCanvas = document.createElement('canvas');
+  lampPoolCanvas.width = 128;
+  lampPoolCanvas.height = 128;
+  const lampPoolCtx = lampPoolCanvas.getContext('2d')!;
+  const lampPoolGrad = lampPoolCtx.createRadialGradient(64, 64, 2, 64, 64, 64);
+  lampPoolGrad.addColorStop(0, 'rgba(255, 228, 170, 0.85)');
+  lampPoolGrad.addColorStop(0.35, 'rgba(255, 194, 105, 0.55)');
+  lampPoolGrad.addColorStop(0.72, 'rgba(255, 160, 60, 0.16)');
+  lampPoolGrad.addColorStop(1, 'rgba(255, 140, 40, 0)');
+  lampPoolCtx.fillStyle = lampPoolGrad;
+  lampPoolCtx.fillRect(0, 0, 128, 128);
+  const lampPoolTex = new THREE.CanvasTexture(lampPoolCanvas);
+  lampPoolTex.colorSpace = THREE.SRGBColorSpace;
+  const lampGlowMat = new THREE.MeshBasicMaterial({
+    map: lampPoolTex,
+    color: 0xffd39a,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const lampHaloCanvas = document.createElement('canvas');
+  lampHaloCanvas.width = 64;
+  lampHaloCanvas.height = 64;
+  const lampHaloCtx = lampHaloCanvas.getContext('2d')!;
+  const lampHaloGrad = lampHaloCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  lampHaloGrad.addColorStop(0, 'rgba(255, 240, 190, 1)');
+  lampHaloGrad.addColorStop(0.25, 'rgba(255, 196, 105, 0.72)');
+  lampHaloGrad.addColorStop(0.6, 'rgba(255, 160, 60, 0.2)');
+  lampHaloGrad.addColorStop(1, 'rgba(255, 140, 40, 0)');
+  lampHaloCtx.fillStyle = lampHaloGrad;
+  lampHaloCtx.fillRect(0, 0, 64, 64);
+  const lampHaloTex = new THREE.CanvasTexture(lampHaloCanvas);
+  lampHaloTex.colorSpace = THREE.SRGBColorSpace;
+  const lampHaloMat = new THREE.SpriteMaterial({
+    map: lampHaloTex,
+    color: 0xffc46b,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const lampPoolGeo = new THREE.CircleGeometry(2.35, 20);
   lampSpots.forEach(([lx, lz], i) => {
     pos.set(lx, 2.2, lz);
     mat4.compose(pos, quat, scale);
@@ -1676,10 +1735,23 @@ export function buildStreetDetailsGroup(): THREE.Group {
     pos.set(lx, 4.45, lz);
     mat4.compose(pos, quat, scale);
     lampBulbInst.setMatrixAt(i, mat4);
+
+    const pool = new THREE.Mesh(lampPoolGeo, lampGlowMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(lx, 0.055, lz);
+    group.add(pool);
+
+    const halo = new THREE.Sprite(lampHaloMat);
+    halo.position.set(lx, 4.45, lz);
+    halo.scale.set(2.4, 2.4, 1);
+    group.add(halo);
   });
   lampPoleInst.instanceMatrix.needsUpdate = true;
   lampBulbInst.instanceMatrix.needsUpdate = true;
   group.add(lampPoleInst, lampBulbInst);
+  group.userData.lampGlowMaterial = lampGlowMat;
+  group.userData.lampHaloMaterial = lampHaloMat;
+  group.userData.lampBulbMaterial = lampBulbMat;
 
   // 2. Ankeret Plaza Bistro Tables + Coffee Mugs
   const tableSpots: [number, number][] = [
